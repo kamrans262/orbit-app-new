@@ -8,6 +8,8 @@ import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/app_otp_input.dart';
 import '../widgets/orbit_auth_channel_selector.dart';
 import '../../data/orbit_identity_client.dart';
+import '../../data/orbit_google_auth.dart';
+import '../../../../core/widgets/app_social_button.dart';
 import '../widgets/auth_card.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/auth_screen_layout.dart';
@@ -55,6 +57,30 @@ class _OrbitLinkIdentityScreenState extends State<OrbitLinkIdentityScreen> {
     } finally {
       if (mounted) setState(() => _working = false);
     }
+  }
+
+  Future<void> _linkGoogle() async {
+    if(_working)return;
+    setState((){_working=true;_error=null;});
+    try{
+      final identity=OrbitIdentityClient.instance;
+      final owner=await identity.currentLocalSocialOwner();
+      if(owner==null)throw OrbitIdentityException('Sign in before linking Google.');
+      final done=await OrbitGoogleAuth.authorize((token)async{
+        if(!mounted||await identity.currentLocalSocialOwner()!=owner){
+          throw OrbitIdentityException('Your Orbit account changed. Try again.');
+        }
+        await identity.linkGoogleToken(token);
+      });
+      if(done&&mounted){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Google account linked.')));
+        Navigator.of(context).pop();
+      }
+    }on OrbitIdentityException catch(e){
+      if(mounted)setState(()=>_error=e.message);
+    }catch(_){
+      if(mounted)setState(()=>_error='Unable to link Google. Try again.');
+    }finally{if(mounted)setState(()=>_working=false);}
   }
 
   @override
@@ -134,6 +160,11 @@ class _OrbitLinkIdentityScreenState extends State<OrbitLinkIdentityScreen> {
               enabled: !_working,
               onPressed: _done ? () => Navigator.of(context).pop() : _submit,
             ),
+            if(!_sent&&!_done)...[
+              const SizedBox(height:12),
+              AppSocialButton(label:'Link Google',icon:const GoogleGMark(size:20),
+                onPressed:(){if(!_working)_linkGoogle();}),
+            ],
           ],
         )),
       ),

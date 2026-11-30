@@ -68,6 +68,7 @@ dependencies:
   # --dart-define=ORBIT_M5_FIREBASE_ENABLED=true AND backend opt-in.
   firebase_core: ^4.15.0
   firebase_auth: ^6.7.0
+  google_sign_in: ^7.2.0
   firebase_database: ^12.6.0
   firebase_messaging: ^16.7.0
   shared_preferences: ^2.5.5

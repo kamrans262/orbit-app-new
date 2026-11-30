@@ -1,0 +1,62 @@
+import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'orbit_identity_client.dart';
+
+/// Interactive identity proof only; Laravel remains the session authority.
+/// Isolate Google auth from FCM and M5/M25 custom-token sessions.
+abstract final class OrbitGoogleAuth {
+  static Future<void>? _initialization;
+  static bool _busy=false;
+  static const projectId='orbit-app-4cb36';
+  static const _webClientId='808882727956-0f60e1448i9ahsevgjj13covl6skmaqg.apps.googleusercontent.com';
+  static const _iosClientId='808882727956-h26cjoef4gqf5il5r42pqqkacpd6n9d6.apps.googleusercontent.com';
+
+  static Future<bool> authorize(Future<void> Function(String token) exchange) async {
+    if(_busy)return false;
+    if(!Platform.isAndroid&&!Platform.isIOS){
+      throw OrbitIdentityException('Google sign-in is available on Android and iOS.');
+    }
+    _busy=true;
+    FirebaseAuth? auth;
+    try{
+      final app=Firebase.apps.where((a)=>a.name=='[DEFAULT]').firstOrNull
+        ??await Firebase.initializeApp();
+      if(app.options.projectId!=projectId){
+        throw OrbitIdentityException('Orbit Firebase configuration does not match.');
+      }
+      final isolated=Firebase.apps.where((a)=>a.name=='orbit-google-auth').firstOrNull
+        ??await Firebase.initializeApp(name:'orbit-google-auth',options:app.options);
+      auth=FirebaseAuth.instanceFor(app:isolated);
+      final google=GoogleSignIn.instance;
+      await (_initialization??=google.initialize(
+        clientId:Platform.isIOS?_iosClientId:null,serverClientId:_webClientId));
+      await auth.signOut();
+      await google.signOut();
+      final account=await google.authenticate();
+      final googleToken=account.authentication.idToken;
+      if(googleToken==null||googleToken.isEmpty){
+        throw OrbitIdentityException('Google did not return an identity proof.');
+      }
+      final result=await auth.signInWithCredential(GoogleAuthProvider.credential(idToken:googleToken));
+      final token=await result.user?.getIdToken(true);
+      if(token==null||token.isEmpty){
+        throw OrbitIdentityException('Firebase could not verify your Google account.');
+      }
+      await exchange(token);
+      return true;
+    } on GoogleSignInException catch(e){
+      if(e.code==GoogleSignInExceptionCode.canceled)return false;
+      throw OrbitIdentityException('Google sign-in could not be completed. Check your app configuration and try again.');
+    } on FirebaseAuthException{
+      throw OrbitIdentityException('Firebase could not verify Google sign-in. Please try again.');
+    } on FirebaseException{
+      throw OrbitIdentityException('Firebase is not configured for this app build.');
+    } finally{
+      if(auth!=null){try{await auth.signOut();}catch(_){}}
+      if(_initialization!=null){try{await GoogleSignIn.instance.signOut();}catch(_){}}
+      _busy=false;
+    }
+  }
+}

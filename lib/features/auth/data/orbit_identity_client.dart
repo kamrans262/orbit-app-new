@@ -266,6 +266,35 @@ class OrbitIdentityClient {
     await _storeTokens(Map<String, dynamic>.from(result['data'] as Map));
   }
 
+  Future<void> exchangeGoogleToken(String token) async {
+    final result=await _send('POST','/auth/google',body:<String,Object?>{
+      'id_token':token,
+      'device_public_id':await installationId,
+      'platform':Platform.isIOS?'ios':'android',
+      'device_name':Platform.isIOS?'My iPhone':'My Android',
+    });
+    final data=Map<String,dynamic>.from(result['data'] as Map);
+    abandonStandardSignup();
+    await _storeTokens(data);
+    if(data['profile_required']==true){
+      _pendingSignupName=data['profile_name'] is String?data['profile_name'] as String:'';
+    }
+  }
+
+  Future<void> linkGoogleToken(String token) async {
+    await _send('POST','/me/identities/google',protected:true,
+      body:<String,Object?>{'id_token':token});
+  }
+
+  void _restoreGoogleProfile(Map<String,dynamic> response){
+    final user=response['data'];
+    if(user is Map&&user['verified_methods'] is List&&
+       (user['verified_methods'] as List).contains('google')&&
+       (user['username']==null||user['display_name']==null)){
+      _pendingSignupName??=user['display_name'] is String?user['display_name'] as String:'';
+    }
+  }
+
   Future<void> _storeTokens(Map<String, dynamic> tokens) async {
     final access = tokens['access_token'];
     final refreshToken = tokens['refresh_token'];
@@ -353,7 +382,7 @@ class OrbitIdentityClient {
       final token = await _storage.read(key: _refreshKey);
       if (token == null || token.isEmpty) return OrbitRestoreState.signedOut;
       await refresh();
-      await currentUser();
+      _restoreGoogleProfile(await currentUser());
       return OrbitRestoreState.authenticated;
     } on OrbitIdentityException catch (error) {
       if (error.statusCode == 403) {

@@ -27,6 +27,9 @@ class OrbitStartupResolver {
     final state = await identity.restoreSession();
     switch (state) {
       case OrbitRestoreState.authenticated:
+        if(identity.pendingSignupName!=null){
+          return const OrbitStartupResolution(AppRoutes.profileBasics);
+        }
         try {
           await identity.preloadStartupData();
           return const OrbitStartupResolution(AppRoutes.home,

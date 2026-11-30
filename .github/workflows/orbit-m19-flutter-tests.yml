@@ -20,6 +20,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Google sign-in integration
+        run: |
+          dart analyze lib/features/auth lib/app/app.dart lib/features/splash/domain/orbit_startup_resolver.dart
+          flutter test test/features/auth
       - name: M25 realtime contract, lifecycle and route refresh
         run: |
           dart analyze --fatal-infos lib/features/realtime test/features/realtime lib/features/messaging/presentation/orbit_live_typing_runtime.dart

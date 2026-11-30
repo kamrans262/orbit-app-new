@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/app_primary_button.dart';
@@ -39,7 +41,7 @@ class SignUpScreen extends StatefulWidget {
   // Validate the new identity and request its OTP before leaving Sign Up.
   final Future<String?> Function(String fullName, String emailOrPhone, String password)? preflight;
   final VoidCallback onAppleSignUp;
-  final VoidCallback onGoogleSignUp;
+  final FutureOr<void> Function() onGoogleSignUp;
   final VoidCallback onLogIn;
 
   @override
@@ -53,6 +55,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   bool _obscurePassword = true;
   bool _submitting = false;
+  bool _googleSubmitting=false;
 
   @override
   void dispose() {
@@ -62,8 +65,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
+  Future<void> _submitGoogle() async {
+    if(_submitting||_googleSubmitting)return;
+    setState(()=>_googleSubmitting=true);
+    try{await widget.onGoogleSignUp();}
+    finally{if(mounted)setState(()=>_googleSubmitting=false);}
+  }
+
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting||_googleSubmitting) return;
     final name = _fullNameController.text;
     final destination = _emailController.text;
     final password = _passwordController.text;
@@ -91,7 +101,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AuthScreenLayout(
+    return PopScope(canPop:!_googleSubmitting,child:AbsorbPointer(
+      absorbing:_googleSubmitting,child:AuthScreenLayout(
       child: AuthCard(
         cardKey: SignUpKeys.card,
         child: Column(
@@ -152,7 +163,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
               appleKey: SignUpKeys.appleButton,
               googleKey: SignUpKeys.googleButton,
               onApplePressed: widget.onAppleSignUp,
-              onGooglePressed: widget.onGoogleSignUp,
+              onGooglePressed: _submitGoogle,
             ),
             const SizedBox(height: 16),
             AuthAccountSwitch(
@@ -164,6 +175,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ],
         ),
       ),
-    );
+    )));
   }
 }

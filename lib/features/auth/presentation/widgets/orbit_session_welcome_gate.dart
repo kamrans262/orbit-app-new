@@ -34,7 +34,7 @@ class _OrbitSessionWelcomeGateState extends State<OrbitSessionWelcomeGate> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             final route = state == OrbitRestoreState.authenticated
-                ? '/home'
+                ? (OrbitIdentityClient.instance.pendingSignupName!=null?'/profile-basics':'/home')
                 : state == OrbitRestoreState.deletionPending
                     ? '/deletion-status'
                     : state == OrbitRestoreState.offlineProfile

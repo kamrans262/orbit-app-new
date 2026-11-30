@@ -24,6 +24,7 @@ import '../features/auth/presentation/screens/login_screen.dart';
 import '../features/auth/presentation/screens/orbit_otp_verification_controller.dart';
 import '../features/auth/presentation/screens/orbit_profile_basics_screen.dart';
 import '../features/auth/data/orbit_identity_client.dart';
+import '../features/auth/data/orbit_google_auth.dart';
 import '../features/auth/presentation/widgets/orbit_session_welcome_gate.dart';
 import '../features/auth/presentation/screens/device_registration_screen.dart';
 import '../features/auth/presentation/screens/orbit_password_reset_flow.dart';
@@ -96,6 +97,37 @@ class _OrbitAppState extends State<OrbitApp> {
       ],
       onGenerateRoute: _route,
     );
+  }
+
+  Future<void> _googleSignIn(BuildContext context) async {
+    final identity=OrbitIdentityClient.instance;
+    try{
+      final completed=await OrbitGoogleAuth.authorize((token)async{
+        if(!context.mounted||ModalRoute.of(context)?.isCurrent!=true){
+          throw OrbitIdentityException('Google sign-in was cancelled.');
+        }
+        await identity.exchangeGoogleToken(token);
+      });
+      if(!completed||!context.mounted)return;
+      final state=await identity.restoreSession();
+      if(!context.mounted)return;
+      if(state==OrbitRestoreState.signedOut){
+        throw OrbitIdentityException('Unable to confirm this session. Please try again.');
+      }
+      final route=switch(state){
+        OrbitRestoreState.authenticated=>identity.pendingSignupName!=null?AppRoutes.profileBasics:AppRoutes.home,
+        OrbitRestoreState.deviceRegistration=>AppRoutes.deviceRegistration,
+        OrbitRestoreState.deletionPending=>AppRoutes.deletionStatus,
+        OrbitRestoreState.offlineProfile=>AppRoutes.offlineProfile,
+        OrbitRestoreState.signedOut=>AppRoutes.login,
+      };
+      Navigator.of(context).pushNamedAndRemoveUntil(route,(_)=>false);
+    } on OrbitIdentityException catch(e){
+      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
+    } catch(_){
+      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Google sign-in is unavailable. Please try again.')));
+    }
   }
 
   Route<dynamic> _route(RouteSettings settings) {
@@ -197,11 +229,7 @@ class _OrbitAppState extends State<OrbitApp> {
                     content: Text('Apple sign-in will be enabled after provider verification is configured.'),
                   ));
                 },
-                onGoogleLogin: () {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Google sign-in will be enabled after provider verification is configured.'),
-                  ));
-                },
+                onGoogleLogin: () => _googleSignIn(context),
                 onSignUp: () {
                   Navigator.of(context).pushNamed(AppRoutes.signUp);
                 },
@@ -212,16 +240,18 @@ class _OrbitAppState extends State<OrbitApp> {
               settings: settings,
               builder: (context) => DeviceRegistrationScreen(
                 onBack: () => Navigator.of(context).maybePop(),
-                onContinue: () {
-                  // The device-registration widget invokes this callback only
-                  // after the trusted key registration succeeds. An existing
-                  // user returns to Home; signup completes account basics.
-                  final signupPending =
-                      OrbitIdentityClient.instance.pendingSignupName != null;
-                  Navigator.of(context).pushNamedAndRemoveUntil(
-                    signupPending ? AppRoutes.profileBasics : AppRoutes.home,
-                    (_) => false,
-                  );
+                onContinue: () async {
+                  final identity=OrbitIdentityClient.instance;
+                  final state=await identity.restoreSession();
+                  if(!context.mounted)return;
+                  final route=switch(state){
+                    OrbitRestoreState.authenticated=>identity.pendingSignupName!=null?AppRoutes.profileBasics:AppRoutes.home,
+                    OrbitRestoreState.deviceRegistration=>AppRoutes.deviceRegistration,
+                    OrbitRestoreState.deletionPending=>AppRoutes.deletionStatus,
+                    OrbitRestoreState.offlineProfile=>AppRoutes.offlineProfile,
+                    OrbitRestoreState.signedOut=>AppRoutes.login,
+                  };
+                  Navigator.of(context).pushNamedAndRemoveUntil(route,(_)=>false);
                 },
                 onRegisterDevice: OrbitIdentityClient.instance.registerDevice,
                 onCheckApproval: OrbitIdentityClient.instance.checkDeviceApproval,
@@ -281,11 +311,7 @@ class _OrbitAppState extends State<OrbitApp> {
                     content: Text('Apple sign-up is awaiting provider configuration.'),
                   ));
                 },
-                onGoogleSignUp: () {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Google sign-up is awaiting provider configuration.'),
-                  ));
-                },
+                onGoogleSignUp: () => _googleSignIn(context),
                 onLogIn: () {
                   OrbitIdentityClient.instance.abandonStandardSignup();
                   Navigator.of(context).pop();

@@ -13,12 +13,18 @@
     <key>CFBundleShortVersionString</key><string>$(FLUTTER_BUILD_NAME)</string>
     <key>CFBundleSignature</key><string>????</string>
     <key>CFBundleVersion</key><string>$(FLUTTER_BUILD_NUMBER)</string>
+    <key>GIDClientID</key><string>808882727956-h26cjoef4gqf5il5r42pqqkacpd6n9d6.apps.googleusercontent.com</string>
+    <key>GIDServerClientID</key><string>808882727956-0f60e1448i9ahsevgjj13covl6skmaqg.apps.googleusercontent.com</string>
     <key>CFBundleURLTypes</key>
     <array>
       <dict>
         <key>CFBundleURLSchemes</key>
         <array><string>orbit</string></array>
         <key>CFBundleURLName</key><string>Orbit private links</string>
+      </dict>
+      <dict>
+        <key>CFBundleURLSchemes</key>
+        <array><string>com.googleusercontent.apps.808882727956-h26cjoef4gqf5il5r42pqqkacpd6n9d6</string></array>
       </dict>
     </array>
     <key>UIBackgroundModes</key>

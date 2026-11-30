@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_typography.dart';
@@ -41,7 +43,7 @@ class LoginScreen extends StatefulWidget {
   final Future<String?> Function(String emailOrPhone, String password)? preflight;
   final VoidCallback onForgotPassword;
   final VoidCallback onAppleLogin;
-  final VoidCallback onGoogleLogin;
+  final FutureOr<void> Function() onGoogleLogin;
   final VoidCallback onSignUp;
 
   @override
@@ -54,6 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _obscurePassword = true;
   bool _submitting = false;
+  bool _googleSubmitting=false;
 
   @override
   void dispose() {
@@ -62,8 +65,15 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _submitGoogle() async {
+    if(_submitting||_googleSubmitting)return;
+    setState(()=>_googleSubmitting=true);
+    try{await widget.onGoogleLogin();}
+    finally{if(mounted)setState(()=>_googleSubmitting=false);}
+  }
+
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting||_googleSubmitting) return;
     final destination = _emailController.text;
     final password = _passwordController.text;
     if (widget.preflight == null) {
@@ -90,7 +100,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AuthScreenLayout(
+    return PopScope(canPop:!_googleSubmitting,child:AbsorbPointer(
+      absorbing:_googleSubmitting,child:AuthScreenLayout(
       child: AuthCard(
         cardKey: LoginKeys.card,
         child: Column(
@@ -145,7 +156,7 @@ class _LoginScreenState extends State<LoginScreen> {
               appleKey: LoginKeys.appleButton,
               googleKey: LoginKeys.googleButton,
               onApplePressed: widget.onAppleLogin,
-              onGooglePressed: widget.onGoogleLogin,
+              onGooglePressed: _submitGoogle,
             ),
             const SizedBox(height: 16),
             AuthAccountSwitch(
@@ -157,7 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
       ),
-    );
+    )));
   }
 }
 
