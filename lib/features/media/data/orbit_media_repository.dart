@@ -216,13 +216,14 @@ class OrbitMediaRepository {
     } finally {
       await file.close();
     }
-    final completed = await control('POST',path + '/complete',
+    final completed = await _retryEncryptedPart(()=>control('POST',path + '/complete',
       idempotencyKey:media.transferId,
       body: {'total_cipher_bytes':media.bytes,
-        'cipher_sha256':media.sha256,'parts':pieces});
+        'cipher_sha256':media.sha256,'parts':pieces}));
     if (completed['state'] == 'ready') {
       return OrbitMediaReceipt(id,upload,'ready',variant:media.variant);
     }
+    if(completed['state']!='verifying')throw StateError('Ciphertext verification was rejected.');
     return waitForReady(id,upload,variant:media.variant);
   }
 
@@ -230,13 +231,12 @@ class OrbitMediaRepository {
     String variant = 'original', int attempts = 65,
   }) async {
     for(var i=0;i<attempts;i++) {
-      final status=await control('GET','/media/uploads/'+Uri.encodeComponent(uploadId));
+      final status=await _retryEncryptedPart(()=>control('GET','/media/uploads/'+Uri.encodeComponent(uploadId)));
       final state=status['state'];
       if(state == 'ready')return OrbitMediaReceipt(
           mediaId,uploadId,'ready',variant:variant);
-      if(!['verifying','initiated','uploading'].contains(state)) {
-        throw StateError('Ciphertext verification was rejected.');
-      }
+      if(state=='initiated'||state=='uploading')throw StateError('Encrypted upload finalization has not completed. Retry the same draft.');
+      if(state!='verifying')throw StateError('Ciphertext verification was rejected.');
       // The Hostinger verification worker runs every five minutes. Large
       // objects and remote storage may legitimately need that full interval.
       if(i+1<attempts)await Future<void>.delayed(const Duration(seconds:5));

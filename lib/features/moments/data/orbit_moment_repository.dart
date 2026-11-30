@@ -362,7 +362,7 @@ class OrbitMomentRepository {
       }
       await resumePendingPublishes(force:true,onProgress:progress,onlyClientId:request.clientId);
       final receipt=await _existingReceipt(request.clientId);
-      if(receipt==null)throw StateError('Encrypted Moment is still pending.');
+      if(receipt==null)throw StateError('Encrypted Moment publication has not been confirmed.');
       return MomentPublishReceipt(momentId:receipt);
     }
     String? stagedTransfer;
@@ -561,13 +561,11 @@ class OrbitMomentRepository {
       // A queued intent never extends the server's seven-day visibility TTL.
       // Old drafts require explicit review; never silently delete ciphertext.
       if(now.difference(intent.createdAt)>const Duration(days:7)){
+        if(onlyClientId!=null)throw StateError('Encrypted draft expired. Capture a new Moment.');
         continue;
       }
       // Explicit retries cannot bypass the active encrypted-upload backoff.
-      if((!force && intent.attemptCount>=8) ||
-          (intent.retryAfter!=null && now.isBefore(intent.retryAfter!))){
-        continue;
-      }
+      // Receipt reconciliation is safe even during upload backoff.
       final server=await _existingReceipt(intent.clientId);
       if(server!=null){
         for(final draft in encryptedDrafts.where((d)=>
@@ -577,10 +575,15 @@ class OrbitMomentRepository {
         await _intents.remove(owner,intent.transfer);
         completed++;
       }else if(!transferIds.contains(intent.transfer)){
-        // Do not let one corrupt or missing ciphertext entry block all other
-        // safely recoverable Moments in this account's queue.
+        if(onlyClientId!=null)throw StateError('Encrypted draft is incomplete. Capture a new Moment.');
         continue;
       }else{
+        if((!force&&intent.attemptCount>=8)||(intent.retryAfter!=null&&now.isBefore(intent.retryAfter!))){
+          if(onlyClientId!=null&&intent.retryAfter!=null&&now.isBefore(intent.retryAfter!)){
+            throw OrbitIdentityException('Encrypted draft is waiting for its next retry.',429,intent.retryAfter!.difference(now));
+          }
+          continue;
+        }
         eligible[intent.transfer]=intent;
       }
     }

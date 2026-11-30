@@ -12,6 +12,8 @@ import 'package:orbit_ui/features/media/data/orbit_media_repository.dart';
 
 class FakeMediaIdentity extends OrbitIdentityClient {
   bool done = false;
+  bool loseCompletionResponse=false;
+  int completionCalls=0;
   Map<String,Object?>? completePayload;
   int signatures = 0;
   @override
@@ -42,8 +44,10 @@ class FakeMediaIdentity extends OrbitIdentityClient {
           'x-amz-checksum-sha256':base64Checksum}}};
     }
     if(method=='POST' && path=='/media/uploads/upload-1/complete') {
+      completionCalls++;
       completePayload=body;
       done=true;
+      if(loseCompletionResponse&&completionCalls==1)throw OrbitIdentityException('Connection interrupted.',503);
       return {'data':{'state':'verifying'}};
     }
     if(method=='POST' && path=='/media/media-1/grants') {
@@ -63,7 +67,7 @@ void main(){
 
   test('Uploads ciphertext only with provider part checksum and waits for ready',
       () async {
-    final fake=FakeMediaIdentity();
+    final fake=FakeMediaIdentity()..loseCompletionResponse=true;
     var transferred=0;
     final httpClient=MockClient((req)async{
       expect(req.method,'PUT');
@@ -83,6 +87,7 @@ void main(){
     expect(receipt.ready,true);
     expect(receipt.mediaId,'media-1');
     expect(fake.signatures,1);
+    expect(fake.completionCalls,2);
     expect(transferred,encrypted.bytes);
     expect(progress.last,1);
     expect(fake.completePayload?['cipher_sha256'],encrypted.sha256);

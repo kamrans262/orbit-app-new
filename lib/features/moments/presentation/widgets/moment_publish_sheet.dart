@@ -495,7 +495,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
         case 409:return 'Orbit could not confirm the encrypted media or audience. Retry the same draft.';
         case 413:return 'This Moment exceeds the storage or audience limit.';
         case 422:return 'The media or selected audience did not pass Orbit validation.';
-        case 429:return 'Too many requests. Please wait before retrying.';
+        case 429:return error.message.contains('next retry')?'Your encrypted draft is safely queued. Wait before retrying.':'Too many requests. Please wait before retrying.';
         default:return 'Orbit could not confirm publishing (${error.statusCode==null?"connection":"HTTP "+error.statusCode.toString()}). Retry the same draft.';
       }
     }
@@ -504,9 +504,13 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
       if(reason.contains('no eligible')||reason.contains('recipient')||reason.contains('audience')){
         return 'The selected audience does not have the required trusted device keys or permissions.';
       }
-      if(reason.contains('verifying')||reason.contains('pending')){
+      if(reason.contains('verification was rejected'))return 'Encrypted media failed its integrity check. Your draft is retained.';
+      if(reason.contains('verifying')||reason.contains('verification pending')){
         return 'Your encrypted upload is still awaiting verification. Retry the same draft.';
       }
+      if(reason.contains('finalization has not completed'))return 'Upload finalization was interrupted. Retry the same encrypted draft.';
+      if(reason.contains('draft expired')||reason.contains('draft is incomplete'))return 'This encrypted draft cannot be resumed. Return to review and capture a new Moment.';
+      if(reason.contains('publication')||reason.contains('pending'))return 'Moment publication is not yet confirmed. Your encrypted draft is retained.';
       if(reason.contains('grant'))return 'Encrypted media access could not be confirmed.';
       if(reason.contains('account')||reason.contains('sign in'))return 'Sign in to the original capture account and retry.';
     }
