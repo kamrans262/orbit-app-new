@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:orbit_ui/core/widgets/app_two_option_segmented_control.dart';
 import 'package:orbit_ui/core/widgets/app_screen_header.dart';
 import 'package:orbit_ui/core/widgets/app_primary_button.dart';
@@ -46,6 +47,8 @@ class FakePlanIdentity extends OrbitIdentityClient {
 
 void main(){
   testWidgets('Plans empty state centered and existing tab style', (tester)async{
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final identity=FakePlanIdentity()..handler=(_,__,___)=>{'data':[], 'meta':{'next_cursor':null}};
     await tester.pumpWidget(MaterialApp(home:OrbitLivePlansScreen(identity:identity,
       repository:OrbitPlanRepository(identity:identity))));
