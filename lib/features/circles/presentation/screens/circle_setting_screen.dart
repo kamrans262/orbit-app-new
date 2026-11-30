@@ -49,6 +49,8 @@ class CircleSettingScreen extends StatefulWidget {
     this.onInviteManagementPressed,
     this.sharingControlsEnabled = true,
     this.sharingControlsReadOnly = false,
+    this.onPermissionChanged,
+    this.permissionStates,
     this.archiveInsteadOfDelete = false,
     this.showDestructiveAction = true,
     this.onManagePressed,
@@ -96,6 +98,9 @@ class CircleSettingScreen extends StatefulWidget {
   final VoidCallback? onInviteManagementPressed;
   final bool sharingControlsEnabled;
   final bool sharingControlsReadOnly;
+  // Live screens use a server-confirmed callback, rather than editing a local draft.
+  final void Function(String id, bool enabled)? onPermissionChanged;
+  final List<bool?>? permissionStates;
   final bool archiveInsteadOfDelete;
   final bool showDestructiveAction;
   final VoidCallback? onManagePressed;
@@ -388,6 +393,9 @@ class _CircleSettingScreenState extends State<CircleSettingScreen> {
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
+    final index=const ['live_location','moment_sharing','ping','sos_alerts'].indexOf(id);
+    final verified=widget.permissionStates==null ||
+        (index>=0 && widget.permissionStates![index]!=null);
     return AppActionRow(
       containerKey: CircleSettingKeys.row(id),
       leadingIcon: icon,
@@ -397,9 +405,12 @@ class _CircleSettingScreenState extends State<CircleSettingScreen> {
       trailing: CircleSettingToggle(
         key: CircleSettingKeys.toggle(id),
         value: value,
-        semanticLabel: '$title ${value ? 'enabled' : 'disabled'}',
+        semanticLabel: verified ? '$title ${value ? 'enabled' : 'disabled'}' : '$title not verified; tap to retry',
         enabled: widget.sharingControlsEnabled,
-        onChanged: onChanged,
+        onChanged: (next) {
+          final callback=widget.onPermissionChanged;
+          if(callback!=null){callback(id,next);}else{onChanged(next);}
+        },
       ),
     );
   }

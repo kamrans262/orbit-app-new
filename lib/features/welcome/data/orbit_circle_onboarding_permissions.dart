@@ -12,6 +12,7 @@ class OrbitCircleOnboardingPermissions {
       : _identity=identity??OrbitIdentityClient.instance;
   final String circleId;
   final OrbitIdentityClient _identity;
+  String? _boundOwner;
   late final _location=OrbitLocationRepository(identity:_identity);
   late final _ping=OrbitPingRepository(identity:_identity);
   String get _path=>'/circles/${Uri.encodeComponent(circleId)}/onboarding-permissions';
@@ -23,6 +24,8 @@ class OrbitCircleOnboardingPermissions {
   Future<String> _owner() async {
     final owner=await _identity.currentLocalSocialOwner();
     if(owner==null)throw OrbitIdentityException('Sign in before changing Circle permissions.',401);
+    if(_boundOwner!=null&&_boundOwner!=owner)throw OrbitIdentityException('Account changed. Reopen Circle permissions.',401);
+    _boundOwner??=owner;
     return owner;
   }
   Future<void> _check(String owner)async{
@@ -37,13 +40,15 @@ class OrbitCircleOnboardingPermissions {
     final owner=await _owner();
     final result=<bool?>[null,null,null,null,null];
     // Independent modules: failure of one service must not hide the others.
-    try{result[0]=await _locationEnabled();}catch(_){}
-    try{result[2]=await _ping.circleConsent(circleId);}catch(_){}
-    try{
-      final server=await _server('GET');
-      if(server['moments_available']==true)result[1]=server['moments_enabled']==true;
-      if(server['sos_available']==true)result[3]=server['sos_enabled']==true;
-    }catch(_){}
+    await Future.wait<void>([
+      ()async{try{result[0]=await _locationEnabled();}catch(_){}}(),
+      ()async{try{result[2]=await _ping.circleConsent(circleId);}catch(_){}}(),
+      ()async{try{
+        final server=await _server('GET');
+        if(server['moments_available']==true)result[1]=server['moments_enabled']==true;
+        if(server['sos_available']==true)result[3]=server['sos_enabled']==true;
+      }catch(_){}}(),
+    ]);
     await _check(owner);
     return result;
   }
@@ -113,7 +118,7 @@ class OrbitCircleOnboardingPermissions {
         if(needsGlobal)await _identity.savePrivacyPreferences({key:'My Circle'});
       }
       await _check(owner);
-      if(index==2)return await _ping.setCircleConsent(circleId,enabled);
+      if(index==2){final saved=await _ping.setCircleConsent(circleId,enabled);await _check(owner);return saved;}
       final result=await _server('PUT',body:{'permission':'moments','enabled':enabled,'confirm':true});
       await _check(owner);return result['moments_enabled']==true;
     }

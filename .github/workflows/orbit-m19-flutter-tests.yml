@@ -24,6 +24,8 @@ jobs:
         run: |
           dart analyze lib/features/auth lib/app/app.dart lib/features/splash/domain/orbit_startup_resolver.dart
           flutter test test/features/auth test/features/welcome/presentation/circle_permission_screen_test.dart
+          dart analyze lib/features/circles/presentation/screens/orbit_live_circle_settings_screen.dart lib/features/circles/presentation/screens/circle_setting_screen.dart lib/features/welcome/data/orbit_circle_onboarding_permissions.dart
+          flutter test test/features/circles/orbit_m5_explicit_settings_save_test.dart test/features/circles/presentation/circle_setting_screen_test.dart
       - name: M25 realtime contract, lifecycle and route refresh
         run: |
           dart analyze --fatal-infos lib/features/realtime test/features/realtime lib/features/messaging/presentation/orbit_live_typing_runtime.dart

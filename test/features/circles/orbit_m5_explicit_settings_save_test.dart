@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:orbit_ui/features/welcome/data/orbit_circle_onboarding_permissions.dart';
+import 'package:orbit_ui/features/circles/presentation/widgets/circle_setting_toggle.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/core/widgets/app_primary_button.dart';
 import 'package:orbit_ui/features/circles/data/orbit_circle_repository.dart';
@@ -26,7 +28,61 @@ class _FakeCircleRepo extends OrbitCircleRepository {
   }
 }
 
+class _FakePermissions extends OrbitCircleOnboardingPermissions {
+  _FakePermissions():super('circle-1');
+  final values=<bool?>[false,true,false,true,null];
+  int writes=0;
+  bool cancel=false;
+  @override
+  Future<List<bool?>> load()async=>List<bool?>.of(values);
+  @override
+  Future<bool?> set(BuildContext context,int index,bool enabled)async{
+    writes++;
+    if(cancel)return null;
+    values[index]=enabled;
+    return enabled;
+  }
+}
+
 void main() {
+  testWidgets('Circle settings load actual consent and persist only confirmed toggles',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final repo=_FakeCircleRepo();
+    final permissions=_FakePermissions();
+    const circle=OrbitCircle(id:'circle-1',name:'Friends',ownerId:'owner-1',
+      role:'owner',memberCount:2,revision:1,capabilities:{'edit':true,'archive':true});
+    await tester.pumpWidget(MaterialApp(home:OrbitLiveCircleSettingsScreen(
+      circle:circle,repository:repo,permissions:permissions)));
+    await tester.pumpAndSettle();
+    CircleSettingToggle toggle(String id)=>tester.widget<CircleSettingToggle>(
+      find.byKey(CircleSettingKeys.toggle(id)));
+    expect(toggle('moment_sharing').value,true);
+    expect(toggle('sos_alerts').value,true);
+    expect(toggle('ping').value,false);
+    expect(toggle('ping').enabled,true);
+    await tester.enterText(find.byType(TextField).first,'Draft name');
+    await tester.pump();
+    permissions.cancel=true;
+    await tester.ensureVisible(find.byKey(CircleSettingKeys.toggle('ping')));
+    await tester.tap(find.byKey(CircleSettingKeys.toggle('ping')));
+    await tester.pumpAndSettle();
+    expect(toggle('ping').value,false);
+    permissions.cancel=false;
+    await tester.tap(find.byKey(CircleSettingKeys.toggle('ping')));
+    await tester.pumpAndSettle();
+    expect(toggle('ping').value,true);
+    expect(permissions.writes,2);
+    expect(repo.writes,0);
+    expect(find.text('Draft name'),findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(MaterialApp(home:OrbitLiveCircleSettingsScreen(
+      circle:circle,repository:repo,permissions:permissions)));
+    await tester.pumpAndSettle();
+    expect(toggle('ping').value,true);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('Circle edits are draft-only until primary Save Changes tap',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -42,7 +98,7 @@ void main() {
       capabilities: {'edit': true, 'archive': true},
     );
     await tester.pumpWidget(MaterialApp(
-      home: OrbitLiveCircleSettingsScreen(circle: circle, repository: repo),
+      home: OrbitLiveCircleSettingsScreen(circle: circle, repository: repo, permissions:_FakePermissions()),
     ));
     expect(find.byKey(CircleSettingKeys.saveButton), findsOneWidget);
     expect(find.byKey(CircleSettingKeys.deleteButton), findsOneWidget);
