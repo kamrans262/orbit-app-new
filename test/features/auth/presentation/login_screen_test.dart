@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/core/widgets/app_primary_button.dart';
@@ -6,6 +8,28 @@ import 'package:orbit_ui/core/widgets/app_text_field.dart';
 import 'package:orbit_ui/features/auth/presentation/screens/login_screen.dart';
 
 void main() {
+  testWidgets('Google authentication blocks duplicate and competing login taps until complete',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final pending=Completer<void>();
+    var google=0,standard=0;
+    await tester.pumpWidget(MaterialApp(home:LoginScreen(
+      onLogIn:(_,__){standard++;},onForgotPassword:(){},
+      onAppleLogin:(){},onGoogleLogin:()async{google++;await pending.future;},
+      onSignUp:(){},
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(LoginKeys.googleButton));
+    await tester.pump();
+    await tester.tap(find.byKey(LoginKeys.googleButton),warnIfMissed:false);
+    await tester.tap(find.byKey(LoginKeys.loginButton),warnIfMissed:false);
+    await tester.pump();
+    expect(google,1);expect(standard,0);
+    pending.complete();await tester.pumpAndSettle();
+    await tester.tap(find.byKey(LoginKeys.loginButton));await tester.pump();
+    expect(standard,1);
+  });
+
   Widget buildScreen({
     VoidCallback? onForgot,
     VoidCallback? onSignUp,

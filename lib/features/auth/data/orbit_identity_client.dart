@@ -281,9 +281,9 @@ class OrbitIdentityClient {
     }
   }
 
-  Future<void> linkGoogleToken(String token) async {
+  Future<void> linkGoogleToken(String token,String expectedUserId) async {
     await _send('POST','/me/identities/google',protected:true,
-      body:<String,Object?>{'id_token':token});
+      body:<String,Object?>{'id_token':token,'expected_user_id':expectedUserId});
   }
 
   void _restoreGoogleProfile(Map<String,dynamic> response){

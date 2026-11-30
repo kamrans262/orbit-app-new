@@ -70,7 +70,7 @@ class _OrbitLinkIdentityScreenState extends State<OrbitLinkIdentityScreen> {
         if(!mounted||await identity.currentLocalSocialOwner()!=owner){
           throw OrbitIdentityException('Your Orbit account changed. Try again.');
         }
-        await identity.linkGoogleToken(token);
+        await identity.linkGoogleToken(token,owner);
       });
       if(done&&mounted){
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Google account linked.')));
