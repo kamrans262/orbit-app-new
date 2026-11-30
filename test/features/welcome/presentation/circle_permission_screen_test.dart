@@ -11,6 +11,7 @@ void main() {
     VoidCallback? onBack,
     VoidCallback? onCreateCircle,
     EdgeInsets safePadding = EdgeInsets.zero,
+    Future<bool?> Function(BuildContext,int,bool)? changePermission,
   }) {
     return MaterialApp(
       theme: ThemeData(fontFamily: AppTypography.fontFamily),
@@ -23,6 +24,7 @@ void main() {
       home: CirclePermissionScreen(
         onBack: onBack ?? () {},
         onCreateCircle: onCreateCircle ?? () {},
+        changePermission:changePermission,
       ),
     );
   }
@@ -98,9 +100,12 @@ void main() {
     );
   }
 
-  testWidgets('toggle updates immediately and independently', (tester) async {
+  testWidgets('toggle updates only after confirmed server state', (tester) async {
     await setPhoneSize(tester, const Size(390, 844));
-    await tester.pumpWidget(buildScreen());
+    var calls=0;
+    await tester.pumpWidget(buildScreen(changePermission:(_,index,value)async{
+      expect(index,2);expect(value,true);calls++;return calls==1?null:true;
+    }));
     await tester.pumpAndSettle();
 
     BoxDecoration decorationFor(int index) {
@@ -110,6 +115,9 @@ void main() {
       return animated.decoration! as BoxDecoration;
     }
 
+    expect(decorationFor(2).color, const Color(0xFFD4D4D4));
+    await tester.tap(find.byKey(CirclePermissionKeys.toggle(2)));
+    await tester.pumpAndSettle();
     expect(decorationFor(2).color, const Color(0xFFD4D4D4));
     await tester.tap(find.byKey(CirclePermissionKeys.toggle(2)));
     await tester.pumpAndSettle();

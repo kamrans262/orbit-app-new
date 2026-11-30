@@ -34,6 +34,7 @@ import '../features/auth/domain/orbit_auth_validation.dart';
 import '../features/auth/presentation/screens/verify_otp_screen.dart';
 import '../features/auth/presentation/screens/sign_up_screen.dart';
 import '../features/welcome/presentation/screens/circle_permission_screen.dart';
+import '../features/welcome/data/orbit_circle_onboarding_permissions.dart';
 import '../features/welcome/presentation/screens/create_circle_screen.dart';
 import '../features/welcome/presentation/screens/invite_people_screen.dart';
 import '../features/welcome/presentation/screens/notifications_screen.dart';
@@ -434,10 +435,13 @@ class _OrbitAppState extends State<OrbitApp> {
           case AppRoutes.circlePermission:
             final createdCircle = settings.arguments is String
               ? settings.arguments as String : null;
+            final permissions=createdCircle==null?null:OrbitCircleOnboardingPermissions(createdCircle);
             return MaterialPageRoute<void>(
               settings: settings,
               builder: (context) => CirclePermissionScreen(
                 circleAlreadyCreated: createdCircle != null,
+                loadPermissions:permissions?.load,
+                changePermission:permissions?.set,
                 onBack: () => Navigator.of(context).pop(),
                 onCreateCircle: () {
                   if (createdCircle == null) {

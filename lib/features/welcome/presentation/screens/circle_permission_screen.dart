@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../auth/data/orbit_identity_client.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -25,6 +26,8 @@ class CirclePermissionScreen extends StatefulWidget {
     required this.onCreateCircle,
     this.onSkip,
     this.circleAlreadyCreated = false,
+    this.loadPermissions,
+    this.changePermission,
     super.key,
   });
 
@@ -32,6 +35,8 @@ class CirclePermissionScreen extends StatefulWidget {
   final VoidCallback onCreateCircle;
   final VoidCallback? onSkip;
   final bool circleAlreadyCreated;
+  final Future<List<bool?>> Function()? loadPermissions;
+  final Future<bool?> Function(BuildContext,int,bool)? changePermission;
 
   @override
   State<CirclePermissionScreen> createState() => _CirclePermissionScreenState();
@@ -44,7 +49,29 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
   static const double _rowGap = 10;
   static const double _screenHorizontalPadding = 20;
 
-  final List<bool> _permissions = <bool>[false, false, false, false, false];
+  final List<bool?> _permissions = <bool?>[null,null,null,null,null];
+  bool _busy=false;
+  bool _loading=false;
+
+  @override
+  void initState(){
+    super.initState();
+    if(widget.loadPermissions!=null)_load();
+  }
+
+  Future<void> _load() async {
+    if(_loading)return;
+    setState(()=>_loading=true);
+    try{
+      final values=await widget.loadPermissions!();
+      if(mounted&&values.length==5)setState(()=>_permissions.setAll(0,values));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Could not verify Circle permissions. Tap a permission to retry.')));
+    }finally{if(mounted)setState(()=>_loading=false);}
+  }
+
+  bool get _locked=>_busy||_loading;
 
   static const List<_PermissionItemData> _items = <_PermissionItemData>[
     _PermissionItemData(
@@ -79,17 +106,34 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
     ),
   ];
 
-  void _setPermission(int index, bool value) {
-    // Backend M5 has no approved location/media/messaging grants. Do not
-    // represent a local toggle as saved privacy consent.
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Sharing stays OFF until the secure sharing feature is available.'),
-    ));
+  Future<void> _setPermission(int index, bool value) async {
+    if(_locked)return;
+    final change=widget.changePermission;
+    if(change==null){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content:Text('Create a Circle before changing its permissions.')));
+      return;
+    }
+    setState(()=>_busy=true);
+    try{
+      final saved=await change(context,index,value);
+      if(!mounted)return;
+      if(saved!=null){
+        setState(()=>_permissions[index]=saved);
+        if(saved!=value)ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content:Text('Permission is not active. Check the service and Privacy Settings.')));
+      }
+    }on OrbitIdentityException catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Could not verify this permission. Please retry.')));
+    }finally{if(mounted)setState(()=>_busy=false);}
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(canPop:!_locked,child:Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: LayoutBuilder(
@@ -120,7 +164,7 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            _CirclePermissionTopBar(onBack: widget.onBack),
+                            _CirclePermissionTopBar(onBack: (){if(!_locked)widget.onBack();}),
                             const SizedBox(height: _topBarToRowsGap),
                             for (
                               var index = 0;
@@ -140,7 +184,7 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
                                     _items[index].iconBackground,
                                 leadingIconColor: _items[index].iconColor,
                                 title: _items[index].label,
-                                toggleValue: _permissions[index],
+                                toggleValue: _permissions[index]==true,
                                 onToggleChanged: (value) =>
                                     _setPermission(index, value),
                               ),
@@ -161,12 +205,12 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
                     child: WelcomeActionPanel(
                       primaryKey: CirclePermissionKeys.createCircleButton,
                       primaryLabel: widget.circleAlreadyCreated ? 'Continue to Invites' : 'Create Circle',
-                      onPrimaryPressed: widget.onCreateCircle,
+                      onPrimaryPressed: (){if(!_locked)widget.onCreateCircle();},
                       secondaryKey: widget.onSkip == null
                           ? null
                           : CirclePermissionKeys.skipButton,
                       secondaryLabel: widget.onSkip == null ? null : 'Skip',
-                      onSecondaryPressed: widget.onSkip,
+                      onSecondaryPressed: widget.onSkip==null?null:(){if(!_locked)widget.onSkip!();},
                       reserveSecondarySlot: widget.onSkip == null,
                     ),
                   ),
@@ -176,7 +220,7 @@ class _CirclePermissionScreenState extends State<CirclePermissionScreen> {
           },
         ),
       ),
-    );
+    ));
   }
 }
 
