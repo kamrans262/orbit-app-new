@@ -4,9 +4,10 @@ import '../../auth/data/orbit_identity_client.dart';
 class OrbitConversation {
   const OrbitConversation({required this.id,required this.kind,
     required this.groupEpoch,required this.createdAt,this.peerId,
-    this.circleId,this.unreadEnvelopes=0,this.archived=false});
+    this.circleId,this.unreadEnvelopes=0,this.archived=false,this.recipientUserIds});
   final String id,kind;
   final String? peerId,circleId;
+  final List<String>? recipientUserIds;
   final DateTime createdAt;
   final int groupEpoch,unreadEnvelopes;
   final bool archived;
@@ -16,7 +17,8 @@ class OrbitConversation {
     groupEpoch:(j['group_epoch'] as num).toInt(),
     createdAt:DateTime.parse(j['created_at'] as String),
     unreadEnvelopes:(j['unread_envelopes'] as num?)?.toInt()??0,
-    archived:j['archived']==true);
+    archived:j['archived']==true,
+    recipientUserIds:j['recipient_user_ids'] is List?List<String>.from(j['recipient_user_ids'] as List):null);
 }
 class OrbitConversationPage {
   const OrbitConversationPage(this.items,this.page,this.hasMore);
@@ -208,18 +210,21 @@ class OrbitMessagingRemoteDevice {
   }
 }
 class OrbitMessagingKeyDirectory {
-  const OrbitMessagingKeyDirectory(this.userId,this.devices);
+  const OrbitMessagingKeyDirectory(this.userId,this.devices,{this.trustedDeviceCount});
   final String userId;
   final List<OrbitMessagingRemoteDevice> devices;
+  final int? trustedDeviceCount;
   factory OrbitMessagingKeyDirectory.fromJson(Map<String,dynamic> j)=>
     OrbitMessagingKeyDirectory(j['user_id'] as String,
       (j['devices'] as List).map((v)=>OrbitMessagingRemoteDevice.fromJson(
-        Map<String,dynamic>.from(v as Map))).toList(growable:false));
+        Map<String,dynamic>.from(v as Map))).toList(growable:false),
+      trustedDeviceCount:(j['trusted_device_count'] as num?)?.toInt());
 }
 
 /// A protocol error is not an instruction to reset identity/ratchet state.
 class OrbitQueuedMessageException implements Exception {
-  const OrbitQueuedMessageException(this.clientId,{this.needsReview=false});
+  const OrbitQueuedMessageException(this.clientId,{this.needsReview=false,this.failureReason});
+  final String? failureReason;
   final String clientId;
   /// True means a permanent authorization or key-epoch rejection. The
   /// ciphertext is retained locally but must never be silently re-sent.
@@ -232,4 +237,23 @@ class OrbitQueuedMessageException implements Exception {
 
 class OrbitMessagingSecurityException extends OrbitIdentityException {
   OrbitMessagingSecurityException(super.message,[super.statusCode]);
+}
+
+/// Safe user-facing send errors: never print HTTP response bodies or cryptographic state.
+String orbitMessagingSendError(Object error,{String fallback='Encrypted message was not confirmed as sent.'}) {
+  if(error is OrbitMessagingSecurityException)return error.message;
+  if(error is OrbitIdentityException){
+    switch(error.statusCode){
+      case 401:return 'Sign in again before sending.';
+      case 403:return 'Messaging permission denied. Check your privacy and account settings.';
+      case 404:return 'Conversation or recipient is unavailable.';
+      case 409:return 'Recipient keys or Circle permissions changed. Reopen the chat and retry.';
+      case 422:return 'The server rejected the encrypted message (422).';
+      case 429:return 'Too many messaging requests. Try again shortly.';
+      case 503:return 'Secure messaging service unavailable (503).';
+      case null:return 'Connection interrupted. Check your internet and retry.';
+      default:return 'Encrypted send failed (HTTP ${error.statusCode}).';
+    }
+  }
+  return fallback;
 }

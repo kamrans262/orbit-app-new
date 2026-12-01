@@ -387,13 +387,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         });
         if(_messageController.text.trim()==text)_messageController.clear();
         _scheduleScrollToBottom();
-      }catch(_){
+      }catch(error){
         if(!mounted)return;
         setState((){
           _messages.removeWhere((m)=>m.id==message.id);
           _replyTo=reply;
         });
-        _sendError('Encrypted message was not confirmed as sent.');
+        _sendError(orbitMessagingSendError(error));
       }finally{
         _sendingLiveText=false;
       }

@@ -26,4 +26,4 @@ OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) -Wl,-u,_orbit_vodozemac_call 
 ENABLE_DEBUG_DYLIB = NO
 CFG
 echo "Built iOS static core. Check symbols and sign your normal iOS app bundle."
-echo "Orbit's E2EE release gate remains OFF until reviewed client release."
+echo "Native online messaging is enabled by default; independent certification remains pending."

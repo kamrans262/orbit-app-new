@@ -24,5 +24,5 @@ try {
         $Lib = Join-Path $Out "$Abi/liborbit_vodozemac.so"
         if (-not (Test-Path $Lib -PathType Leaf) -or (Get-Item $Lib).Length -eq 0) { throw "Missing native library for $Abi" }
     }
-    Write-Host 'Native Android libraries built. Production E2EE remains review-gated.' -ForegroundColor Green
+    Write-Host 'Native Android libraries built. Native online messaging enabled; independent certification pending.' -ForegroundColor Green
 } finally { Pop-Location }

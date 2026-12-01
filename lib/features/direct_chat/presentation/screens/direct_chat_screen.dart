@@ -391,7 +391,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         });
         if(_messageController.text.trim()==text)_messageController.clear();
         _scrollToLatest();
-      }catch(_){
+      }catch(error){
         if(!mounted)return;
         // No server ACK and no encrypted retry receipt: retain the text
         // in the composer and remove the in-flight placeholder.
@@ -399,7 +399,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           _messages.removeWhere((m)=>m.id==message.id);
           _replyTo=reply;
         });
-        _showError('Encrypted send failed. No delivery was confirmed.');
+        _showError(orbitMessagingSendError(error));
       }finally{
         _sendingLiveText=false;
       }

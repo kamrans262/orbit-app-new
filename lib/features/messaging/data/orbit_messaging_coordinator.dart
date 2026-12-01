@@ -279,12 +279,16 @@ class OrbitMessagingCoordinator {
       final id=thread.circleId;
       if(id==null)throw OrbitMessagingSecurityException(
         'Circle conversation is unavailable.',404);
+      if(thread.recipientUserIds!=null){
+        users.addAll(thread.recipientUserIds!);
+      }else{
       for(var page=1;page<=10;page++){
         final roster=await circles.members(id,page:page);
         for(final person in roster.items){
           if(person.role!='restricted')users.add(person.id);
         }
         if(!roster.hasMore)break;
+      }
       }
     }else{
       throw OrbitMessagingSecurityException('Unsupported conversation type.',422);
@@ -297,12 +301,12 @@ class OrbitMessagingCoordinator {
         // an actual new authenticated session; ordinary sends cannot burn it.
         final result=await api.discoverKeys(
           id,consumeOneTimePrekey:false);
-        if(result.devices.isEmpty)throw OrbitMessagingSecurityException(
-            'Recipient messaging keys are not registered.',409);
+        if(result.devices.isEmpty || (result.trustedDeviceCount!=null && result.trustedDeviceCount!=result.devices.length))throw OrbitMessagingSecurityException(
+            id==owner?'One of your trusted devices needs messaging key setup. Open Chat on that device or revoke an unused device.':'The recipient must open Chat on every trusted device to register encryption keys.',409);
         await cipher.verifyPeerIdentity(result);
         resolved[id]=result;
       }on OrbitIdentityException catch(error){
-        if(thread.kind=='circle' && id!=owner && error.statusCode==404){
+        if(thread.kind=='circle' && thread.recipientUserIds==null && id!=owner && error.statusCode==404){
           // Nonconsenting Circle members are never independently decrypted
           // or sent a key. Server rechecks the exact device roster on POST.
           continue;
@@ -311,7 +315,7 @@ class OrbitMessagingCoordinator {
       }
     }
     if(resolved.length<2)throw OrbitMessagingSecurityException(
-      'No eligible encrypted recipients are available.',409);
+      'No eligible encrypted recipients. Ask the other Circle member to allow Circle messaging.',409);
     return resolved;
   }
 
@@ -414,10 +418,12 @@ class OrbitMessagingCoordinator {
       if(thread.circleId==null)throw OrbitMessagingSecurityException(
         'Circle is unavailable.',409);
       final current=await api.circle(thread.circleId!);
-      if(current.id!=thread.id ||current.groupEpoch!=thread.groupEpoch){
-        throw OrbitMessagingSecurityException(
-          'Circle recipients changed. Refresh keys before sending.',409);
+      if(current.id!=thread.id){
+        throw OrbitMessagingSecurityException('Circle conversation changed. Reopen Chat.',409);
       }
+      // This is NEW plaintext, not a queued ciphertext retry. Use the
+      // current epoch before encrypting; never reuse an older sender key.
+      thread=current;
     }
     final relay=_relay;
     if(relayOffline&&(relay==null||!relay.canUse(thread.id,account)))throw OrbitMessagingSecurityException('Relay authorization expired.',403);
@@ -487,7 +493,7 @@ class OrbitMessagingCoordinator {
       // prevents an obsolete ciphertext from leaving after another poll.
       await vault.markNeedsReview(outgoing.clientId);
       throw OrbitQueuedMessageException(outgoing.clientId,
-        needsReview:true);
+        needsReview:true,failureReason:orbitMessagingSendError(error));
     }
   }
 

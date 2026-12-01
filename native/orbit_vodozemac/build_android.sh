@@ -21,4 +21,4 @@ if [[ ! -f Cargo.lock ]]; then cargo generate-lockfile; fi
 cargo test --locked
 cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
   -o "$ROOT/android/app/src/main/jniLibs" build --release --locked
-echo "Audited-core bridge artifacts prepared. Production E2EE remains review-gated."
+echo "Audited-core bridge artifacts prepared. Native online messaging enabled; independent certification pending."
