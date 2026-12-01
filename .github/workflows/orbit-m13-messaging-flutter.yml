@@ -95,6 +95,11 @@ jobs:
         run: |
           flutter test test/features/messaging/orbit_vodozemac_native_roundtrip_test.dart \
             test/features/messaging/orbit_vodozemac_provider_integration_test.dart
+      - name: Exercise native pilot with explicit debug opt-in
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/native/orbit_vodozemac/target/release
+          ORBIT_M13_NATIVE_REQUIRED: '1'
+        run: flutter test --dart-define=ORBIT_M13_PILOT=true test/features/messaging/orbit_vodozemac_provider_integration_test.dart
       - name: No-production-enablement assertion
         shell: bash
         run: |

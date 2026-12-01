@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_api.dart';
+import 'package:orbit_ui/features/messaging/data/orbit_messaging_cipher.dart';
+import 'package:orbit_ui/features/messaging/data/orbit_messaging_coordinator.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_models.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_sealed_box_cipher.dart'
     show OrbitMessagingDeviceSource;
@@ -160,6 +162,22 @@ OrbitMailboxEnvelope _inbox(OrbitCipherEnvelope ciphertext,{
 void main(){
   final native=OrbitVodozemacNative.tryLoad();
   final required=Platform.environment['ORBIT_M13_NATIVE_REQUIRED']=='1';
+
+  test('Native debug pilot is separate from release certification',() async {
+    final provider=OrbitMessagingVodozemacCipher(native:native!);
+    final registry=OrbitMessagingCipherRegistry.instance;
+    expect(provider.independentlyVerified,isFalse);
+    expect(()=>registry.installReviewed(provider),throwsA(isA<OrbitMessagingSecurityException>()));
+    if(registry.pilotBuild){
+      registry.installPilot(provider);
+      expect(registry.isPilot(provider),isTrue);
+      final coordinator=OrbitMessagingCoordinator(cipher:provider);
+      expect(coordinator.pilotActive,isTrue);
+      await expectLater(coordinator.startRelay(OrbitConversation(id:'pilot',kind:'direct',groupEpoch:1,createdAt:DateTime.utc(2026))),throwsA(isA<OrbitMessagingSecurityException>()));
+    }else{
+      expect(()=>registry.installPilot(provider),throwsA(isA<OrbitMessagingSecurityException>()));
+    }
+  },skip:native==null&&!required);
 
   test('Real Dart provider encrypts direct and Circle messages and rejects group replay',
     () async {

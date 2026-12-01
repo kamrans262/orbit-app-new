@@ -38,6 +38,7 @@ class OrbitMessagingCoordinator {
   int _relayGeneration=0;
   bool get relayActive=>_relay?.active==true;
   Future<void> startRelay(OrbitConversation thread) async {
+    if(pilotActive)throw OrbitMessagingSecurityException('Offline Relay requires a certified release.',503);
     final generation=++_relayGeneration;
     await requireSecure(forSend:true);
     final provider=cipher;
@@ -184,7 +185,8 @@ class OrbitMessagingCoordinator {
     if(!capability.keySignatureAvailable){
       _readinessIssue='The server cannot verify messaging key signatures.';return false;
     }
-    if(capability.approvedProtocols!=null&&!capability.approvedProtocols!.contains(cipher.protocol)){
+    if((pilotActive&&capability.approvedProtocols==null)||
+        (capability.approvedProtocols!=null&&!capability.approvedProtocols!.contains(cipher.protocol))){
       _readinessIssue='This app encryption protocol is not approved on the server.';return false;
     }
     if(forSend && !capability.canSendMessages){

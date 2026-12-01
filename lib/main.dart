@@ -20,9 +20,9 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(OrbitM7BackgroundRetry.initialize());
 
-  // No dart-defines or demo cipher fallback. A vetted source-reviewed mobile
-  // release must explicitly approve and bundle the Apache vodozemac library
-  // before enabling E2EE. No silent switch to the unaudited sealed-box proof.
+  // Production remains source-review gated. Explicit debug pilot builds use
+  // the same real native library and require a separate account allowlist on
+  // the server. No plaintext or sealed-box fallback.
   if(OrbitMessagingVodozemacCipher.releaseCertified||OrbitMessagingCipherRegistry.pilotBuild){
     final native=OrbitVodozemacNative.tryLoad();
     if(native!=null){
