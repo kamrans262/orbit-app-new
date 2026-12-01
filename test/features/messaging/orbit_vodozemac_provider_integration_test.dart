@@ -168,7 +168,7 @@ void main(){
     final registry=OrbitMessagingCipherRegistry.instance;
     expect(provider.independentlyVerified,isFalse);
     expect(()=>registry.installReviewed(provider),throwsA(isA<OrbitMessagingSecurityException>()));
-    if(registry.pilotBuild){
+    if(OrbitMessagingCipherRegistry.pilotBuild){
       registry.installPilot(provider);
       expect(registry.isPilot(provider),isTrue);
       final coordinator=OrbitMessagingCoordinator(cipher:provider);
@@ -177,6 +177,17 @@ void main(){
     }else{
       expect(()=>registry.installPilot(provider),throwsA(isA<OrbitMessagingSecurityException>()));
     }
+  },skip:native==null&&!required);
+
+  test('Native online activation does not certify Relay or the release',() async {
+    final provider=OrbitMessagingVodozemacCipher(native:native!);
+    final registry=OrbitMessagingCipherRegistry.instance;
+    registry.installOnlineCandidate(provider);
+    final coordinator=OrbitMessagingCoordinator(cipher:provider);
+    expect(coordinator.onlineCandidateActive,isTrue);
+    expect(coordinator.pilotActive,isFalse);
+    expect(provider.independentlyVerified,isFalse);
+    await expectLater(coordinator.startRelay(OrbitConversation(id:'online',kind:'direct',groupEpoch:1,createdAt:DateTime.utc(2026))),throwsA(isA<OrbitMessagingSecurityException>()));
   },skip:native==null&&!required);
 
   test('Real Dart provider encrypts direct and Circle messages and rejects group replay',

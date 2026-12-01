@@ -38,7 +38,7 @@ class OrbitMessagingCoordinator {
   int _relayGeneration=0;
   bool get relayActive=>_relay?.active==true;
   Future<void> startRelay(OrbitConversation thread) async {
-    if(pilotActive)throw OrbitMessagingSecurityException('Offline Relay requires a certified release.',503);
+    if(!cipher.independentlyVerified)throw OrbitMessagingSecurityException('Offline Relay requires a certified release.',503);
     final generation=++_relayGeneration;
     await requireSecure(forSend:true);
     final provider=cipher;
@@ -166,26 +166,26 @@ class OrbitMessagingCoordinator {
   String? _readinessIssue;
   String? get readinessIssue=>_readinessIssue;
   bool get pilotActive=>OrbitMessagingCipherRegistry.instance.isPilot(cipher);
-  bool get _usableProvider=>cipher.independentlyVerified||pilotActive;
+  bool get onlineCandidateActive=>OrbitMessagingCipherRegistry.instance.isOnlineCandidate(cipher) && cipher is OrbitMessagingVodozemacCipher;
+  bool get _usableProvider=>cipher.independentlyVerified||pilotActive||onlineCandidateActive;
   Future<bool> secureReady({bool forSend=false}) async {
     _readinessIssue=null;
     if(!_usableProvider){
-      _readinessIssue=OrbitMessagingVodozemacCipher.releaseCertified
-        ?'The verified encryption library is missing from this installation. Install the complete Orbit build.'
-        :'Secure messaging has not been approved for this app release.';
+      _readinessIssue='The native encryption library is not installed or approved for this app. Install the complete Orbit build.';
       return false;
     }
     final capability=await api.capabilities();
     if(!capability.available){
       _readinessIssue='The messaging service is not provisioned on the server.';return false;
     }
-    if(pilotActive?!capability.pilotEnabled:!capability.e2eeClientVerified){
+    final allowed=pilotActive?capability.pilotEnabled:onlineCandidateActive?capability.onlineEncryptionEnabled:capability.e2eeClientVerified;
+    if(!allowed){
       _readinessIssue=pilotActive?'This account is not enabled for the messaging test pilot.':'Secure messaging is not enabled on the server.';return false;
     }
     if(!capability.keySignatureAvailable){
       _readinessIssue='The server cannot verify messaging key signatures.';return false;
     }
-    if((pilotActive&&capability.approvedProtocols==null)||
+    if(((pilotActive||onlineCandidateActive)&&capability.approvedProtocols==null)||
         (capability.approvedProtocols!=null&&!capability.approvedProtocols!.contains(cipher.protocol))){
       _readinessIssue='This app encryption protocol is not approved on the server.';return false;
     }

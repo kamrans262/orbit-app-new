@@ -35,9 +35,9 @@ class OrbitMessagingCapabilities {
   const OrbitMessagingCapabilities({required this.available,
     required this.e2eeClientVerified,required this.circleEnabled,
     required this.realtimeAvailable,required this.pushAvailable,
-    this.canSendMessages=true,this.approvedProtocols,this.keySignatureAvailable=true,this.pilotEnabled=false});
+    this.canSendMessages=true,this.approvedProtocols,this.keySignatureAvailable=true,this.pilotEnabled=false,this.onlineEncryptionEnabled=false});
   final bool available,e2eeClientVerified,circleEnabled,realtimeAvailable,pushAvailable;
-  final bool canSendMessages,keySignatureAvailable,pilotEnabled;
+  final bool canSendMessages,keySignatureAvailable,pilotEnabled,onlineEncryptionEnabled;
   final List<String>? approvedProtocols;
   factory OrbitMessagingCapabilities.fromJson(Map<String,dynamic> j)=>
     OrbitMessagingCapabilities(available:j['available']==true,
@@ -48,7 +48,8 @@ class OrbitMessagingCapabilities {
       canSendMessages:j['can_send_messages']!=false,
       approvedProtocols:j['approved_protocols'] is List?List<String>.from(j['approved_protocols'] as List):null,
       keySignatureAvailable:j['key_signature_available']!=false,
-      pilotEnabled:j['pilot_enabled']==true);
+      pilotEnabled:j['pilot_enabled']==true,
+      onlineEncryptionEnabled:j['online_encryption_enabled']==true);
 }
 class OrbitCipherEnvelope {
   const OrbitCipherEnvelope({required this.deviceId,

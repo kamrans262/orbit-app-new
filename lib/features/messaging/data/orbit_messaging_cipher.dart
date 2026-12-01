@@ -66,13 +66,23 @@ class OrbitMessagingCipherRegistry {
   static final instance=OrbitMessagingCipherRegistry._();
   OrbitMessagingCipher _active=const OrbitUnconfiguredMessagingCipher();
   OrbitMessagingCipher get active=>_active;
+  bool _onlineCandidate=false;
+  bool isOnlineCandidate(OrbitMessagingCipher provider)=>_onlineCandidate && identical(_active,provider) && !provider.independentlyVerified;
+  void installOnlineCandidate(OrbitMessagingCipher provider){
+    if(provider.independentlyVerified||provider.protocol!='orbit-m13-olm-megolm-v1'){
+      throw OrbitMessagingSecurityException('Native online encryption provider required.',403);
+    }
+    _active=provider;
+    _onlineCandidate=true;
+  }
   static const pilotBuild=kDebugMode && bool.fromEnvironment('ORBIT_M13_PILOT');
-  bool isPilot(OrbitMessagingCipher provider)=>pilotBuild && identical(_active,provider) && !provider.independentlyVerified && provider.protocol=='orbit-m13-olm-megolm-v1';
+  bool isPilot(OrbitMessagingCipher provider)=>pilotBuild && !_onlineCandidate && identical(_active,provider) && !provider.independentlyVerified && provider.protocol=='orbit-m13-olm-megolm-v1';
   void installPilot(OrbitMessagingCipher provider){
     if(!pilotBuild||provider.independentlyVerified||provider.protocol!='orbit-m13-olm-megolm-v1'){
       throw OrbitMessagingSecurityException('Debug messaging pilot is not available.',403);
     }
     _active=provider;
+    _onlineCandidate=false;
   }
   void installReviewed(OrbitMessagingCipher provider){
     if(!provider.independentlyVerified){
@@ -80,6 +90,7 @@ class OrbitMessagingCipherRegistry {
         'Unverified messaging protocol cannot be installed.',403);
     }
     _active=provider;
+    _onlineCandidate=false;
   }
   Future<void> purge(String owner)=>_active.purgeForOwner(owner);
 }

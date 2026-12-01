@@ -17,7 +17,7 @@ void main(){
     final c=OrbitMessagingCoordinator();
     expect(c.cipher.independentlyVerified,isFalse);
     expect(await c.secureReady(),isFalse);
-    expect(c.readinessIssue,contains('not been approved'));
+    expect(c.readinessIssue,contains('native encryption library'));
     await expectLater(c.requireSecure(),
       throwsA(isA<OrbitMessagingSecurityException>()));
     await expectLater(c.sendText(OrbitConversation(

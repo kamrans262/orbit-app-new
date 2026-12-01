@@ -20,17 +20,18 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   unawaited(OrbitM7BackgroundRetry.initialize());
 
-  // Production remains source-review gated. Explicit debug pilot builds use
-  // the same real native library and require a separate account allowlist on
-  // the server. No plaintext or sealed-box fallback.
-  if(OrbitMessagingVodozemacCipher.releaseCertified||OrbitMessagingCipherRegistry.pilotBuild){
+  // Enable the real pinned native online provider by default; independent
+  // certification remains separate. No plaintext or sealed-box fallback.
+  {
     final native=OrbitVodozemacNative.tryLoad();
     if(native!=null){
       final provider=OrbitMessagingVodozemacCipher(native:native);
       if(provider.independentlyVerified){
         OrbitMessagingCipherRegistry.instance.installReviewed(provider);
-      }else{
+      }else if(OrbitMessagingCipherRegistry.pilotBuild){
         OrbitMessagingCipherRegistry.instance.installPilot(provider);
+      }else{
+        OrbitMessagingCipherRegistry.instance.installOnlineCandidate(provider);
       }
     }
   }
