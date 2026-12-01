@@ -822,7 +822,6 @@ class _HomeScreenState extends State<HomeScreen> {
               return HomeCircleAvatarTile(
                 key: ValueKey<String>('favorite_${person.id}'),
                 data: person,
-                onFavoritePressed:widget.enableFriendFavoriteControls?()=>widget.onFavoriteToggle(person):null,
                 onTap: () {
                   widget.onFavoritePersonPressed(person);
                   if(widget.enableDemoCircleNavigation)_openFavoriteCircleDetails();

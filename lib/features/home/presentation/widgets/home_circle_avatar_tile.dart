@@ -10,13 +10,11 @@ class HomeCircleAvatarTile extends StatelessWidget {
   const HomeCircleAvatarTile({
     required this.data,
     required this.onTap,
-    this.onFavoritePressed,
     super.key,
   });
 
   final FavoritePersonData data;
   final VoidCallback onTap;
-  final VoidCallback? onFavoritePressed;
 
   @override
   Widget build(BuildContext context) {
@@ -64,13 +62,6 @@ class HomeCircleAvatarTile extends StatelessWidget {
                         size: 74,
                       ),
                     ),
-                    if(onFavoritePressed!=null)
-                      Positioned(right:0,top:0,child:Material(color:Colors.white,shape:const CircleBorder(),
-                        child:IconButton(tooltip:data.isFavorite?'Remove from favorites':'Add to favorites',
-                          onPressed:onFavoritePressed,padding:EdgeInsets.zero,
-                          constraints:const BoxConstraints(minWidth:30,minHeight:30),
-                          icon:Icon(data.isFavorite?Icons.favorite_rounded:Icons.favorite_border_rounded,
-                            size:17,color:const Color(0xFFFF4757))))),
                     if (data.isOnline != null ||
                         data.status.toLowerCase().contains('active now'))
                     Positioned(
