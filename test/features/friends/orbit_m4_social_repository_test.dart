@@ -17,6 +17,21 @@ class _FakeIdentity extends OrbitIdentityClient {
 }
 
 void main() {
+  test('Direct presence requires a matching unexpired server lease', () {
+    final expiry=DateTime.now().add(const Duration(seconds:20)).toUtc().toIso8601String();
+    final data=<String,dynamic>{'id':'viewer-target','display_name':'Person',
+      'can_ping':true,'can_message':false,
+      'presence':{'user_id':'viewer-target','state':'active_now','expires_at':expiry}};
+    final person=OrbitPerson.fromJson(data);
+    expect(person.presence?.labelAt(DateTime.now()),'Active now');
+    expect(person.canPing,true);
+    expect(person.canMessage,false);
+    expect(OrbitPerson.fromJson({...data,'presence':{'user_id':'another-user',
+      'state':'active_now','expires_at':expiry}}).presence,isNull);
+    expect(OrbitPerson.fromJson({...data,'presence':{'user_id':'viewer-target',
+      'state':'active_now','expires_at':'2000-01-01T00:00:00Z'}}).presence,isNull);
+  });
+
   test('Friends and request pages parse only verified server fields', () async {
     final client = _FakeIdentity();
     client.results['/friends?page=1'] = {

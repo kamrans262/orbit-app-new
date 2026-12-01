@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/navigation/app_fade_slide_page_route.dart';
+import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_action_row.dart';
 import '../../../../core/widgets/app_screen_header.dart';
 import '../../../circles/presentation/widgets/circle_setting_toggle.dart';
@@ -174,7 +175,8 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                         ),
                         if (_settings.activityVisibility == 'Everyone')
                           const Padding(padding: EdgeInsets.only(top: 6),
-                            child: Text('Everyone within your explicitly shared activity audiences. Private Check-Ins and Moments are not made public.')),
+                            child: Text('Everyone within your explicitly shared activity audiences. Private Check-Ins and Moments are not made public.',
+                              style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 12, color: Color(0xFF64748B)))),
                         const SizedBox(height: _betweenDropdownSections),
                         OrbitDropdownField(
                           label: 'Who can Ping me',

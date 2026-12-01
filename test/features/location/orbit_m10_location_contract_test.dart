@@ -43,6 +43,14 @@ void main(){
     final on=OrbitLocationPrivacy.fromJson({
       'ghost':false,'sharing':true,'visibility':'Friends','activity':'Active'});
     expect(on.canShare,true);
+    expect(on.allowsAudience('person'),true);
+    expect(on.allowsAudience('circle'),false);
+    const circle=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'My Circle');
+    expect(circle.allowsAudience('circle'),true);
+    expect(circle.allowsAudience('person'),false);
+    const invalid=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'Everyone');
+    expect(invalid.canShare,false);
+    expect(invalid.allowsAudience('person'),false);
     expect(OrbitLocationPrivacy.fromJson({
       'ghost':true,'sharing':true,'visibility':'Friends','activity':'Active'}).canShare,false);
   });
