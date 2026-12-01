@@ -11,11 +11,13 @@ class HomeCircleSummaryTile extends StatelessWidget {
   const HomeCircleSummaryTile({
     required this.data,
     required this.onTap,
+    this.onFavoritePressed,
     super.key,
   });
 
   final HomeCircleSummaryData data;
   final VoidCallback onTap;
+  final VoidCallback? onFavoritePressed;
 
   @override
   Widget build(BuildContext context) {
@@ -38,15 +40,13 @@ class HomeCircleSummaryTile extends StatelessWidget {
           fallback: HomeAvatar(imagePath: '', name: data.name, size: 42),
         ),
       ),
-      // Original Orbit heart. Decorative and unselected until favorites
-      // are actually supported by the server — no fake persistent toggle.
-      trailingWidget: Semantics(
-        label: 'Circle favorites unavailable',
-        child: Icon(
-          Icons.favorite_border_rounded,
-          size: 20,
-          color: Color(0xFFFF4757),
-        ),
+      trailingWidget: IconButton(
+        tooltip: data.isFavorite?'Remove from favorites':'Add to favorites',
+        onPressed:onFavoritePressed,
+        icon:Icon(data.isFavorite?Icons.favorite_rounded:Icons.favorite_border_rounded,
+          size:20,color:const Color(0xFFFF4757)),
+        padding:EdgeInsets.zero,
+        constraints:const BoxConstraints(minWidth:40,minHeight:40),
       ),
     );
   }

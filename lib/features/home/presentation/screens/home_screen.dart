@@ -61,6 +61,7 @@ class HomeScreen extends StatefulWidget {
     this.notificationUnreadCount,
     this.circleSummaries = const <HomeCircleSummaryData>[],
     this.onCirclePressed,
+    this.onCircleFavorite,
     this.onSeeAllCirclesPressed,
     this.showCircleSection = false,
     this.showPeopleSection = true,
@@ -219,6 +220,7 @@ class HomeScreen extends StatefulWidget {
   final int? notificationUnreadCount;
   final List<HomeCircleSummaryData> circleSummaries;
   final ValueChanged<HomeCircleSummaryData>? onCirclePressed;
+  final ValueChanged<HomeCircleSummaryData>? onCircleFavorite;
   final VoidCallback? onSeeAllCirclesPressed;
   final bool showCircleSection,showPeopleSection,showMomentsSection,planUnavailable;
   final String peopleSectionTitle;
@@ -582,6 +584,7 @@ class _HomeScreenState extends State<HomeScreen> {
               key: ValueKey<String>('home_circle_card_${preview[index].id}'),
               data: preview[index],
               onTap: () => widget.onCirclePressed?.call(preview[index]),
+              onFavoritePressed:widget.onCircleFavorite==null?null:()=>widget.onCircleFavorite!(preview[index]),
             ),
           ],
         ],

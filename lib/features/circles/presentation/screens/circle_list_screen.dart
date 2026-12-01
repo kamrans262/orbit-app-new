@@ -352,7 +352,7 @@ class _CircleListScreenState extends State<CircleListScreen> {
     if (index < 0) return;
     final circle = _circles[index];
     final updated = circle.copyWith(isFavorite: !circle.isFavorite);
-    setState(() => _circles[index] = updated);
+    if(widget.onFavoriteChanged==null)setState(() => _circles[index] = updated);
     widget.onFavoriteChanged?.call(updated);
   }
 

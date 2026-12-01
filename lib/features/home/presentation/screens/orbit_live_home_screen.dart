@@ -10,6 +10,7 @@ import '../../../circles/data/orbit_circle_repository.dart';
 import '../../../circles/presentation/screens/orbit_live_circles_screen.dart';
 import '../../../circles/presentation/screens/orbit_live_circle_detail_screen.dart';
 import '../../../friends/data/orbit_social_repository.dart';
+import '../../../friends/data/orbit_favorites_repository.dart';
 import '../../../friends/presentation/screens/orbit_live_friends_screen.dart';
 import '../../../friends/presentation/screens/orbit_person_screen.dart';
 import '../../../moments/data/orbit_moment_repository.dart';
@@ -78,6 +79,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   final Set<String> _shownSos=<String>{};
   bool _refreshingSos=false;
 
+  late final _favoriteRepo=OrbitFavoritesRepository(identity:_identity);
+  Set<String>? _favorites;
+  bool _savingFavorite=false;
   List<MomentData> _recent=const [];
   List<UpcomingPlanData> _upcomingPlans=const [];
   bool _planUnavailable=true;
@@ -299,6 +303,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _planUnavailable=true;
     for(final person in _people){_evictAvatar(person.avatarBytes);}
     _people=const [];
+    _favorites=null;
     _circleCards=const [];
     _showCircles=false;
     _showPeople=true;_showMoments=true;
@@ -416,6 +421,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }catch(e){if(_denied(e))rethrow;}
       if(!mounted||serial!=_epoch||_owner!=owner)return;
 
+      Set<String>? favorites;
+      try{favorites=await _favoriteRepo.load();}catch(_){}
+      if(!mounted||serial!=_epoch||_owner!=owner)return;
+      setState(()=>_favorites=favorites);
       final hints=OrbitOperationalHints.current;
       bool visibleSection(DashboardState state)=>state==DashboardState.ready||state==DashboardState.empty;
       if(mounted&&serial==_epoch&&_owner==owner)setState((){
@@ -433,14 +442,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             show=true;
             list=source.items.map((c)=>HomeCircleSummaryData(
               id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,
-              colorValue:c.colorValue)).toList(growable:false);
+              colorValue:c.colorValue,isFavorite:favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
           }
         }else if(hints.dashboardVisible('show_circles')){
           final page=await _circles.list();
           show=true;
           list=page.items.take(hints.dashboardCircles).map((c)=>HomeCircleSummaryData(
             id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,
-            colorValue:c.colorValue)).toList(growable:false);
+            colorValue:c.colorValue,isFavorite:favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
         }
         if(mounted&&serial==_epoch&&_owner==owner) {
           setState(() {_showCircles=show; _circleCards=list;});
@@ -466,7 +475,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           final id=p.avatarMediaId;
           if(id!=null){try{avatar=await _moments.authorAvatar(id);}catch(_){}}
           return FavoritePersonData(id:p.id,name:p.name,status:'Friend',imagePath:'',
-            isOnline:null,avatarBytes:avatar);
+            isOnline:null,avatarBytes:avatar,isFavorite:favorites?.contains('person:${p.id}')==true);
         }));
         if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
           for(final person in nextPeople){_evictAvatar(person.avatarBytes);}
@@ -756,6 +765,25 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       builder:(_)=>OrbitLiveMomentsScreen(onTabSelected:(_){},onAddPressed:(){})));
   }
 
+  Future<void> _saveFavorite(String kind,String id,bool value) async {
+    if(_savingFavorite||_favorites==null)return;
+    final owner=_owner;
+    setState(()=>_savingFavorite=true);
+    try{
+      await _favoriteRepo.save(kind,id,value);
+      if(!mounted||_owner!=owner)return;
+      await _reload();
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Favorite could not be saved. Please retry.')));
+    }finally{if(mounted)setState(()=>_savingFavorite=false);}
+  }
+
+  Future<void> _openFavoriteRoute(Widget screen) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>screen));
+    if(mounted)await _reload();
+  }
+
   void _unavailable(String feature) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content:Text(feature+' is not available yet. No data was shared.')));
@@ -769,10 +797,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onDashboardRetry:()=>unawaited(_reload()),
     showCircleSection:_showCircles,circleSummaries:_circleCards,
      showPeopleSection:_showPeople,showMomentsSection:_showMoments,
-    onCirclePressed:(c) => Navigator.of(context).push<void>(MaterialPageRoute(
-      builder:(_)=>OrbitLiveCircleDetailScreen(circleId:c.id))),
-    onSeeAllCirclesPressed:()=>Navigator.of(context).push<void>(
-      MaterialPageRoute(builder:(_)=>const OrbitLiveCirclesScreen())),
+    onCirclePressed:(c)=>_openFavoriteRoute(OrbitLiveCircleDetailScreen(circleId:c.id)),
+    onCircleFavorite:_favorites==null||_savingFavorite?null:(c)=>unawaited(_saveFavorite('circle',c.id,!c.isFavorite)),
+    onSeeAllCirclesPressed:()=>_openFavoriteRoute(const OrbitLiveCirclesScreen()),
     peopleSectionTitle:'Friends',planUnavailable:_planUnavailable,
     quickActions:const <QuickActionData>[
       QuickActionData(id:'ping',title:'Ping',icon:Icons.bolt_rounded,
@@ -821,15 +848,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onPlanPressed:(plan)=>unawaited(_openPlan(plan.id)),
     onSeeAllPlansPressed:()=>unawaited(_openPlans()),
     onPromoPressed:()=>unawaited(_openSponsored()),
-    onSeeAllFriendsPressed:()=>Navigator.of(context).push<void>(
-      MaterialPageRoute(builder:(_)=>const OrbitLiveFriendsScreen())),
+    onSeeAllFriendsPressed:()=>_openFavoriteRoute(const OrbitLiveFriendsScreen()),
     onSeeAllMomentsPressed:_openMoments,
     onFavoritePersonPressed:(person){
       final live=_peopleById[person.id];
       if(live!=null)Navigator.of(context).push<void>(
         MaterialPageRoute(builder:(_)=>OrbitPersonScreen(person:live)));
     },
-    onFavoriteToggle:(_){},
+    onFavoriteToggle:(p)=>unawaited(_saveFavorite('person',p.id,!p.isFavorite)),
     onMomentPressed:(m)=>unawaited(_view(m)),
     onTabSelected:(_){},onAddPressed:(){},
     enableDemoCircleNavigation:false,

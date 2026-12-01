@@ -474,7 +474,7 @@ class _FriendDetailsScreenState extends State<FriendDetailsScreen> {
                 onTap: member.onTap ?? () {},
                 onFavoritePressed: () => _toggleMemberFavorite(memberIndex),
                 showFavoriteAction:widget.showFavoriteActions,
-                favoriteEnabled:widget.favoriteChangesEnabled,
+                favoriteEnabled:widget.favoriteChangesEnabled&&(!widget.liveGroupNavigation||member.onFavoriteTap!=null),
               ),
             );
           }, childCount: childCount),
@@ -511,7 +511,7 @@ class _FriendDetailsScreenState extends State<FriendDetailsScreen> {
               key: FriendDetailsKeys.group(group.id),
               data: group,
               onTap: () => _openGroupChat(group),
-              onFavoritePressed: () => _toggleGroupFavorite(index),
+              onFavoritePressed: widget.liveGroupNavigation&&(!widget.favoriteChangesEnabled||group.onFavoriteTap==null)?null:() => _toggleGroupFavorite(index),
             );
           }, childCount: _groups.length),
         ),
@@ -547,14 +547,14 @@ class _FriendDetailsScreenState extends State<FriendDetailsScreen> {
   void _toggleMemberFavorite(int index) {
     final current = _members[index];
     final updated = current.copyWith(isFavorite: !current.isFavorite);
-    setState(() => _members[index] = updated);
+    if(!widget.liveGroupNavigation)setState(() => _members[index] = updated);
     updated.onFavoriteTap?.call(updated);
   }
 
   void _toggleGroupFavorite(int index) {
     final current = _groups[index];
     final updated = current.copyWith(isFavorite: !current.isFavorite);
-    setState(() => _groups[index] = updated);
+    if(!widget.liveGroupNavigation)setState(() => _groups[index] = updated);
     updated.onFavoriteTap?.call(updated);
   }
 }

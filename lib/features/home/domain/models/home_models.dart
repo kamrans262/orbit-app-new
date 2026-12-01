@@ -143,8 +143,9 @@ class MomentData {
 @immutable
 class HomeCircleSummaryData {
   const HomeCircleSummaryData({required this.id,required this.name,
-    required this.memberCount,required this.role,this.colorValue});
+    required this.memberCount,required this.role,this.colorValue,this.isFavorite=false});
   final String id,name,role;
   final int memberCount;
   final String? colorValue;
+  final bool isFavorite;
 }

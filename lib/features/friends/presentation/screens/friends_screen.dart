@@ -261,7 +261,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                 // original person card. M4 has no persistent favorite
                                 // endpoint, so the heart remains visible but read-only.
                                 showFavoriteAction: true,
-                                favoriteEnabled: !widget.liveMode,
+                                favoriteEnabled: !widget.offlineStale && (!widget.liveMode||friend.onFavoriteTap!=null),
                               ),
                             ),
                           );
@@ -283,7 +283,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     final current = _friends[index];
     final updated = current.copyWith(isFavorite: !current.isFavorite);
-    setState(() => _friends[index] = updated);
+    if(!widget.liveMode)setState(() => _friends[index] = updated);
     updated.onFavoriteTap?.call(updated);
   }
 

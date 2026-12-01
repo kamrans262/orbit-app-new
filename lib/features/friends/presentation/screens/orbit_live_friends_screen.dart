@@ -6,6 +6,7 @@ import '../../../auth/data/orbit_identity_client.dart';
 import '../../../circles/domain/models/friend_details_models.dart';
 import '../../data/orbit_friend_snapshot.dart';
 import '../../data/orbit_social_repository.dart';
+import '../../data/orbit_favorites_repository.dart';
 import 'friends_screen.dart';
 import 'orbit_discover_friends_screen.dart';
 import 'orbit_friend_requests_screen.dart';
@@ -24,6 +25,9 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
   late final OrbitSocialRepository _repo = widget.repository ?? OrbitSocialRepository();
   late final OrbitFriendSnapshotStore _store = widget.snapshotStore ?? OrbitFriendSnapshotStore();
   final List<OrbitPerson> _people = [];
+  final _favoriteRepo=OrbitFavoritesRepository();
+  Set<String>? _favorites;
+  bool _savingFavorite=false;
   Timer? _revisionTimer;
   bool _busy = false, _hasMore = false, _offline = false;
   String? _error;
@@ -75,8 +79,11 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     setState(() { _busy = true; _error = null; });
     try {
       final result = await _repo.friends(page: reset ? 1 : _page + 1);
+      Set<String>? favorites;
+      try{favorites=await _favoriteRepo.load();}catch(_){}
       if (!mounted || epoch != _epoch) return;
       setState(() {
+        _favorites=favorites;
         if (reset) _people.clear();
         final known = _people.map((p) => p.id).toSet();
         _people.addAll(result.items.where((p) => known.add(p.id)));
@@ -150,6 +157,17 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     if (mounted) await _load(reset: true);
   }
 
+  Future<void> _saveFavorite(FriendMemberData p) async {
+    if(_savingFavorite||_offline||_favorites==null)return;
+    setState(()=>_savingFavorite=true);
+    try{
+      await _favoriteRepo.save('person',p.id,p.isFavorite);
+      final next=await _favoriteRepo.load();
+      if(mounted)setState(()=>_favorites=next);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Favorite could not be saved. Please retry.')));}
+    finally{if(mounted)setState(()=>_savingFavorite=false);}
+  }
+
   @override
   Widget build(BuildContext context) => FriendsScreen(
     liveMode: true, offlineStale: _offline,
@@ -157,6 +175,8 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       id: p.id, name: p.name,
       status: p.username.isEmpty ? 'Orbit friend' : '@' + p.username,
       imagePath: null,
+      isFavorite:!_offline&&_favorites?.contains('person:${p.id}')==true,
+      onFavoriteTap:_offline||_busy||_savingFavorite||_favorites==null?null:(p)=>unawaited(_saveFavorite(p)),
     )).toList(growable: false),
     isLoading: _busy, errorMessage: _error,
     onRetry: () => _load(reset: true),

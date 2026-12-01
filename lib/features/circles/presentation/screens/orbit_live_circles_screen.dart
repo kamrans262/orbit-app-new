@@ -13,6 +13,7 @@ import '../../../../core/widgets/app_circular_icon_button.dart';
 import '../../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../data/orbit_circle_repository.dart';
+import '../../../friends/data/orbit_favorites_repository.dart';
 import '../../data/orbit_circle_change_source.dart';
 import '../../data/orbit_m5_firebase_change_source.dart';
 import '../../data/orbit_circle_snapshot.dart';
@@ -42,6 +43,9 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
   late final OrbitCircleRepository _repo = widget.repository ?? OrbitCircleRepository();
   late final OrbitCircleSnapshotStore _store = widget.store ?? OrbitCircleSnapshotStore();
   List<OrbitCircle> _circles = const [];
+  final _favoriteRepo=OrbitFavoritesRepository();
+  Set<String>? _favorites;
+  bool _savingFavorite=false;
   bool _busy = true, _offline = false, _hasArchivedCircles = false;
   bool _joining = false;
   DateTime? _qrBlockedUntil;
@@ -125,8 +129,11 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         // Route disabled, offline, or access not verified: fail closed.
         hasArchivedCircles = false;
       }
+      Set<String>? favorites;
+      try{favorites=await _favoriteRepo.load();}catch(_){}
       if (!mounted || current != _serial) return;
       setState(() {
+        _favorites=favorites;
         _hasArchivedCircles=hasArchivedCircles;
         _circles = items;
         _offline = false;
@@ -344,6 +351,17 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
     }
   }
 
+  Future<void> _saveFavorite(CircleGroupData circle) async {
+    if(_savingFavorite||_offline||_favorites==null)return;
+    setState(()=>_savingFavorite=true);
+    try{
+      await _favoriteRepo.save('circle',circle.id,circle.isFavorite);
+      final next=await _favoriteRepo.load();
+      if(mounted)setState(()=>_favorites=next);
+    }catch(_){_notify('Favorite could not be saved. Please retry.');}
+    finally{if(mounted)setState(()=>_savingFavorite=false);}
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
@@ -362,6 +380,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         id: circle.id, name: circle.name,
         memberCount: _offline ? 0 : circle.memberCount,
         memberAvatars: const <String?>[],
+        isFavorite:!_offline&&_favorites?.contains('circle:${circle.id}')==true,
       )).toList(growable: false),
       viewState: _busy ? CircleListViewState.loading
         : _error != null ? CircleListViewState.error : CircleListViewState.loaded,
@@ -369,7 +388,8 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
       onRetry: _load,
       onBack: () => Navigator.of(context).maybePop(),
       // Server does not support favorites; do not fabricate persistent favorite.
-      enableFavoriteControls: false,
+      enableFavoriteControls: !_offline&&_favorites!=null&&!_savingFavorite,
+      onFavoriteChanged:(c)=>unawaited(_saveFavorite(c)),
       showMemberCounts: !_offline,
       onCreatePressed: _offline || _busy ? () => _notify('Reconnect to create a Circle.') : _create,
       onJoinRequested: _offline || _busy ? (_) => _notify('Reconnect to join a Circle.') : _join,

@@ -5,6 +5,7 @@ import '../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../core/widgets/app_primary_button.dart';
 import '../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../data/orbit_messaging_api.dart';
+import '../../auth/data/orbit_identity_client.dart';
 import 'orbit_live_direct_chat_screen.dart';
 import 'orbit_live_group_chat_screen.dart';
 import 'orbit_live_messages_screen.dart';
@@ -36,16 +37,19 @@ abstract final class OrbitMessagingNavigation {
     try{
       final status=await api.consent(circleId);
       if(!context.mounted)return;
+      if(status['consent_available']==false){_notice(context,'Circle messaging is disabled or your membership does not allow it.');return;}
       if(status['enabled']!=true){
+        final eligibility=status['global_eligibility'];
+        final needsGlobal=eligibility!='My Circle'&&eligibility!='Everyone';
         final accepted=await showOrbitCircleSheet<bool>(
           context:context,title:'Circle Messaging Permission',
           builder:(sheet)=>Column(
             mainAxisSize:MainAxisSize.min,
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              const Text('Allow encrypted messages with this Circle? '
-                'Current membership, your global Privacy Settings and '
-                'each other member’s consent still apply. You can revoke '
-                'this permission from the Circle later.'),
+              Text('Allow encrypted messages with this Circle? '
+                '${needsGlobal?'This also changes your global messaging privacy to My Circle. ':''}'
+                'Current membership and each other member’s consent still apply. '
+                'You can revoke this permission later.'),
               const SizedBox(height:18),
               AppPrimaryButton(label:'Allow Circle Messaging',
                 onPressed:()=>Navigator.of(sheet).pop(true)),
@@ -55,12 +59,14 @@ abstract final class OrbitMessagingNavigation {
             ]),
         );
         if(accepted!=true||!context.mounted)return;
-        await api.setConsent(circleId,true);
+        await api.enableReviewedCircleConsent(circleId,allowGlobalChange:needsGlobal);
       }
       if(!context.mounted)return;
       await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
         builder:(_)=>OrbitLiveGroupChatScreen(
           circleId:circleId,circleName:circleName)));
+    }on OrbitIdentityException catch(e){
+      _notice(context,e.message);
     }catch(_){
       _notice(context,'Circle messaging is unavailable. '
         'Check membership, individual consent and global Privacy Settings.');

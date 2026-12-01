@@ -22,6 +22,7 @@ import '../../../ping/data/orbit_ping_repository.dart';
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../../messaging/presentation/orbit_messaging_navigation.dart';
 import '../../../messaging/data/orbit_messaging_api.dart';
+import '../../../friends/data/orbit_favorites_repository.dart';
 import '../widgets/orbit_circle_confirmation.dart';
 import '../../../presence/presentation/orbit_presence_runtime.dart';
 import '../../../presence/presentation/orbit_circle_presence_settings_screen.dart';
@@ -40,6 +41,10 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
   late final OrbitCircleRepository _repo=widget.repository ?? OrbitCircleRepository();
   final OrbitPingRepository _pings=OrbitPingRepository();
   final OrbitMessagingApi _messaging=OrbitMessagingApi();
+  final _favoriteRepo=OrbitFavoritesRepository();
+  Set<String>? _favorites;
+  String? _owner;
+  bool _savingFavorite=false;
   OrbitCircle? _circle;
   List<OrbitCircleMember> _members = const [];
   bool _loading = true;
@@ -120,8 +125,11 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
         members.addAll(result.items);
         if(!result.hasMore) break;
       }
+      Set<String>? favorites;
+      final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      try{favorites=await _favoriteRepo.load();}catch(_){}
       if(!mounted || epoch!=_epoch) return;
-      setState(() {_circle=circle; _members=members; _loading=false;});
+      setState(() {_circle=circle; _members=members; _loading=false;_favorites=favorites;_owner=owner;});
       if (OrbitPresenceRollout.enabled && OrbitPresenceRuntime.instance.started) {
         unawaited(OrbitPresenceRuntime.instance.watch(widget.circleId));
       }
@@ -161,11 +169,13 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
     final me=await OrbitIdentityClient.instance.currentLocalSocialOwner();
     if(!mounted)return;
     bool consent=false;
-    bool messageConsent=false;
+    bool messageConsent=false,needsMessageGlobal=false;
     if(member.id==me){
       try{consent=await _pings.circleConsent(widget.circleId);}catch(_){}
       try{
-        messageConsent=(await _messaging.consent(widget.circleId))['enabled']==true;
+        final status=await _messaging.consent(widget.circleId);
+        messageConsent=status['enabled']==true;
+        needsMessageGlobal=!const ['My Circle','Everyone'].contains(status['global_eligibility']);
       }catch(_){}
     }
     if(!mounted)return;
@@ -267,6 +277,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
                     ?'Stop sending and receiving new Circle messages. '
                       'Members will no longer access messages through your consent.'
                     :'Allow this Circle to exchange encrypted messages with you. '
+                      '${needsMessageGlobal?'This also changes global messaging privacy to My Circle. ':''}'
                       'Your global message privacy, membership and other members’ '
                       'individual permission must also allow it.',
                   confirmLabel:messageConsent?'Revoke Permission':'Allow Messaging',
@@ -274,7 +285,8 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
                 );
                 if(!approved||!mounted)return;
                 try{
-                  await _messaging.setConsent(widget.circleId,!messageConsent);
+                  if(messageConsent){await _messaging.setConsent(widget.circleId,false);}
+                  else{await _messaging.enableReviewedCircleConsent(widget.circleId,allowGlobalChange:needsMessageGlobal);}
                   if(mounted){
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                       content:Text(messageConsent
@@ -345,6 +357,17 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
     await _refresh();
   }
 
+  Future<void> _saveFavorite(String kind,String id,bool value) async {
+    if(_savingFavorite||_favorites==null)return;
+    setState(()=>_savingFavorite=true);
+    try{
+      await _favoriteRepo.save(kind,id,value);
+      final next=await _favoriteRepo.load();
+      if(mounted)setState(()=>_favorites=next);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Favorite could not be saved. Please retry.')));}
+    finally{if(mounted)setState(()=>_savingFavorite=false);}
+  }
+
   @override
   Widget build(BuildContext context) => FriendDetailsScreen(
       circleName: _circle?.name ?? 'Circle',
@@ -357,6 +380,8 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
                 ?.labelAt(DateTime.now()),
         ].whereType<String>().join(' • '),
         imagePath:null,
+        isFavorite:_favorites?.contains('person:${p.id}')==true,
+        onFavoriteTap:p.id==_owner||_favorites==null||_savingFavorite?null:(m)=>unawaited(_saveFavorite('person',m.id,m.isFavorite)),
         onTap:()=>_memberPreview(p),
       )).toList(growable:false),
       groups:(_circle!=null && _error==null &&
@@ -364,6 +389,8 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
         ?<CircleGroupData>[
           CircleGroupData(id:_circle!.id,name:'Circle Chat',
             memberCount:_members.length,memberAvatars:const [],
+            isFavorite:_favorites?.contains('group:${_circle!.id}')==true,
+            onFavoriteTap:_favorites==null||_savingFavorite?null:(g)=>unawaited(_saveFavorite('group',g.id,g.isFavorite)),
             onTap:()=>OrbitMessagingNavigation.openCircle(context,
               circleId:_circle!.id,circleName:_circle!.name)),
         ]:const <CircleGroupData>[],
@@ -383,7 +410,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
       // The social API has no persistent Circle favorites endpoint; render
       // the original hearts read-only rather than fabricating saved state.
       showFavoriteActions:true,
-      favoriteChangesEnabled:false,
+      favoriteChangesEnabled:_favorites!=null&&!_savingFavorite,
       showAddMemberButton: _circle?.can('invite') == true,
       viewState:_loading ? FriendDetailsViewState.loading
         : _error!=null ? FriendDetailsViewState.error

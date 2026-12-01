@@ -128,6 +128,22 @@ class OrbitMessagingApi {
   Future<Map<String,dynamic>> receipts(String conversation,String message)=>
     request('GET','/conversations/'+segment(conversation)+
       '/messages/'+segment(message)+'/receipts');
+  /// Called only after the user reviewed the Circle and any global change.
+  Future<void> enableReviewedCircleConsent(String circle,{required bool allowGlobalChange}) async {
+    final expected=await owner;
+    final status=await consent(circle);
+    if(status['consent_available']==false)throw OrbitIdentityException('Circle messaging is unavailable.',403);
+    final global=status['global_eligibility'];
+    if(global!='My Circle'&&global!='Everyone'){
+      if(!allowGlobalChange)throw OrbitIdentityException('Allow My Circle in messaging privacy first.',403);
+      if(await owner!=expected)throw OrbitIdentityException('Account changed.',401);
+      await _identity.savePrivacyPreferences({'message_eligibility':'My Circle'});
+    }
+    if(await owner!=expected)throw OrbitIdentityException('Account changed.',401);
+    final saved=await setConsent(circle,true);
+    if(saved['enabled']!=true)throw OrbitIdentityException('Circle messaging permission was not confirmed.',403);
+  }
+
   Future<Map<String,dynamic>> consent(String circle)=>
     request('GET','/me/messaging/circles/'+segment(circle)+'/consent');
   Future<Map<String,dynamic>> setConsent(String circle,bool enabled)=>
