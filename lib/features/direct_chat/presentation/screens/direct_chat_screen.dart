@@ -391,6 +391,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         });
         if(_messageController.text.trim()==text)_messageController.clear();
         _scrollToLatest();
+        if(queued.needsReview&&queued.failureReason!=null)_showError(queued.failureReason!);
       }catch(error){
         if(!mounted)return;
         // No server ACK and no encrypted retry receipt: retain the text

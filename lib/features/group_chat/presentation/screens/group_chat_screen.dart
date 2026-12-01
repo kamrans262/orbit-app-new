@@ -387,6 +387,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         });
         if(_messageController.text.trim()==text)_messageController.clear();
         _scheduleScrollToBottom();
+        if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
       }catch(error){
         if(!mounted)return;
         setState((){
