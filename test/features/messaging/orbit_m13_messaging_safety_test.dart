@@ -16,6 +16,8 @@ void main(){
   test('Default E2EE boundary blocks all send and cryptographic setup',() async {
     final c=OrbitMessagingCoordinator();
     expect(c.cipher.independentlyVerified,isFalse);
+    expect(await c.secureReady(),isFalse);
+    expect(c.readinessIssue,contains('not been approved'));
     await expectLater(c.requireSecure(),
       throwsA(isA<OrbitMessagingSecurityException>()));
     await expectLater(c.sendText(OrbitConversation(

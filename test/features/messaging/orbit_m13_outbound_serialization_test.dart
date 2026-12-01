@@ -12,6 +12,8 @@ import 'package:orbit_ui/features/messaging/data/orbit_messaging_stickers.dart';
 class _OutboundApi extends OrbitMessagingApi {
   int publishes=0;
   bool canSendMessages=true;
+  List<String>? approvedProtocols;
+  bool keySignatureAvailable=true;
 
   @override
   Future<String> get owner async=>'me';
@@ -21,7 +23,8 @@ class _OutboundApi extends OrbitMessagingApi {
     OrbitMessagingCapabilities(
       available:true,e2eeClientVerified:true,circleEnabled:true,
       realtimeAvailable:false,pushAvailable:false,
-      canSendMessages:canSendMessages);
+      canSendMessages:canSendMessages,approvedProtocols:approvedProtocols,
+      keySignatureAvailable:keySignatureAvailable);
 
   @override
   Future<OrbitMessagingKeyDirectory> discoverKeys(String user,{
@@ -158,6 +161,18 @@ class _CiphertextVault extends OrbitMessagingLocalVault {
 }
 
 void main(){
+  test('Approved protocol and key signature readiness fail closed',()async{
+    final api=_OutboundApi()..approvedProtocols=['different.protocol'];
+    final coordinator=OrbitMessagingCoordinator(api:api,cipher:_CountingProvider());
+    expect(await coordinator.secureReady(),isFalse);
+    expect(coordinator.readinessIssue,contains('not approved'));
+    api.approvedProtocols=['reviewed.test'];api.keySignatureAvailable=false;
+    expect(await coordinator.secureReady(),isFalse);
+    expect(coordinator.readinessIssue,contains('key signatures'));
+    api.keySignatureAvailable=true;
+    expect(await coordinator.secureReady(),isTrue);
+    expect(coordinator.readinessIssue,isNull);
+  });
   test('Two simultaneous sends serialize their ratchet encryption state',() async {
     final api=_OutboundApi();
     final crypto=_CountingProvider();

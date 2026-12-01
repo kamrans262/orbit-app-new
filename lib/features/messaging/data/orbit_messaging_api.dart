@@ -134,13 +134,21 @@ class OrbitMessagingApi {
     final status=await consent(circle);
     if(status['consent_available']==false)throw OrbitIdentityException('Circle messaging is unavailable.',403);
     final global=status['global_eligibility'];
+    String? reviewedGlobal;
     if(global!='My Circle'&&global!='Everyone'){
       if(!allowGlobalChange)throw OrbitIdentityException('Allow My Circle in messaging privacy first.',403);
       if(await owner!=expected)throw OrbitIdentityException('Account changed.',401);
-      await _identity.savePrivacyPreferences({'message_eligibility':'My Circle'});
+      final privacy=await _identity.savePrivacyPreferences({'message_eligibility':'My Circle'});
+      if(privacy['message_eligibility']!='My Circle'){
+        throw OrbitIdentityException('Messaging privacy was not confirmed.',409);
+      }
+      reviewedGlobal='My Circle';
+    }else{
+      reviewedGlobal=global as String;
     }
     if(await owner!=expected)throw OrbitIdentityException('Account changed.',401);
-    final saved=await setConsent(circle,true);
+    final saved=await request('PUT','/me/messaging/circles/'+segment(circle)+'/consent',
+      body:{'enabled':true,'confirm':true,'expected_global_eligibility':reviewedGlobal});
     if(saved['enabled']!=true)throw OrbitIdentityException('Circle messaging permission was not confirmed.',403);
   }
 
