@@ -75,7 +75,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   Timer? _refreshTimer;
   OrbitRealtimeRefresh? _firebaseRefresh;
   bool _styleReady=false,_loading=false,_sending=false,_foreground=true,_didZoom=false;
-  bool _centeringOnDevice=false;
+  bool _centeringOnDevice=false,_gpsFixPending=false;
   bool? _providerConfigured;
   DateTime? _lastSent;
   String? _accountOwner;
@@ -350,10 +350,15 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       if(!await _gps.granted()){
         await _stopAfterPermissionFailure();return;
       }
-      if(_locations!=null)return; // Recheck permission even with a running stream.
-      unawaited(_gps.current().then(_sendPosition).catchError((Object _){
-        // A GPS timeout does not grant permission or imply an update.
-      }));
+      // A stationary device might never emit a distance-filtered stream event.
+      // Refresh only existing active grants before the server's 120s TTL expires.
+      if(!_gpsFixPending&&(_lastSent==null||DateTime.now().difference(_lastSent!).inSeconds>=40)){
+        _gpsFixPending=true;
+        unawaited(_gps.current().then(_sendPosition).catchError((Object _){
+          // No update is claimed on timeout.
+        }).whenComplete(()=>_gpsFixPending=false));
+      }
+      if(_locations!=null)return;
       _locations=_gps.foregroundStream().listen((position){
         unawaited(_sendPosition(position));
       },onError:(Object _){

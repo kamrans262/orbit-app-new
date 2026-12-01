@@ -20,6 +20,9 @@ import '../../../welcome/presentation/widgets/nearby_person_tile.dart';
 import '../../../home/presentation/widgets/favorite_person_tile.dart';
 import '../../data/orbit_social_repository.dart';
 import '../../data/orbit_contact_picker.dart';
+import '../../../auth/data/orbit_identity_client.dart';
+import '../../../location/data/orbit_location_permission_service.dart';
+import '../../../location/data/orbit_location_repository.dart';
 import 'orbit_person_screen.dart';
 import 'orbit_friend_qr_scan_screen.dart';
 import 'orbit_discovery_preferences_screen.dart';
@@ -34,17 +37,23 @@ class OrbitDiscoverFriendsScreen extends StatefulWidget {
   final OrbitSocialRepository? repository;
   final String? initialInviteCode;
   /// Only verified, consented discovery records with stable IDs and real
-  /// proximity measurements may be supplied. The current M4 API provides no
-  /// nearby endpoint; production therefore shows an honest empty state.
+  /// proximity measurements may be supplied by callers. Production loads
+  /// authorized nearby people from the authenticated discovery API.
   final List<NearbyPerson> nearbyPeople;
   @override
   State<OrbitDiscoverFriendsScreen> createState() => _OrbitDiscoverFriendsScreenState();
 }
 
-class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen> {
+class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen> with WidgetsBindingObserver {
   late final OrbitSocialRepository _repo = widget.repository ?? OrbitSocialRepository();
   final OrbitSearchController _search = OrbitSearchController();
-  Timer? _debounce;
+  Timer? _debounce,_nearbyTimer;
+  final _gps=const OrbitLocationPermissionService();
+  final _location=OrbitLocationRepository();
+  List<NearbyPerson> _nearby=const [];
+  bool _nearbyEnabled=false,_nearbyBusy=false,_nearbyLimited=false;
+  int _nearbyGeneration=0;
+  String? _nearbyMessage;
   List<OrbitPerson> _results = const [];
   String _query = '';
   String? _error;
@@ -56,6 +65,14 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _nearbyTimer=Timer.periodic(const Duration(seconds:30),(_){
+      if(_nearbyEnabled&&_query.isEmpty&&mounted&&
+          ModalRoute.of(context)?.isCurrent==true&&
+          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
+        unawaited(_loadNearby());
+      }
+    });
     final initial = widget.initialInviteCode;
     if (initial != null && initial.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -67,15 +84,102 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
   @override
   void dispose() {
     _generation++;
+    _nearbyGeneration++;
+    _nearbyTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
     _search.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.paused||state==AppLifecycleState.detached){
+      ++_nearbyGeneration;
+      if(mounted)setState((){_nearby=const [];_nearbyBusy=false;});
+    }else if(state==AppLifecycleState.resumed&&_nearbyEnabled){
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&_query.isEmpty&&ModalRoute.of(context)?.isCurrent==true)
+          unawaited(_loadNearby());
+      });
+    }
+  }
+
+  Future<void> _loadNearby({bool userInitiated=false}) async {
+    if(!mounted||_nearbyBusy||_query.isNotEmpty||
+        (!_nearbyEnabled&&!userInitiated))return;
+    final serial=++_nearbyGeneration;
+    setState((){_nearbyBusy=true;_nearby=const [];_nearbyMessage=null;_nearbyLimited=false;});
+    bool valid()=>mounted&&serial==_nearbyGeneration&&_query.isEmpty&&
+      ModalRoute.of(context)?.isCurrent==true;
+    try{
+      final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      if(owner==null)throw const FormatException('Sign in required.');
+      if(!await _gps.granted(request:userInitiated)){
+        if(valid())setState((){
+          _nearbyEnabled=false;
+          _nearbyMessage='Allow device location to find nearby people.';
+        });
+        return;
+      }
+      if(!valid())return;
+      _nearbyEnabled=true;
+      final position=await _gps.current();
+      if(!valid()||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed||
+          await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      // Maintain an already-confirmed Everyone share while this screen is in use.
+      // Searching alone must NEVER create a grant or enable public sharing.
+      try{
+        final cap=await _location.capabilities();
+        if(cap.global.allowsAudience('everyone')){
+          final shares=await _location.shares();
+          final now=DateTime.now();
+          if(valid()&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&
+              await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner&&
+              shares.any((s)=>s.active&&s.audienceType=='everyone')&&
+              position.accuracy.isFinite&&position.accuracy>=0&&position.accuracy<=500&&
+              now.difference(position.timestamp)<=const Duration(seconds:90)&&
+              !position.timestamp.isAfter(now.add(const Duration(seconds:15)))&&
+              (cap.global.activity!='While moving'||(position.speed.isFinite&&position.speed>=1))){
+            if(valid()&&await _gps.granted()&&valid()){
+              await _location.sample(latitude:position.latitude,longitude:position.longitude,
+                accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed);
+            }
+          }
+        }
+      }catch(_){/* Existing share remains governed by its server expiry and consent. */}
+      if(!valid()||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed||
+          await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      final result=await _repo.nearby(latitude:position.latitude,longitude:position.longitude);
+      if(!valid()||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      if(valid())setState((){
+        _nearby=result.people;_nearbyLimited=result.limited;
+        _nearbyMessage=result.people.isEmpty
+          ?(result.limited?'No matches in this limited search. Try again.':
+            'No discoverable people within approximately 10 km right now.')
+          :null;
+      });
+    }catch(_){
+      if(valid())setState(()=>_nearbyMessage='Nearby search could not be verified. Please try again.');
+    }finally{
+      if(mounted&&serial==_nearbyGeneration)setState(()=>_nearbyBusy=false);
+    }
+  }
+
+  Future<void> _openDiscoverySettings() async {
+    await Navigator.of(context).push<void>(
+      AppFadeSlidePageRoute<void>(builder: (_) =>
+        OrbitDiscoveryPreferencesScreen(repository: _repo)));
+    if(mounted&&_nearbyEnabled)await _loadNearby();
+  }
+
   void _onQuery(String value) {
     _debounce?.cancel();
     final next = value.trim();
-    setState(() { _query = next; _results = const []; _hasMore = false; _error = null; });
+    ++_nearbyGeneration;
+    setState(() { _query = next; _results = const []; _hasMore = false; _error = null;
+      _nearby=const [];_nearbyBusy=false; });
+    if(next.isEmpty&&_nearbyEnabled)unawaited(_loadNearby());
     final serial = ++_generation;
     if (next.length >= 2) {
       _debounce = Timer(const Duration(milliseconds: 350),
@@ -111,6 +215,7 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
     await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
       builder: (_) => OrbitPersonScreen(person: person, repository: _repo)));
     if (mounted && _query.length >= 2) _load(++_generation, reset: true);
+    else if(mounted&&_nearbyEnabled)await _loadNearby();
   }
 
   Future<void> _openNearbyPerson(NearbyPerson nearby) async {
@@ -127,7 +232,7 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
   }
 
   List<NearbyPerson> get _verifiedNearbyPeople =>
-      widget.nearbyPeople.where((person) =>
+      (_nearbyEnabled?_nearby:widget.nearbyPeople).where((person) =>
           person.id != null && person.id!.isNotEmpty &&
           person.distance.trim().isNotEmpty).toList(growable: false);
 
@@ -291,9 +396,7 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
                 iconColor: AppColors.primaryEnd,
                 iconGradient: AppColors.primaryGradient,
                 size: 40,
-                onPressed: () => Navigator.of(context).push<void>(
-                  AppFadeSlidePageRoute<void>(builder: (_) =>
-                    OrbitDiscoveryPreferencesScreen(repository: _repo))),
+                onPressed: _openDiscoverySettings,
               ),
             ],
           )),
@@ -351,14 +454,16 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              if (_verifiedNearbyPeople.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
+              if (_nearbyBusy)
+                const Center(child: Padding(padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator()))
+              else if (_verifiedNearbyPeople.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text(
-                    'Nearby people are not available yet. '
-                    'No location or distance is being shared.',
+                    _nearbyMessage ?? 'Find opted-in Orbit users near you using approximate location. Searching does not start location sharing.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontFamily: AppTypography.fontFamily,
                       fontSize: 13,
                       color: Color(0xFF94A3B8),
@@ -389,6 +494,11 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
                     ),
                   ),
                 ),
+              if(!_nearbyBusy)TextButton(onPressed:()=>_loadNearby(userInitiated:true),
+                child:AppGradientActionLabel(_nearbyEnabled?'Refresh nearby people':'Find nearby people')),
+              if(_nearbyLimited&&_verifiedNearbyPeople.isNotEmpty)
+                const Text('Showing a limited set of nearby matches.',textAlign:TextAlign.center,
+                  style:TextStyle(fontFamily:AppTypography.fontFamily,fontSize:12,color:Color(0xFF94A3B8))),
             ] else if (_query.length < 2)
               const Padding(padding:EdgeInsets.all(16),
                 child: Text('Enter at least two characters.')),

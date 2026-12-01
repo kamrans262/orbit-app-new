@@ -5,18 +5,38 @@ import 'package:orbit_ui/features/friends/data/orbit_social_repository.dart';
 class _FakeIdentity extends OrbitIdentityClient {
   final List<String> calls = [];
   final Map<String, Map<String, dynamic>> results = {};
+  Map<String,Object?>? lastBody;
   String? errorPath;
 
   @override
   Future<Map<String, dynamic>> socialRequest(String method, String path,
       {Map<String, Object?>? body, String? idempotencyKey}) async {
     calls.add('$method $path');
+    lastBody=body;
     if (path == errorPath) throw OrbitIdentityException('Server unavailable.',503);
     return results[path] ?? {'data': {'items': <Object>[], 'page':1,'has_more':false}};
   }
 }
 
 void main() {
+  test('Nearby sends coarse coordinates and parses only authorized distance bands', () async {
+    final client=_FakeIdentity();
+    client.results['/people/nearby']={'data':{
+      'radius_km':10,'limited':false,'items':[
+        {'id':'a','display_name':'A','relationship':'none','distance_band_km':5},
+        {'id':'b','display_name':'B','relationship':'none','distance_band_km':10},
+        {'id':'c','display_name':'C','relationship':'friend','distance_band_km':5},
+        {'id':'d','display_name':'D','relationship':'none','distance_band_km':2},
+      ]}};
+    final result=await OrbitSocialRepository(identity:client).nearby(latitude:31.582045,longitude:74.329376);
+    expect(client.calls.single,'POST /people/nearby');
+    expect(client.lastBody!['latitude'],closeTo(31.59,0.00001));
+    expect(client.lastBody!['longitude'],closeTo(74.33,0.00001));
+    expect(result.people.map((p)=>p.id),['a','b']);
+    expect(result.people.first.distance,'Within 5 km');
+    expect(result.people.first.imageAsset,isEmpty);
+  });
+
   test('Direct presence requires a matching unexpired server lease', () {
     final expiry=DateTime.now().add(const Duration(seconds:20)).toUtc().toIso8601String();
     final data=<String,dynamic>{'id':'viewer-target','display_name':'Person',

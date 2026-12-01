@@ -1,5 +1,6 @@
 import '../../auth/data/orbit_identity_client.dart';
 import '../../presence/data/orbit_presence_models.dart';
+import '../../welcome/domain/models/nearby_person.dart';
 
 /// M4 typed boundary: person preview never invents location, presence,
 /// Circle membership, photos or favorite state which backend does not return.
@@ -72,6 +73,12 @@ class OrbitFriendPage<T> {
   final int revision;
 }
 
+class OrbitNearbyResult {
+  const OrbitNearbyResult(this.people,{required this.limited});
+  final List<NearbyPerson> people;
+  final bool limited;
+}
+
 /// Feature-first repository; delegates *all* network/auth errors centrally.
 class OrbitSocialRepository {
   OrbitSocialRepository({OrbitIdentityClient? identity})
@@ -118,6 +125,34 @@ class OrbitSocialRepository {
     return _page(await _request('GET',
         '/people/search?q=${Uri.encodeQueryComponent(search)}&page=$page'),
         OrbitPerson.fromJson);
+  }
+
+  /// Send only a coarse search cell in a POST body, never a precise fix in a URL.
+  /// This read does not activate a location share or store another person's position.
+  Future<OrbitNearbyResult> nearby({required double latitude,required double longitude}) async {
+    if(!latitude.isFinite||!longitude.isFinite||latitude.abs()>90||longitude.abs()>180){
+      throw const FormatException('Invalid discovery location.');
+    }
+    double coarse(double value,double limit)=>
+      (((value/0.02).floor()+0.5)*0.02).clamp(-limit,limit).toDouble();
+    final payload=await _request('POST','/people/nearby',body:{
+      'latitude':coarse(latitude,90),'longitude':coarse(longitude,180),
+    });
+    final rows=payload['items'];
+    if(rows is! List||rows.length>20||payload['radius_km']!=10){
+      throw const FormatException('Invalid nearby discovery response.');
+    }
+    final people=<NearbyPerson>[],seen=<String>{};
+    for(final row in rows){
+      if(row is! Map)throw const FormatException('Invalid nearby person.');
+      final value=Map<String,dynamic>.from(row);
+      final p=OrbitPerson.fromJson(value);
+      final band=value['distance_band_km'];
+      if(p.relationship!='none'||(band!=5&&band!=10)||!seen.add(p.id))continue;
+      people.add(NearbyPerson(id:p.id,name:p.name,
+        distance:band==5?'Within 5 km':'5–10 km away',imageAsset:''));
+    }
+    return OrbitNearbyResult(List.unmodifiable(people),limited:payload['limited']==true);
   }
 
   Future<OrbitPerson> preview(String userId) async =>
