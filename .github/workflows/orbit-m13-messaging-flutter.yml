@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: true
 on:
   push:
-    branches: [integration/m2-m5-flutter-consolidated-2026-10-24]
+    branches: [feature/m19-billing-flutter-2026-11-24]
     paths:
       - '.github/workflows/orbit-m13-messaging-flutter.yml'
       - 'lib/features/messaging/**'

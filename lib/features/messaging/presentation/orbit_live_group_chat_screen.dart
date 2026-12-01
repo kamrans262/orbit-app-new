@@ -198,8 +198,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         _thread=conversation;_owner=owner;
         _participants=people;_messages=next;_cryptoReady=ready;
         _loading=false;
-        _error=ready?null:'This Circle requires verified end-to-end encryption '
-          'and a reviewed messaging key before encrypted messages can be exchanged.';
+        _error=ready?null:(_messenger.readinessIssue??'Secure Circle messaging is unavailable.');
       });
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{

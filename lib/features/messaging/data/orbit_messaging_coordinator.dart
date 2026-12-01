@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart' as hashes;
 
 import 'package:uuid/uuid.dart';
 
@@ -161,10 +162,29 @@ class OrbitMessagingCoordinator {
       _hasLocalOlder[key]==true;
   }
 
+  String? _readinessIssue;
+  String? get readinessIssue=>_readinessIssue;
   Future<bool> secureReady({bool forSend=false}) async {
-    if(!cipher.independentlyVerified)return false;
+    _readinessIssue=null;
+    if(!cipher.independentlyVerified){
+      _readinessIssue=OrbitMessagingVodozemacCipher.releaseCertified
+        ?'The verified encryption library is missing from this installation. Install the complete Orbit build.'
+        :'Secure messaging has not been approved for this app release.';
+      return false;
+    }
     final capability=await api.capabilities();
-    if(!capability.available || !capability.e2eeClientVerified)return false;
+    if(!capability.available){
+      _readinessIssue='The messaging service is not provisioned on the server.';return false;
+    }
+    if(!capability.e2eeClientVerified){
+      _readinessIssue='Secure messaging is not enabled on the server.';return false;
+    }
+    if(!capability.keySignatureAvailable){
+      _readinessIssue='The server cannot verify messaging key signatures.';return false;
+    }
+    if(capability.approvedProtocols!=null&&!capability.approvedProtocols!.contains(cipher.protocol)){
+      _readinessIssue='This app encryption protocol is not approved on the server.';return false;
+    }
     if(forSend && !capability.canSendMessages){
       throw OrbitMessagingSecurityException(
         'Messaging is currently restricted for this account.',403);
@@ -181,13 +201,21 @@ class OrbitMessagingCoordinator {
   Future<void> _ensureReviewedDeviceKeys({bool force=false}) async {
     final owner=await api.owner;
     await _serialMailbox(owner,'__crypto__',() async {
+      if(await api.owner!=owner)throw OrbitMessagingSecurityException('Messaging account changed.',401);
       final bundle=await cipher.setupDevice();
+      if(await api.owner!=owner)throw OrbitMessagingSecurityException('Messaging account changed.',401);
       final identityKey='$owner|${bundle.identityEd25519}';
       // A previously registered identity may have a newly prepared
       // replenishment batch. Do not skip uploading those new public keys.
       if(!force && _registeredNativeIdentities.contains(identityKey) &&
           bundle.oneTimePrekeys.isEmpty)return;
-      await api.registerKeys(bundle);
+      final receipt=await api.registerKeys(bundle);
+      final fingerprint=hashes.sha256.convert(utf8.encode(bundle.identityEd25519)).toString();
+      if(receipt['registered']!=true||receipt['fingerprint']!=fingerprint||receipt['key_version'] is! int||
+          (receipt['key_version'] as int)<1){
+        throw OrbitMessagingSecurityException('Public messaging key registration was not verified.',409);
+      }
+      if(await api.owner!=owner)throw OrbitMessagingSecurityException('Messaging account changed.',401);
       await cipher.confirmDeviceRegistration();
       _registeredNativeIdentities.add(identityKey);
     });
@@ -195,7 +223,7 @@ class OrbitMessagingCoordinator {
 
   Future<void> requireSecure({bool forSend=false}) async {
     if(!await secureReady(forSend:forSend))throw OrbitMessagingSecurityException(
-      OrbitUnconfiguredMessagingCipher.unavailable,503);
+      _readinessIssue??OrbitUnconfiguredMessagingCipher.unavailable,503);
   }
 
   /// Explicit request re-registers native identity after the trusted device

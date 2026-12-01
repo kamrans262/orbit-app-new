@@ -189,8 +189,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       setState((){
         _owner=owner;_thread=thread;_cryptoReady=ready;
         _messages=next;_loading=false;
-        _error=ready?null:'The secure messaging protocol has not yet been '
-          'verified on this device. No messages can be sent or decrypted.';
+        _error=ready?null:(_messenger.readinessIssue??'Secure messaging is unavailable.');
       });
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{
