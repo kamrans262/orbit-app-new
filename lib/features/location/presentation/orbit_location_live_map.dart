@@ -479,7 +479,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,children:[
         for(final s in _shares.where((x)=>x.active))
           Padding(padding:const EdgeInsets.only(bottom:10),child:
-            OrbitCircleSheetAction(title:'Stop '+s.audienceType+' · '+s.precision+
+            OrbitCircleSheetAction(title:'Stop '+(s.audienceType=='everyone'?'Everyone':s.audienceType)+' · '+s.precision+
               (s.expiresAt==null?' · Manual stop':' · Timed'),
               icon:Icons.location_off_outlined,destructive:true,onTap:()async{
                 final accepted=await showOrbitCircleConfirmation(context:sheet,

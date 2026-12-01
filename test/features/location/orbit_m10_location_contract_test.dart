@@ -48,9 +48,11 @@ void main(){
     const circle=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'My Circle');
     expect(circle.allowsAudience('circle'),true);
     expect(circle.allowsAudience('person'),false);
-    const invalid=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'Everyone');
-    expect(invalid.canShare,false);
-    expect(invalid.allowsAudience('person'),false);
+    const everyone=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'Everyone');
+    expect(everyone.canShare,true);
+    expect(everyone.allowsAudience('everyone'),true);
+    expect(everyone.allowsAudience('person'),false);
+    expect(everyone.allowsAudience('circle'),false);
     expect(OrbitLocationPrivacy.fromJson({
       'ghost':true,'sharing':true,'visibility':'Friends','activity':'Active'}).canShare,false);
   });
@@ -85,6 +87,10 @@ void main(){
     expect(bodies.single.containsKey('latitude'),false);
     await repo.stopAll();
     expect(calls.last,'DELETE /me/location/shares');
+    expect(()=>repo.create(audienceType:'everyone',audienceId:OrbitLocationPrivacy.everyoneAudienceId,
+      precision:'precise',duration:'one_hour'),throwsFormatException);
+    expect(()=>repo.create(audienceType:'everyone',audienceId:OrbitLocationPrivacy.everyoneAudienceId,
+      precision:'approximate',duration:'always'),throwsFormatException);
     expect(()=>repo.create(audienceType:'public',audienceId:'stranger',
       precision:'precise',duration:'always'),throwsFormatException);
   });

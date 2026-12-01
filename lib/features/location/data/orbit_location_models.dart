@@ -1,11 +1,13 @@
 /// M10 private models. Never save coordinates or grants to disk.
 class OrbitLocationPrivacy {
+  static const everyoneAudienceId='00000000-0000-4000-8000-000000000000';
   const OrbitLocationPrivacy({required this.ghost,required this.sharing,required this.activity,required this.visibility});
   final bool ghost,sharing;
   final String activity,visibility;
   bool get canShare=>!ghost&&sharing&&const ['Active','While moving'].contains(activity)&&
-      const ['My Circle','Friends','Selected People'].contains(visibility);
-  bool allowsAudience(String type)=>canShare && (type=='circle'
+      const ['Everyone','My Circle','Friends','Selected People'].contains(visibility);
+  bool allowsAudience(String type)=>canShare && (type=='everyone'
+      ? visibility=='Everyone' : type=='circle'
       ? visibility=='My Circle'
       : type=='person' && const ['Friends','Selected People'].contains(visibility));
   factory OrbitLocationPrivacy.fromJson(Map<String,dynamic> j)=>OrbitLocationPrivacy(

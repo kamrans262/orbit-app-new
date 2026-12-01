@@ -29,6 +29,7 @@ class PrivacySettingScreen extends StatefulWidget {
   const PrivacySettingScreen({
     this.initialSettings = PrivacySettings.demo,
     this.locationVisibilityOptions = const <String>[
+      'Everyone',
       'My Circle',
       'Friends',
       'Selected People',
@@ -149,6 +150,10 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                             _settings.copyWith(locationVisibility: value),
                           ),
                         ),
+                        if (_settings.locationVisibility == 'Everyone')
+                          const Padding(padding: EdgeInsets.only(top: 6),
+                            child: Text('After you confirm a timed share on the Map, all eligible Orbit users can see your approximate location.',
+                              style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 12, color: Color(0xFF64748B)))),
                         const SizedBox(height: _betweenDropdownSections),
                         OrbitDropdownField(
                           fieldKey: PrivacySettingKeys.locationActivity,

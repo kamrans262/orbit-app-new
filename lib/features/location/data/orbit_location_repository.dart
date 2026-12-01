@@ -24,9 +24,13 @@ class OrbitLocationRepository {
   }
   Future<OrbitLocationShare> create({required String audienceType,required String audienceId,
     required String precision,required String duration,String? timezone,int? exitRadius}) async {
-    if(!['person','circle'].contains(audienceType)||!['precise','approximate'].contains(precision)||
+    if(!['person','circle','everyone'].contains(audienceType)||!['precise','approximate'].contains(precision)||
       !['one_hour','until_tonight','manual','always','until_leaving'].contains(duration)){
       throw const FormatException('Invalid location sharing choices.');
+    }
+    if(audienceType=='everyone' && (audienceId!=OrbitLocationPrivacy.everyoneAudienceId ||
+      precision!='approximate' || !const ['one_hour','until_tonight'].contains(duration))) {
+      throw const FormatException('Everyone requires a time-limited approximate share.');
     }
     return OrbitLocationShare.fromJson(await _data('POST','/me/location/shares',body:{
       'audience_type':audienceType,'audience_id':audienceId,

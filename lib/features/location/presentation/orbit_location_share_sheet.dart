@@ -47,10 +47,17 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   @override
   void initState(){super.initState();
     if(widget.capabilities.global.visibility=='My Circle')_type='circle';
+    if(widget.capabilities.global.visibility=='Everyone'){
+      _type='everyone';_target=OrbitLocationPrivacy.everyoneAudienceId;
+    }
     _load();
   }
   Future<void> _load() async {
     if(mounted)setState((){_busy=true;_error=null;});
+    if(_type=='everyone'){
+      if(mounted)setState(()=>_busy=false);
+      return;
+    }
     try {
       final people=<String,String>{},circles=<String,String>{};
       for(var page=1;page<=20;page++){
@@ -81,8 +88,11 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   }
 
   Map<String,String> get _eligible=>!widget.capabilities.global.allowsAudience(_type)
-      ? const <String,String>{} : _type=='person'?_friends:_circles;
-  String _label(String id,String value)=>value+' · '+id.substring(0,id.length<8?id.length:8);
+      ? const <String,String>{} : _type=='everyone'
+      ? const {OrbitLocationPrivacy.everyoneAudienceId:'Everyone on Orbit'}
+      : _type=='person'?_friends:_circles;
+  String _label(String id,String value)=>id==OrbitLocationPrivacy.everyoneAudienceId
+      ?value:value+' · '+id.substring(0,id.length<8?id.length:8);
 
   Future<void> _submit() async {
     if(_creating||_busy||!_eligible.containsKey(_target)||!widget.capabilities.global.canShare)return;
@@ -97,8 +107,9 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
     OrbitLocationShare? created;
     final confirmed=await showOrbitCircleConfirmation(context:context,
       title:'Confirm location sharing',
-      description:'Share '+_precision+' location with '+who+' ('+_type+
-        ') for '+durationDescription+'? '+
+      description:(_type=='everyone'
+        ?'All eligible signed-in Orbit users, including strangers, can see your approximate location for '+durationDescription+'. Do not share if you want your whereabouts private. '
+        :'Share '+_precision+' location with '+who+' ('+_type+') for '+durationDescription+'? ')+
         (_sharePhoto?'Also grant this friend access to your encrypted profile photo. ':'')+
         'Only you can stop it. Location uploads run while Orbit is foregrounded.',
       confirmLabel:'Start sharing');
@@ -153,26 +164,29 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
         if(_busy)const Padding(padding:EdgeInsets.all(22),
           child:Center(child:CircularProgressIndicator(color:AppColors.primaryEnd)))
         else ...[
-          OrbitDropdownField(label:'Share with',value:_type=='person'?'One friend':'A Circle',
+          OrbitDropdownField(label:'Share with',value:_type=='everyone'?'Everyone':_type=='person'?'One friend':'A Circle',
             items:[if(widget.capabilities.global.allowsAudience('person'))'One friend',
-              if(widget.capabilities.global.allowsAudience('circle'))'A Circle'],onChanged:(v)=>setState((){
-              _type=v=='One friend'?'person':'circle';_target='';
+              if(widget.capabilities.global.allowsAudience('circle'))'A Circle',
+              if(widget.capabilities.global.allowsAudience('everyone'))'Everyone'],onChanged:(v)=>setState((){
+              _type=v=='Everyone'?'everyone':v=='One friend'?'person':'circle';
+              _target=_type=='everyone'?OrbitLocationPrivacy.everyoneAudienceId:'';
+              if(_type=='everyone'){_precision='approximate';_duration='one_hour';}
               if(_type!='person')_sharePhoto=false;
               if(_duration=='always'&&_type=='circle')_duration='manual';
             })),
           const SizedBox(height:14),
-          OrbitDropdownField(label:'Select trusted recipient',value:chosen,
+          if(_type!='everyone')OrbitDropdownField(label:'Select trusted recipient',value:chosen,
             items:['Choose recipient',...names],onChanged:(value)=>setState((){
               _target=map.keys.firstWhere((id)=>_label(id,map[id]!)==value,orElse:()=>'');
             })),
           const SizedBox(height:14),
           OrbitDropdownField(label:'Precision',value:_precision=='precise'?'Precise':'Approximate',
-            items:const ['Approximate','Precise'],onChanged:(v)=>
+            items:['Approximate',if(_type!='everyone')'Precise'],onChanged:(v)=>
               setState(()=>_precision=v=='Precise'?'precise':'approximate')),
           const SizedBox(height:14),
           OrbitDropdownField(label:'Duration',value:_duration,
-            items:['one_hour','until_tonight','manual',if(_type=='person')'always',
-              if(widget.capabilities.untilLeaving)'until_leaving'],
+            items:['one_hour','until_tonight',if(_type!='everyone')'manual',if(_type=='person')'always',
+              if(_type!='everyone'&&widget.capabilities.untilLeaving)'until_leaving'],
             onChanged:(v)=>setState(()=>_duration=v)),
           const SizedBox(height:14),
           if(_type=='person' && _photoAvailable)...[
