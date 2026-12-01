@@ -772,6 +772,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     try{
       await _favoriteRepo.save(kind,id,value);
       if(!mounted||_owner!=owner)return;
+      setState((){
+        final next=Set<String>.of(_favorites??const <String>{});
+        if(value){next.add('$kind:$id');}else{next.remove('$kind:$id');}
+        _favorites=next;
+        _circleCards=_circleCards.map((c)=>HomeCircleSummaryData(id:c.id,name:c.name,
+          memberCount:c.memberCount,role:c.role,colorValue:c.colorValue,
+          isFavorite:next.contains('circle:${c.id}'))).toList(growable:false);
+        _people=_people.map((p)=>p.copyWith(isFavorite:next.contains('person:${p.id}'))).toList(growable:false);
+      });
       await _reload();
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(
@@ -855,6 +864,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       if(live!=null)Navigator.of(context).push<void>(
         MaterialPageRoute(builder:(_)=>OrbitPersonScreen(person:live)));
     },
+    enableFriendFavoriteControls:_favorites!=null&&!_savingFavorite,
     onFavoriteToggle:(p)=>unawaited(_saveFavorite('person',p.id,!p.isFavorite)),
     onMomentPressed:(m)=>unawaited(_view(m)),
     onTabSelected:(_){},onAddPressed:(){},

@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/features/auth/data/orbit_identity_client.dart';
 import 'package:orbit_ui/features/friends/data/orbit_social_repository.dart';
+import 'package:orbit_ui/features/friends/data/orbit_favorites_repository.dart';
 
 class _FakeIdentity extends OrbitIdentityClient {
   final List<String> calls = [];
   final Map<String, Map<String, dynamic>> results = {};
   Map<String,Object?>? lastBody;
   String? errorPath;
+  @override
+  Future<String?> currentLocalSocialOwner() async=>'test-owner';
 
   @override
   Future<Map<String, dynamic>> socialRequest(String method, String path,
@@ -19,6 +22,17 @@ class _FakeIdentity extends OrbitIdentityClient {
 }
 
 void main() {
+  test('Favorites parse server state and verify persisted mutations', () async {
+    final client=_FakeIdentity();
+    final repo=OrbitFavoritesRepository(identity:client);
+    client.results['/me/favorites']={'data':{'items':[{'kind':'person','target_id':'friend'}]}};
+    expect(await repo.load(),{'person:friend'});
+    client.results['/me/favorites/circle/c1']={'data':{'kind':'circle','target_id':'c1','favorite':true}};
+    await repo.save('circle','c1',true);
+    expect(client.calls.last,'PUT /me/favorites/circle/c1');
+    expect(client.lastBody,{'favorite':true});
+    await expectLater(repo.save('circle','c1',false),throwsFormatException);
+  });
   test('Nearby sends coarse coordinates and parses only authorized distance bands', () async {
     final client=_FakeIdentity();
     client.results['/people/nearby']={'data':{

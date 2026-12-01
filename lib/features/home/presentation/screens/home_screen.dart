@@ -54,6 +54,7 @@ class HomeScreen extends StatefulWidget {
     this.promoMinimumVisibleMs=0,
     required this.onFavoritePersonPressed,
     required this.onFavoriteToggle,
+    this.enableFriendFavoriteControls=false,
     required this.onMomentPressed,
     required this.onTabSelected,
     required this.onAddPressed,
@@ -244,6 +245,7 @@ class HomeScreen extends StatefulWidget {
   final int promoMinimumVisibleMs;
   final ValueChanged<FavoritePersonData> onFavoritePersonPressed;
   final ValueChanged<FavoritePersonData> onFavoriteToggle;
+  final bool enableFriendFavoriteControls;
   final ValueChanged<MomentData> onMomentPressed;
   final ValueChanged<int> onTabSelected;
   final VoidCallback onAddPressed;
@@ -820,6 +822,7 @@ class _HomeScreenState extends State<HomeScreen> {
               return HomeCircleAvatarTile(
                 key: ValueKey<String>('favorite_${person.id}'),
                 data: person,
+                onFavoritePressed:widget.enableFriendFavoriteControls?()=>widget.onFavoriteToggle(person):null,
                 onTap: () {
                   widget.onFavoritePersonPressed(person);
                   if(widget.enableDemoCircleNavigation)_openFavoriteCircleDetails();
