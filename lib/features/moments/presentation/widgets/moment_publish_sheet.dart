@@ -322,6 +322,8 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     }
     // Legacy injected publisher tests and preview flows started with Circles.
     // Authenticated M7 always gets the explicit privacyAudience from server.
+    if (widget.publisher != null && widget.privacyAudience == 'All Friends' &&
+        widget.friends.isNotEmpty) _audienceKind = 'accepted_friends';
     if(widget.publisher!=null && widget.circles.isNotEmpty &&
        widget.privacyAudience=='Nobody')_audienceKind='selected_circles';
   }
@@ -340,11 +342,11 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     switch(previous.kind){
       case 'only_me':return true;
       case 'accepted_friends':
-        return widget.privacyAudience=='Selected People' &&
+        return const ['Selected People','All Friends'].contains(widget.privacyAudience) &&
           widget.friends.isNotEmpty;
       case 'selected_friends':
         final active=widget.friends.map((f)=>f.id).toSet();
-        return widget.privacyAudience=='Selected People' &&
+        return const ['Selected People','All Friends'].contains(widget.privacyAudience) &&
           previous.targetIds.isNotEmpty &&
           active.containsAll(previous.targetIds);
       case 'selected_circles':
@@ -967,7 +969,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     final types=live
         ? <(String,String)>[
             ('only_me','Only Me'),
-            if(widget.privacyAudience=='Selected People') ...[
+            if(const ['Selected People','All Friends'].contains(widget.privacyAudience)) ...[
               ('accepted_friends','All Friends'),
               ('selected_friends','Selected Friends'),
             ],

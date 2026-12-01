@@ -164,6 +164,8 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
 
   Widget _quickActions(BuildContext context) {
     final friend = _person.relationship == 'friend';
+    final canMessage = _error == null && !_busy && (_person.canMessage ?? friend);
+    final canPing = _error == null && !_busy && (_person.canPing ?? friend);
     final outgoing = _person.relationship == 'outgoing_pending';
     final incoming = _person.relationship == 'incoming_pending';
 
@@ -191,9 +193,9 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
             children: <Widget>[
               SettingsListItem(
                 icon:Icons.chat_bubble_outline_rounded,label:'Message',
-                enabled:friend && !_busy,
+                enabled:canMessage,
                 onTap:(){
-                  if(friend && !_busy){
+                  if(canMessage){
                     OrbitMessagingNavigation.openDirect(context,
                       peerId:_person.id,peerName:_person.name);
                   }
@@ -201,9 +203,9 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
               ),
               SettingsListItem(
                 icon: Icons.notifications_active_outlined, label: 'Ping',
-                enabled: friend && !_busy,
+                enabled: canPing,
                 onTap: () {
-                  if(friend && !_busy) {
+                  if(canPing) {
                     OrbitPingNavigation.openPerson(context,
                       recipientId:_person.id,recipientName:_person.name);
                   }

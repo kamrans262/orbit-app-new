@@ -8,11 +8,15 @@ class OrbitPerson {
     required this.name,
     required this.username,
     this.relationship = 'none',
+    this.canPing,
+    this.canMessage,
   });
   final String id;
   final String name;
   final String username;
   final String relationship;
+  final bool? canPing;
+  final bool? canMessage;
 
   factory OrbitPerson.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -24,6 +28,8 @@ class OrbitPerson {
       name: displayName.isNotEmpty ? displayName : (username.isEmpty ? 'Orbit user' : username),
       username: username,
       relationship: json['relationship'] as String? ?? 'none',
+      canPing: json['can_ping'] as bool?,
+      canMessage: json['can_message'] as bool?,
     );
   }
 }
