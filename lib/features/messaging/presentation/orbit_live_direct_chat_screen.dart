@@ -520,7 +520,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   Widget build(BuildContext context)=>DirectChatScreen(
     person:DirectChatPerson(id:widget.peerId,name:widget.peerName,
-      statusText:_otherTyping?'Typing…':_cryptoReady?'Encrypted conversation':'Secure messaging pending',
+      statusText:_otherTyping?'Typing…':_cryptoReady?(_messenger.pilotActive?'Encrypted test pilot':'Encrypted conversation'):'Secure messaging pending',
       isOnline:false),
     messages:_messages,
     conversationId:_thread?.id??'unavailable',

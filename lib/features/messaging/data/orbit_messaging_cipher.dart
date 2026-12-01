@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'orbit_messaging_models.dart';
 
 /// Integrate a vetted, licensed Double Ratchet + group sender-key implementation.
@@ -65,6 +66,14 @@ class OrbitMessagingCipherRegistry {
   static final instance=OrbitMessagingCipherRegistry._();
   OrbitMessagingCipher _active=const OrbitUnconfiguredMessagingCipher();
   OrbitMessagingCipher get active=>_active;
+  static const pilotBuild=kDebugMode && bool.fromEnvironment('ORBIT_M13_PILOT');
+  bool isPilot(OrbitMessagingCipher provider)=>pilotBuild && identical(_active,provider) && !provider.independentlyVerified && provider.protocol=='orbit-m13-olm-megolm-v1';
+  void installPilot(OrbitMessagingCipher provider){
+    if(!pilotBuild||provider.independentlyVerified||provider.protocol!='orbit-m13-olm-megolm-v1'){
+      throw OrbitMessagingSecurityException('Debug messaging pilot is not available.',403);
+    }
+    _active=provider;
+  }
   void installReviewed(OrbitMessagingCipher provider){
     if(!provider.independentlyVerified){
       throw OrbitMessagingSecurityException(

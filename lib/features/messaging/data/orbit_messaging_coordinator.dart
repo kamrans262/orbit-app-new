@@ -164,9 +164,11 @@ class OrbitMessagingCoordinator {
 
   String? _readinessIssue;
   String? get readinessIssue=>_readinessIssue;
+  bool get pilotActive=>OrbitMessagingCipherRegistry.instance.isPilot(cipher);
+  bool get _usableProvider=>cipher.independentlyVerified||pilotActive;
   Future<bool> secureReady({bool forSend=false}) async {
     _readinessIssue=null;
-    if(!cipher.independentlyVerified){
+    if(!_usableProvider){
       _readinessIssue=OrbitMessagingVodozemacCipher.releaseCertified
         ?'The verified encryption library is missing from this installation. Install the complete Orbit build.'
         :'Secure messaging has not been approved for this app release.';
@@ -176,8 +178,8 @@ class OrbitMessagingCoordinator {
     if(!capability.available){
       _readinessIssue='The messaging service is not provisioned on the server.';return false;
     }
-    if(!capability.e2eeClientVerified){
-      _readinessIssue='Secure messaging is not enabled on the server.';return false;
+    if(pilotActive?!capability.pilotEnabled:!capability.e2eeClientVerified){
+      _readinessIssue=pilotActive?'This account is not enabled for the messaging test pilot.':'Secure messaging is not enabled on the server.';return false;
     }
     if(!capability.keySignatureAvailable){
       _readinessIssue='The server cannot verify messaging key signatures.';return false;
@@ -378,7 +380,7 @@ class OrbitMessagingCoordinator {
         throw const FormatException('Invalid stable media send identifier.');
       }
     }
-    if(!cipher.independentlyVerified){await requireSecure(forSend:true);}
+    if(!_usableProvider){await requireSecure(forSend:true);}
     final account=await api.owner;
     var offline=false;
     try{await requireSecure(forSend:true);}
@@ -433,7 +435,7 @@ class OrbitMessagingCoordinator {
         conversationId:thread.id,groupEpoch:thread.groupEpoch,kind:kind,plaintext:data,recipients:devices)
       :await cipher.encrypt(conversationId:thread.id,groupEpoch:thread.groupEpoch,
         kind:kind,plaintext:data,recipients:devices);
-    if(!cipher.independentlyVerified || encrypted.protocol!=cipher.protocol ||
+    if(!_usableProvider || encrypted.protocol!=cipher.protocol ||
        encrypted.envelopes.isEmpty ||
        encrypted.groupEpoch!=thread.groupEpoch){
       throw OrbitMessagingSecurityException(

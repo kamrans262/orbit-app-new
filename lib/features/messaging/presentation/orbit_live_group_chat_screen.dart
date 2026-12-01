@@ -496,7 +496,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   }
   @override
   Widget build(BuildContext context)=>GroupChatScreen(
-    title:widget.circleName,participants:_participants,
+    title:_messenger.pilotActive?'${widget.circleName} · Test':widget.circleName,participants:_participants,
     memberCount:_participants.length,
     messages:_messages,currentUserId:_owner??'signed-out',
     isOnline:false,

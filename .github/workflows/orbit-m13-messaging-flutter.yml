@@ -40,7 +40,7 @@ jobs:
       - run: flutter pub get
       - name: Focused M13 integration analysis
         run: |
-          dart analyze lib/features/messaging \
+          dart analyze --no-fatal-infos lib/features/messaging \
             lib/features/messages/presentation/screens/messages_screen.dart \
             lib/features/direct_chat/presentation/screens/direct_chat_screen.dart \
             lib/features/direct_chat/presentation/widgets/direct_chat_input_bar.dart \

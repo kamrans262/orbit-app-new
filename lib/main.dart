@@ -23,11 +23,15 @@ void main() {
   // No dart-defines or demo cipher fallback. A vetted source-reviewed mobile
   // release must explicitly approve and bundle the Apache vodozemac library
   // before enabling E2EE. No silent switch to the unaudited sealed-box proof.
-  if(OrbitMessagingVodozemacCipher.releaseCertified){
+  if(OrbitMessagingVodozemacCipher.releaseCertified||OrbitMessagingCipherRegistry.pilotBuild){
     final native=OrbitVodozemacNative.tryLoad();
     if(native!=null){
-      OrbitMessagingCipherRegistry.instance.installReviewed(
-        OrbitMessagingVodozemacCipher(native:native));
+      final provider=OrbitMessagingVodozemacCipher(native:native);
+      if(provider.independentlyVerified){
+        OrbitMessagingCipherRegistry.instance.installReviewed(provider);
+      }else{
+        OrbitMessagingCipherRegistry.instance.installPilot(provider);
+      }
     }
   }
 

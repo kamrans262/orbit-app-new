@@ -229,11 +229,6 @@ class OrbitMessagingMediaBridge {
     }));
   }
 
-  Future<void> _discardPending(String index,OrbitSealedMedia sealed) async {
-    await _pendingStorage.delete(key:index);
-    if(await sealed.file.exists())await sealed.file.delete();
-  }
-
   /// Remove only aged owned encrypted upload artifacts; never other files.
   /// Pending items are never discarded merely because a network retry fails.
   static Future<int> prunePendingCiphertext({DateTime? now}) async {
@@ -369,7 +364,7 @@ class OrbitMessagingMediaBridge {
            r'[0-9a-f]{4}-[0-9a-f]{12}').hasMatch(readyId);
       if(validReady){
         return OrbitEncryptedChatMedia(
-          mediaId:readyId as String,kind:kind,mime:mime,
+          mediaId:readyId,kind:kind,mime:mime,
           durationMs:durationMs,
           contentKey:OrbitChatMediaContentKey.fromSealed(sealed));
       }
