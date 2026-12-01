@@ -7,8 +7,9 @@ import 'package:orbit_ui/features/auth/presentation/widgets/auth_divider.dart';
 import 'package:orbit_ui/features/auth/presentation/widgets/auth_social_buttons.dart';
 
 void main() {
-  Widget buildScreen() {
+  Widget buildScreen({TargetPlatform platform = TargetPlatform.android}) {
     return MaterialApp(
+      theme: ThemeData(platform: platform),
       home: SignUpScreen(
         onSignUp: (_, _, _) {},
         onAppleSignUp: () {},
@@ -33,11 +34,22 @@ void main() {
     expect(find.byType(AuthCard), findsOneWidget);
     expect(find.byType(AuthDivider), findsOneWidget);
     expect(find.byType(AuthSocialButtons), findsOneWidget);
+    expect(find.byKey(SignUpKeys.appleButton), findsNothing);
+    expect(find.byKey(SignUpKeys.googleButton), findsOneWidget);
     expect(find.byType(AuthAccountSwitch), findsOneWidget);
     expect(find.text('Full Name'), findsOneWidget);
     expect(find.text('Email or Phone'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Forgot Password?'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iOS sign up retains Apple and Google sign-in', (tester) async {
+    await setPhoneSize(tester, const Size(390, 844));
+    await tester.pumpWidget(buildScreen(platform: TargetPlatform.iOS));
+    await tester.pumpAndSettle();
+    expect(find.byKey(SignUpKeys.appleButton), findsOneWidget);
+    expect(find.byKey(SignUpKeys.googleButton), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

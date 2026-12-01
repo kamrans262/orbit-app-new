@@ -31,11 +31,13 @@ void main() {
   });
 
   Widget buildScreen({
+    TargetPlatform platform = TargetPlatform.android,
     VoidCallback? onForgot,
     VoidCallback? onSignUp,
     void Function(String, String)? onLogIn,
   }) {
     return MaterialApp(
+      theme: ThemeData(platform: platform),
       home: LoginScreen(
         onLogIn: onLogIn ?? (_, _) {},
         onForgotPassword: onForgot ?? () {},
@@ -72,7 +74,18 @@ void main() {
     expect(subtitle.style?.fontSize, 14);
     expect(find.byType(AppTextField), findsNWidgets(2));
     expect(find.byType(AppPrimaryButton), findsOneWidget);
-    expect(find.byType(AppSocialButton), findsNWidgets(2));
+    expect(find.byType(AppSocialButton), findsOneWidget);
+    expect(find.byKey(LoginKeys.appleButton), findsNothing);
+    expect(find.byKey(LoginKeys.googleButton), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iOS login retains Apple and Google sign-in', (tester) async {
+    await setPhoneSize(tester, const Size(390, 844));
+    await tester.pumpWidget(buildScreen(platform: TargetPlatform.iOS));
+    await tester.pumpAndSettle();
+    expect(find.byKey(LoginKeys.appleButton), findsOneWidget);
+    expect(find.byKey(LoginKeys.googleButton), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
