@@ -71,12 +71,14 @@ class HomeAvatar extends StatelessWidget {
     required this.imagePath,
     required this.name,
     required this.size,
+    this.bytes,
     super.key,
   });
 
   final String imagePath;
   final String name;
   final double size;
+  final Uint8List? bytes;
 
   String get _initial {
     final trimmed = name.trim();
@@ -90,6 +92,7 @@ class HomeAvatar extends StatelessWidget {
       child: ClipOval(
         child: HomeMediaImage(
           path: imagePath,
+          bytes: bytes,
           fit: BoxFit.cover,
           fallback: ColoredBox(
             color: const Color(0xFFEDE9FE),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../../config/data/orbit_operational_hints.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -58,7 +59,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       OrbitDashboardRepository(identity:_identity);
   late final OrbitCircleRepository _circles=widget.circles??
       OrbitCircleRepository(identity:_identity);
-  late final OrbitSocialRepository _social=widget.social??OrbitSocialRepository();
+  late final OrbitSocialRepository _social=widget.social??OrbitSocialRepository(identity:_identity);
   late final OrbitMomentRepository _moments=widget.moments??
       OrbitMomentRepository(identity:_identity);
   late final OrbitPingRepository _pings=OrbitPingRepository(identity:_identity);
@@ -269,9 +270,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           (direct?.validAt(now)==true?direct:null);
       return FavoritePersonData(id:person.id,name:person.name,
         imagePath:person.imagePath,isFavorite:person.isFavorite,
+        avatarBytes:person.avatarBytes,
         status:state?.labelAt(now) ?? person.status,
         isOnline:state?.state=='active_now' ? true : null);
     }).toList(growable:false);
+  }
+
+  void _evictAvatar(Uint8List? bytes){
+    if(bytes!=null)unawaited(MemoryImage(bytes).evict());
   }
 
   void _clearProtected(){
@@ -286,10 +292,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     for(final item in _recent) {
       final bytes=item.encryptedImageBytes;
       if(bytes!=null) unawaited(MemoryImage(bytes).evict());
+      _evictAvatar(item.senderAvatarBytes);
     }
     _recent=const [];
     _upcomingPlans=const [];
     _planUnavailable=true;
+    for(final person in _people){_evictAvatar(person.avatarBytes);}
     _people=const [];
     _circleCards=const [];
     _showCircles=false;
@@ -453,9 +461,20 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           snapshot.people.items.map((p)=>p.id).toSet();
         final items=(page?.items??<OrbitPerson>[]).where((p)=>allowed==null||allowed.contains(p.id))
           .take(snapshot==null?hints.dashboardPeople:12).toList(growable:false);
+        final nextPeople=await Future.wait(items.map((p)async{
+          Uint8List? avatar;
+          final id=p.avatarMediaId;
+          if(id!=null){try{avatar=await _moments.authorAvatar(id);}catch(_){}}
+          return FavoritePersonData(id:p.id,name:p.name,status:'Friend',imagePath:'',
+            isOnline:null,avatarBytes:avatar);
+        }));
+        if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
+          for(final person in nextPeople){_evictAvatar(person.avatarBytes);}
+          return;
+        }
         if(mounted&&serial==_epoch&&_owner==owner)setState((){
-          _people=items.map((p)=>FavoritePersonData(id:p.id,name:p.name,
-            status:'Friend',imagePath:'',isOnline:null)).toList(growable:false);
+          for(final person in _people){_evictAvatar(person.avatarBytes);}
+          _people=nextPeople;
           _peopleById
             ..clear()
             ..addEntries(items.map((p)=>MapEntry(p.id,p)));
@@ -464,6 +483,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(_denied(e))rethrow;
         partialUnavailable=true;
         if(mounted&&serial==_epoch)setState((){
+          for(final person in _people){_evictAvatar(person.avatarBytes);}
           _people=const [];
           _peopleById.clear();
         });
@@ -490,13 +510,22 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
                 unawaited(MemoryImage(thumbnail).evict());
                 continue;
               }
-              final author=await _moments.name(moment.creatorId);
+              final supplied=moment.creatorDisplayName?.trim();
+              final author=supplied!=null&&supplied.isNotEmpty?supplied:await _moments.name(moment.creatorId);
+              Uint8List? avatar;
+              final avatarId=moment.creatorAvatarMediaId;
+              if(avatarId!=null&&avatarId.isNotEmpty){
+                try{avatar=await _moments.authorAvatar(avatarId);}catch(_){}
+              }
+              if(!await _moments.remainsAuthorized(moment)){
+                _evictAvatar(avatar);unawaited(MemoryImage(thumbnail).evict());continue;
+              }
               final elapsed=DateTime.now().difference(moment.publishedAt);
               final time=elapsed.inMinutes<1 ? 'Just now' :
                 elapsed.inHours<1 ? elapsed.inMinutes.toString()+'m ago' :
                 elapsed.inHours.toString()+'h ago';
               visible.add(MomentData(id:moment.id,name:author,timeLabel:time,
-                imagePath:'',encryptedImageBytes:thumbnail,
+                imagePath:'',encryptedImageBytes:thumbnail,senderAvatarBytes:avatar,
                 mediaKind:moment.mediaKind));
               authorized[moment.id]=moment;
               authors[moment.id]=author;
@@ -513,6 +542,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         for(final data in visible){
           final bytes=data.encryptedImageBytes;
           if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+          _evictAvatar(data.senderAvatarBytes);
         }
         return;
       }
@@ -520,6 +550,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         for(final item in _recent) {
           final bytes=item.encryptedImageBytes;
           if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+          _evictAvatar(item.senderAvatarBytes);
         }
         _recent=visible;
         _byId..clear()..addAll(authorized);

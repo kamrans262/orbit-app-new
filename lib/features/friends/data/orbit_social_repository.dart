@@ -13,6 +13,7 @@ class OrbitPerson {
     this.canPing,
     this.canMessage,
     this.presence,
+    this.avatarMediaId,
   });
   final String id;
   final String name;
@@ -21,6 +22,7 @@ class OrbitPerson {
   final bool? canPing;
   final bool? canMessage;
   final OrbitPresenceMember? presence;
+  final String? avatarMediaId;
 
   static OrbitPresenceMember? _parsePresence(Object? raw, String id) {
     if(raw is! Map)return null;
@@ -43,6 +45,8 @@ class OrbitPerson {
       canPing: json['can_ping'] as bool?,
       canMessage: json['can_message'] as bool?,
       presence: _parsePresence(json['presence'],id),
+      avatarMediaId: json['avatar_media_id'] is String && (json['avatar_media_id'] as String).length==36
+          ?json['avatar_media_id'] as String:null,
     );
   }
 }

@@ -37,6 +37,13 @@ void main() {
     expect(result.people.first.imageAsset,isEmpty);
   });
 
+  test('Friend avatar accepts only a server-provided media identifier', () {
+    const id='a1b2c3d4-1111-4222-8333-000000000000';
+    expect(OrbitPerson.fromJson({'id':'friend','avatar_media_id':id}).avatarMediaId,id);
+    expect(OrbitPerson.fromJson({'id':'friend','avatar_media_id':'https://example.com/p.jpg'}).avatarMediaId,isNull);
+    expect(OrbitPerson.fromJson({'id':'friend'}).avatarMediaId,isNull);
+  });
+
   test('Direct presence requires a matching unexpired server lease', () {
     final expiry=DateTime.now().add(const Duration(seconds:20)).toUtc().toIso8601String();
     final data=<String,dynamic>{'id':'viewer-target','display_name':'Person',

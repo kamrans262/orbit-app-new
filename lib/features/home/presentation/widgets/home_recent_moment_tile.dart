@@ -69,6 +69,7 @@ class HomeRecentMomentTile extends StatelessWidget {
                             ),
                             child: HomeAvatar(
                               imagePath: data.senderAvatarPath ?? '',
+                              bytes: data.senderAvatarBytes,
                               name: data.name,
                               size: 23,
                             ),
@@ -102,7 +103,7 @@ class HomeRecentMomentTile extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            data.name,
+                            homeFirstName(data.name),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

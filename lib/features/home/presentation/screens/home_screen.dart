@@ -590,8 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildGreeting() {
-    final trimmedName = widget.greetingName.trim();
-    final displayName = trimmedName.isEmpty ? 'there' : trimmedName;
+    final displayName = homeFirstName(widget.greetingName,fallback:'there');
     final today=DateTime.now();
     final daypart = !widget.useLiveDate || today.hour<12 ? 'Morning'
         : today.hour<17 ? 'Afternoon' : 'Evening';

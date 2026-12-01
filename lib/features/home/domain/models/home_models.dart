@@ -1,6 +1,13 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
+String homeFirstName(String value,{String fallback='Orbit member'}) {
+  final trimmed=value.trim();
+  if(trimmed.isEmpty)return fallback;
+  if(trimmed=='Orbit member'||trimmed=='Orbit user')return trimmed;
+  return trimmed.split(RegExp(r'\s+')).first;
+}
+
 @immutable
 class QuickActionData {
   const QuickActionData({
@@ -76,6 +83,7 @@ class FavoritePersonData {
     required this.imagePath,
     this.isFavorite = false,
     this.isOnline,
+    this.avatarBytes,
   });
 
   final String id;
@@ -84,6 +92,7 @@ class FavoritePersonData {
   final String imagePath;
   final bool isFavorite;
   final bool? isOnline;
+  final Uint8List? avatarBytes;
 
   FavoritePersonData copyWith({
     String? id,
@@ -100,6 +109,7 @@ class FavoritePersonData {
       imagePath: imagePath ?? this.imagePath,
       isFavorite: isFavorite ?? this.isFavorite,
       isOnline: isOnline ?? this.isOnline,
+      avatarBytes: avatarBytes,
     );
   }
 }
@@ -112,6 +122,7 @@ class MomentData {
     required this.timeLabel,
     required this.imagePath,
     this.senderAvatarPath,
+    this.senderAvatarBytes,
     this.isSenderOnline,
     this.encryptedImageBytes,
     this.mediaKind = 'image',
@@ -122,6 +133,7 @@ class MomentData {
   final String timeLabel;
   final String imagePath;
   final String? senderAvatarPath;
+  final Uint8List? senderAvatarBytes;
   final bool? isSenderOnline;
   final Uint8List? encryptedImageBytes;
   final String mediaKind;
