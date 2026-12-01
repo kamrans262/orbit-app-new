@@ -95,6 +95,8 @@ class OrbitProfileSettingsRepository {
     }
   }
 
+  static int _count(Object? value) => value is int && value >= 0 ? value : 0;
+
   ProfileData fromProfile(Map<String, dynamic> data) {
     final name = (data['display_name'] as String?)?.trim();
     return ProfileData(
@@ -103,9 +105,9 @@ class OrbitProfileSettingsRepository {
       bio: data['bio'] as String? ?? '',
       imagePath: null,
       imageBytes:data['_avatar_bytes'] is Uint8List ? data['_avatar_bytes'] as Uint8List : null,
-      circleCount: 0, // Not yet connected to the Circles module.
-      friendCount: 0, // Not yet connected to the Friends module.
-      momentCount: 0, // Not yet connected to the Moments module.
+      circleCount: _count(data['circle_count']),
+      friendCount: _count(data['friend_count']),
+      momentCount: _count(data['moment_count']),
       moments: const <ProfileMomentData>[],
     );
   }

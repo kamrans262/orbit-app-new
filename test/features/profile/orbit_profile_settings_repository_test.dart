@@ -65,6 +65,35 @@ void main() {
     expect(model.imageUrl,isNull);
   });
 
+  test('Profile maps authoritative counters for both shared profile headers', () {
+    final profile = repo.fromProfile({
+      'id': 'owner',
+      'display_name': 'Real User',
+      'circle_count': 3,
+      'friend_count': 8,
+      'moment_count': 2,
+    });
+    expect(profile.circleCount, 3);
+    expect(profile.friendCount, 8);
+    expect(profile.momentCount, 2);
+  });
+
+  test('Broader audiences round trip through the existing privacy API', () {
+    final settings = PrivacySettings.safeDefaults.copyWith(
+      presenceVisibility: 'Everyone',
+      activityVisibility: 'Everyone',
+      pingEligibility: 'Everyone',
+      messageEligibility: 'Everyone',
+      momentDefaultAudience: 'All Friends',
+    );
+    expect(OrbitProfileSettingsRepository.privacyFromJson(
+      Map<String, dynamic>.from(
+        OrbitProfileSettingsRepository.privacyToJson(settings),
+      ),
+    ), settings);
+    expect(settings.locationVisibility, 'Nobody');
+  });
+
   test('Authenticated profile mapping never displays fabricated users or counts', () {
     final profile = repo.fromProfile(<String, dynamic>{
       'id': '2d184c7a-4f2a-40f6-8c48-a1fab1213456',
