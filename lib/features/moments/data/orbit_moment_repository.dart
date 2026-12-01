@@ -69,7 +69,7 @@ class OrbitMomentAudienceOptions {
   final List<MomentAudienceCircle> circles,friends;
   final String privacy;
   bool get circlesEnabled => privacy=='My Circle';
-  bool get friendsEnabled => privacy=='Selected People';
+  bool get friendsEnabled => const ['Selected People','All Friends'].contains(privacy);
 }
 
 /// Uses only M4 trusted-device identity and M6 authenticated ciphertext API.
@@ -207,7 +207,7 @@ class OrbitMomentRepository {
     final privacy=await _api('GET','/me/preferences/privacy');
     final audience=privacy['moment_default_audience'] as String? ?? 'Nobody';
     final friends=<MomentAudienceCircle>[];
-    if(audience=='Selected People'){
+    if(const ['Selected People','All Friends'].contains(audience)){
       for(var page=1;page<=5;page++){
         final d=await _api('GET','/friends?page='+page.toString());
         final items=d['items'];

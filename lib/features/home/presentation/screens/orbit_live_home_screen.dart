@@ -262,11 +262,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   List<FavoritePersonData> get _peopleWithPresence {
     if (!OrbitPresenceRollout.enabled) return _people;
     return _people.map((person) {
+      final now=DateTime.now();
+      final direct=_peopleById[person.id]?.presence;
       final state=OrbitPresenceRuntime.instance
-          .memberInCircles(_presenceCircles,person.id);
+          .memberInCircles(_presenceCircles,person.id) ??
+          (direct?.validAt(now)==true?direct:null);
       return FavoritePersonData(id:person.id,name:person.name,
         imagePath:person.imagePath,isFavorite:person.isFavorite,
-        status:state?.labelAt(DateTime.now()) ?? person.status,
+        status:state?.labelAt(now) ?? person.status,
         isOnline:state?.state=='active_now' ? true : null);
     }).toList(growable:false);
   }

@@ -1,4 +1,5 @@
 import '../../auth/data/orbit_identity_client.dart';
+import '../../presence/data/orbit_presence_models.dart';
 
 /// M4 typed boundary: person preview never invents location, presence,
 /// Circle membership, photos or favorite state which backend does not return.
@@ -10,6 +11,7 @@ class OrbitPerson {
     this.relationship = 'none',
     this.canPing,
     this.canMessage,
+    this.presence,
   });
   final String id;
   final String name;
@@ -17,6 +19,15 @@ class OrbitPerson {
   final String relationship;
   final bool? canPing;
   final bool? canMessage;
+  final OrbitPresenceMember? presence;
+
+  static OrbitPresenceMember? _parsePresence(Object? raw, String id) {
+    if(raw is! Map)return null;
+    try {
+      final member=OrbitPresenceMember.fromJson(Map<String,dynamic>.from(raw));
+      return member.userId==id&&member.validAt(DateTime.now())?member:null;
+    }catch(_){return null;}
+  }
 
   factory OrbitPerson.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -30,6 +41,7 @@ class OrbitPerson {
       relationship: json['relationship'] as String? ?? 'none',
       canPing: json['can_ping'] as bool?,
       canMessage: json['can_message'] as bool?,
+      presence: _parsePresence(json['presence'],id),
     );
   }
 }

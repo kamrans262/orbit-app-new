@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 
@@ -31,19 +32,46 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
   bool _busy = false;
   bool _loading = false;
   String? _error;
+  Timer? _privacyRefresh;
+  Timer? _presenceExpiry;
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _privacyRefresh=Timer.periodic(const Duration(seconds:20),(_){
+      if(mounted&&ModalRoute.of(context)?.isCurrent==true&&
+          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+        unawaited(_refresh(silent:true));
+      }
+    });
   }
 
-  Future<void> _refresh() async {
+  @override
+  void dispose(){
+    _privacyRefresh?.cancel();
+    _presenceExpiry?.cancel();
+    super.dispose();
+  }
+
+  void _schedulePresenceExpiry(){
+    _presenceExpiry?.cancel();
+    final expiry=_person.presence?.expiresAt;
+    if(expiry==null)return;
+    final remaining=expiry.difference(DateTime.now());
+    if(remaining>Duration.zero)_presenceExpiry=Timer(remaining,(){if(mounted)setState((){});});
+  }
+
+  Future<void> _refresh({bool silent=false}) async {
     if (_loading || _busy) return;
-    setState(() { _loading = true; _error = null; });
+    _loading=true;
+    if(!silent)setState(() { _error = null; });
     try {
       final person = await _repo.preview(widget.person.id);
-      if (mounted) setState(() => _person = person);
+      if (mounted) {
+        setState(() { _person = person; _error=null; });
+        _schedulePresenceExpiry();
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'This person is unavailable or cannot be viewed.');
     } finally {
@@ -82,7 +110,10 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
   Future<void> _refreshAfterMutation() async {
     try {
       final latest = await _repo.preview(widget.person.id);
-      if (mounted) setState(() => _person = latest);
+      if (mounted) {
+        setState(() => _person = latest);
+        _schedulePresenceExpiry();
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Unable to verify the updated relationship.');
     }
@@ -281,7 +312,10 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
     profile: ProfileData(
       id: _person.id,
       name: _person.name,
-      bio: _person.username.isEmpty ? '' : '@${_person.username}',
+      bio: [if(_person.username.isNotEmpty)'@${_person.username}',
+      if(_error==null&&_person.presence?.labelAt(DateTime.now())!=null)
+        _person.presence!.labelAt(DateTime.now())!,
+    ].join(' · '),
       // The M4 person preview exposes no Circle/Friends/Moments counts.
       // These zeroes are never displayed in the friend-specific header.
       circleCount: 0, friendCount: 0, momentCount: 0,

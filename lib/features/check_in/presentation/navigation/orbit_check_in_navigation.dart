@@ -109,7 +109,7 @@ abstract final class OrbitCheckInNavigation {
     try{
       final p=await repo.privacy();
       final visibility=p['activity_visibility'] as String? ?? 'Nobody';
-      if(visibility=='Friends'){
+      if(visibility=='Friends'||visibility=='Everyone'){
         choices.add(('All Friends',const [OrbitCheckInScope.friends]));
         final social=OrbitSocialRepository();
         for(var page=1;page<=10;page++){
@@ -119,7 +119,8 @@ abstract final class OrbitCheckInNavigation {
           }
           if(!batch.hasMore)break;
         }
-      }else if(visibility=='My Circle'){
+      }
+      if(visibility=='My Circle'||visibility=='Everyone'){
         final circles=OrbitCircleRepository();
         for(var page=1;page<=10;page++){
           final batch=await circles.list(page:page);
@@ -130,9 +131,10 @@ abstract final class OrbitCheckInNavigation {
           }
           if(!batch.hasMore)break;
         }
-      }else{
+      }
+      if(!const ['Friends','My Circle','Everyone'].contains(visibility)){
         note='Activity sharing is set to Nobody. Change it to Friends '
-          'or My Circle in the existing Privacy Settings to share with others.';
+          'My Circle or Everyone in Privacy Settings to share with others.';
       }
     }on OrbitIdentityException catch(e){
       if(e.statusCode!=null){

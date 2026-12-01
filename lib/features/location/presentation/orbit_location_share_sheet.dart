@@ -45,7 +45,10 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   late final OrbitCircleRepository _circlesRepo=widget.circles??OrbitCircleRepository();
 
   @override
-  void initState(){super.initState();_load();}
+  void initState(){super.initState();
+    if(widget.capabilities.global.visibility=='My Circle')_type='circle';
+    _load();
+  }
   Future<void> _load() async {
     if(mounted)setState((){_busy=true;_error=null;});
     try {
@@ -77,7 +80,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
     }
   }
 
-  Map<String,String> get _eligible=>_type=='person'?_friends:_circles;
+  Map<String,String> get _eligible=>!widget.capabilities.global.allowsAudience(_type)
+      ? const <String,String>{} : _type=='person'?_friends:_circles;
   String _label(String id,String value)=>value+' · '+id.substring(0,id.length<8?id.length:8);
 
   Future<void> _submit() async {
@@ -150,7 +154,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
           child:Center(child:CircularProgressIndicator(color:AppColors.primaryEnd)))
         else ...[
           OrbitDropdownField(label:'Share with',value:_type=='person'?'One friend':'A Circle',
-            items:const ['One friend','A Circle'],onChanged:(v)=>setState((){
+            items:[if(widget.capabilities.global.allowsAudience('person'))'One friend',
+              if(widget.capabilities.global.allowsAudience('circle'))'A Circle'],onChanged:(v)=>setState((){
               _type=v=='One friend'?'person':'circle';_target='';
               if(_type!='person')_sharePhoto=false;
               if(_duration=='always'&&_type=='circle')_duration='manual';

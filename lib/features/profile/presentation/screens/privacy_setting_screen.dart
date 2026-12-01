@@ -34,7 +34,6 @@ class PrivacySettingScreen extends StatefulWidget {
       'Nobody',
     ],
     this.locationActivityOptions = const <String>[
-      'abcfg..',
       'Active',
       'While moving',
       'Off',
@@ -173,6 +172,9 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                           items: const ['Everyone', 'My Circle', 'Friends', 'Nobody'],
                           onChanged: (v) => _update(_settings.copyWith(activityVisibility: v)),
                         ),
+                        if (_settings.activityVisibility == 'Everyone')
+                          const Padding(padding: EdgeInsets.only(top: 6),
+                            child: Text('Everyone within your explicitly shared activity audiences. Private Check-Ins and Moments are not made public.')),
                         const SizedBox(height: _betweenDropdownSections),
                         OrbitDropdownField(
                           label: 'Who can Ping me',
