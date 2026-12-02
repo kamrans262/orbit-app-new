@@ -132,7 +132,7 @@ class _OrbitFriendRequestsScreenState extends State<OrbitFriendRequestsScreen> {
                 data: FavoritePersonData(
                   id:request.person.id,name:request.person.name,
                   status:request.person.username.isEmpty ? '' : '@${request.person.username}',
-                  imagePath:'',isFavorite:false),
+                  imagePath:'',avatarMediaId:request.person.avatarMediaId,isFavorite:false),
                 onTap: () {},
                 onFavoritePressed: () {},
                 showFavoriteAction:false),

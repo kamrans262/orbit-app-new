@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -92,7 +93,7 @@ class _ParticipantAvatar extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: ClipOval(
-        child: participant.avatarBytes!=null && participant.avatarBytes!.isNotEmpty
+        child: OrbitAuthorizedAvatarImage(mediaId:participant.avatarMediaId,fallback:participant.avatarBytes!=null && participant.avatarBytes!.isNotEmpty
             ? Image.memory(participant.avatarBytes!,fit:BoxFit.cover,
                 errorBuilder:(_,__,___)=>_AvatarFallback(name:participant.name))
             : path == null || path.isEmpty
@@ -102,7 +103,7 @@ class _ParticipantAvatar extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) =>
                     _AvatarFallback(name: participant.name),
-              ),
+              )),
       ),
     );
   }

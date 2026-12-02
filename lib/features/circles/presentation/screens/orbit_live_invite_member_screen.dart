@@ -255,7 +255,7 @@ class _OrbitLiveInviteMemberScreenState extends State<OrbitLiveInviteMemberScree
         name: person.name,
         distance: person.username.isEmpty
             ? 'Orbit friend' : '@${person.username}',
-        imageAsset: '',
+        imageAsset: '',avatarMediaId:person.avatarMediaId,
       )).toList(growable: false),
       onInviteByContacts: () { _pickContact(); },
       onInviteByQrCode: () => _explainRecipientBoundShare('QR code'),

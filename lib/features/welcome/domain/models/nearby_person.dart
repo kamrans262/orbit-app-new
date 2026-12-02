@@ -4,6 +4,7 @@ class NearbyPerson {
     required this.name,
     required this.distance,
     required this.imageAsset,
+    this.avatarMediaId,
   });
 
   /// Stable identity for live invited friends; demo nearby entries omit it.
@@ -11,6 +12,7 @@ class NearbyPerson {
   final String name;
   final String distance;
   final String imageAsset;
+  final String? avatarMediaId;
 
   static const List<NearbyPerson> demoPeople = <NearbyPerson>[
     NearbyPerson(

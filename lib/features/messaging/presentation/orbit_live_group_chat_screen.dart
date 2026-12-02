@@ -9,8 +9,6 @@ import 'package:flutter/material.dart';
 import '../../auth/data/orbit_identity_client.dart';
 import '../../circles/data/orbit_circle_repository.dart';
 import '../../presence/presentation/orbit_presence_runtime.dart';
-import '../../friends/data/orbit_social_repository.dart';
-import '../../moments/data/orbit_moment_repository.dart';
 import '../../group_chat/domain/models/group_chat_models.dart';
 import '../../group_chat/presentation/screens/group_chat_screen.dart';
 import '../data/orbit_messaging_api.dart';
@@ -67,47 +65,11 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   DateTime? _lastOutboxRetry;
   OrbitRealtimeRefresh? _m25Refresh;
   final _presence=OrbitPresenceRuntime.instance;
-  final _social=OrbitSocialRepository();
   late final String _presenceSource='group-chat-${identityHashCode(this)}';
-  bool _avatarsLoading=false;
-  int _avatarGeneration=0;
   bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   void _presenceChanged(){if(mounted)setState((){});}
   int get _onlineCount=>_participants.where((p)=>p.id!=_owner && _presence.member(widget.circleId,p.id)?.state=='active_now').length;
   bool get _hasIdle=>_participants.any((p)=>p.id!=_owner&&_presence.member(widget.circleId,p.id)?.state=='idle');
-  void _evictAvatars(){for(final p in _participants){final b=p.avatarBytes;if(b!=null)unawaited(MemoryImage(b).evict());}}
-  Future<void> _loadAvatars(String owner,List<GroupParticipant> people) async {
-    if(_avatarsLoading||!_foreground)return;
-    _avatarsLoading=true;
-    final generation=_avatarGeneration;
-    final next=<GroupParticipant>[];
-    bool applied=false;
-    try{
-      final moments=OrbitMomentRepository(expectedOwner:owner);
-      for(var i=0;i<people.length;i+=4){
-        if(!mounted||generation!=_avatarGeneration||!_foreground)return;
-        next.addAll(await Future.wait(people.skip(i).take(4).map((p)async{
-          Uint8List? bytes;
-          try{
-            final String? id;
-            if(p.id==owner){final profile=await OrbitIdentityClient.instance.profile();id=profile['_offline_cached']==true?null:profile['avatar_media_id'] as String?;}
-            else {final person=await _social.preview(p.id);id=person.id==p.id?person.avatarMediaId:null;}
-            if(id!=null)bytes=await moments.authorAvatar(id);
-          }catch(_){}
-          return GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath,avatarBytes:bytes);
-        })));
-      }
-      if(!mounted||generation!=_avatarGeneration||!_foreground||_owner!=owner||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(mounted&&generation==_avatarGeneration&&_foreground&&_owner==owner){
-        final map={for(final p in next)p.id:p};
-        setState((){_evictAvatars();_participants=_participants.map((p)=>GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath,avatarBytes:map[p.id]?.avatarBytes)).toList();});
-        applied=true;
-      }
-    }finally{
-      if(!applied){for(final p in next){final b=p.avatarBytes;if(b!=null)unawaited(MemoryImage(b).evict());}}
-      _avatarsLoading=false;
-    }
-  }
   @override
   void initState(){
     super.initState();
@@ -140,10 +102,10 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if(state==AppLifecycleState.resumed){unawaited(_load());_typingRuntime?.request();}
     else {
-      ++_avatarGeneration;
+      
       _media.clearPlaybackCache();
       _typingRuntime?.clear();
-      if(mounted)setState((){_evictAvatars();_participants=_participants.map((p)=>GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath)).toList();});
+      if(mounted)setState((){_participants=_participants.map((p)=>GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath)).toList();});
     }
   }
   @override
@@ -151,7 +113,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     _m25Refresh?.dispose();
     _presence.removeListener(_presenceChanged);
     _presence.unwatch(widget.circleId,source:_presenceSource);
-    _evictAvatars();
+    
 
     _epoch++;
     _videoManifests.clear();
@@ -256,7 +218,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       for(var page=1;page<=10;page++){
         final result=await _circles.members(widget.circleId,page:page);
         people.addAll(result.items.map((m)=>GroupParticipant(
-          id:m.id,name:m.name,avatarPath:null)));
+          id:m.id,name:m.name,avatarPath:null,avatarMediaId:m.avatarMediaId)));
         if(!result.hasMore)break;
       }
       final names={for(final item in people)item.id:item.name};
@@ -274,27 +236,22 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       }
       if(!mounted||epoch!=_epoch)return;
       if(!ready)_olderMessages=const [];
-      final sameOwner=_owner==owner;
-      final oldAvatars=sameOwner?{for(final p in _participants)p.id:p.avatarBytes}:<String,Uint8List?>{};
-      if(!sameOwner)++_avatarGeneration;
       setState((){
-        for(final p in _participants){if(!sameOwner||!people.any((n)=>n.id==p.id)){final b=p.avatarBytes;if(b!=null)unawaited(MemoryImage(b).evict());}}
         _thread=conversation;_owner=owner;
-        _participants=people.map((p)=>GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath,avatarBytes:_foreground?oldAvatars[p.id]:null)).toList();_messages=next;_cryptoReady=ready;
+        _participants=people;_messages=next;_cryptoReady=ready;
         _loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure Circle messaging is unavailable.');
       });
       if(ready)unawaited(_recoverPendingMedia(conversation));
       unawaited(_presence.watch(widget.circleId,source:_presenceSource));
-      unawaited(_loadAvatars(owner,people));
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{
       if(!mounted||epoch!=_epoch)return;
       _typingRuntime?.clear();
-      ++_avatarGeneration;
+      
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
-        _evictAvatars();_thread=null;_participants=const [];_messages=const [];
+        _thread=null;_participants=const [];_messages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
@@ -303,10 +260,10 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       });
     }catch(_){
       if(!mounted||epoch!=_epoch)return;
-      ++_avatarGeneration;
+      
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
-        _evictAvatars();_thread=null;_participants=const [];_messages=const [];
+        _thread=null;_participants=const [];_messages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;

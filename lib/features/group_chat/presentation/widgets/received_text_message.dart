@@ -17,7 +17,7 @@ class ReceivedTextMessage extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        ChatAvatar(name: message.senderName, imagePath: message.senderAvatar, imageBytes:message.senderAvatarBytes),
+        ChatAvatar(name: message.senderName, imagePath: message.senderAvatar, imageBytes:message.senderAvatarBytes,avatarMediaId:message.senderAvatarMediaId),
         const SizedBox(width: 8),
         Flexible(
           child: ConstrainedBox(

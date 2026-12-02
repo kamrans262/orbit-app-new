@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
@@ -8,6 +9,7 @@ class ChatAvatar extends StatelessWidget {
     required this.name,
     this.imagePath,
     this.imageBytes,
+    this.avatarMediaId,
     this.size = 32,
     super.key,
   });
@@ -15,6 +17,7 @@ class ChatAvatar extends StatelessWidget {
   final String name;
   final String? imagePath;
   final Uint8List? imageBytes;
+  final String? avatarMediaId;
   final double size;
 
   @override
@@ -23,7 +26,7 @@ class ChatAvatar extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
-        child: imageBytes!=null && imageBytes!.isNotEmpty
+        child: OrbitAuthorizedAvatarImage(mediaId:avatarMediaId,fallback:imageBytes!=null && imageBytes!.isNotEmpty
             ? Image.memory(imageBytes!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_Fallback(name:name))
             : path == null || path.isEmpty
             ? _Fallback(name: name)
@@ -32,7 +35,7 @@ class ChatAvatar extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) =>
                     _Fallback(name: name),
-              ),
+              )),
       ),
     );
   }

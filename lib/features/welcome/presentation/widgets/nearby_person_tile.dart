@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -39,7 +40,7 @@ class NearbyPersonTile extends StatelessWidget {
             child: SizedBox.square(
               key: imageKey,
               dimension: profileSize,
-              child: person.imageAsset.isNotEmpty
+              child: OrbitAuthorizedAvatarImage(mediaId:person.avatarMediaId,fallback:person.imageAsset.isNotEmpty
                   ? Image.asset(
                       person.imageAsset,
                       width: profileSize,
@@ -52,7 +53,7 @@ class NearbyPersonTile extends StatelessWidget {
                       color: Color(0xFFF2EAFE),
                       child: Icon(Icons.person_outline_rounded,
                           color: Color(0xFF7C3AED), size: 26),
-                    ),
+                    )),
             ),
           ),
           const SizedBox(width: imageToTextGap),

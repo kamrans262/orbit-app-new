@@ -837,8 +837,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Widget _buildMessageWithReceipts(GroupChatMessage message) {
-    final avatar=widget.participants.where((p)=>p.id==message.senderId).firstOrNull?.avatarBytes;
-    final bubble=_buildMessage(message.copyWith(senderAvatarBytes:avatar));
+    final person=widget.participants.where((p)=>p.id==message.senderId).firstOrNull;
+    final bubble=_buildMessage(message.copyWith(senderAvatarBytes:person?.avatarBytes,senderAvatarMediaId:person?.avatarMediaId));
     if(!widget.liveMode||!message.isMine)return bubble;
     final readers=message.readRecipientNames;
     if(!message.isQueued && !message.isSending && !message.isFailed &&

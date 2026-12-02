@@ -517,7 +517,7 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
                 data: FavoritePersonData(
                   id: person.id, name: person.name,
                   status: person.username.isEmpty ? 'Orbit user' : '@${person.username}',
-                  imagePath: '',isFavorite:false),
+                  imagePath: '',avatarMediaId:person.avatarMediaId,isFavorite:false),
                 onTap: () => _person(person),onFavoritePressed: () {},
                 showFavoriteAction: false),
               const SizedBox(height:10),
