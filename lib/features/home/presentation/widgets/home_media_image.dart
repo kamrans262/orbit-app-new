@@ -74,6 +74,7 @@ class HomeAvatar extends StatelessWidget {
     required this.size,
     this.bytes,
     this.avatarMediaId,
+    this.avatarPersonId,
     super.key,
   });
 
@@ -81,7 +82,7 @@ class HomeAvatar extends StatelessWidget {
   final String name;
   final double size;
   final Uint8List? bytes;
-  final String? avatarMediaId;
+  final String? avatarMediaId,avatarPersonId;
 
   String get _initial {
     final trimmed = name.trim();
@@ -93,7 +94,7 @@ class HomeAvatar extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
-        child: OrbitAuthorizedAvatarImage(mediaId:avatarMediaId,fallback:HomeMediaImage(
+        child: OrbitAuthorizedAvatarImage(mediaId:avatarMediaId,personId:avatarPersonId,fallback:HomeMediaImage(
           path: imagePath,
           bytes: bytes,
           fit: BoxFit.cover,

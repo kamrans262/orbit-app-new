@@ -695,7 +695,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           schedule:MaterialLocalizations.of(context).formatMediumDate(start)+
             ' · '+MaterialLocalizations.of(context).formatTimeOfDay(
               TimeOfDay.fromDateTime(start)),
-          location:plan.placeLabel,participants:const <ParticipantData>[]);
+          location:plan.placeLabel,participants:plan.participants.map((p)=>ParticipantData(id:p.id,name:p.name,imagePath:'',lookupAvatar:true)).toList());
       }).toList(growable:false);
       setState((){_upcomingPlans=items;_planUnavailable=false;});
     }catch(_){

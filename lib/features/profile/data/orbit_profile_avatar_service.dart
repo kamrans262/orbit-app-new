@@ -45,6 +45,22 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
       throw StateError('Profile avatar authorization changed.');
     }
   }
+  /// Requery only the already-visible person; the preview API never grants access.
+  Future<String?> referenceForPerson(String personId) async {
+    if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(personId))return null;
+    final owner=await _account(null),generation=_generation;
+    final Map<String,dynamic> profile;
+    if(owner==personId){profile=await _identity.profile();}
+    else {
+      final response=await _identity.socialRequest('GET','/people/'+Uri.encodeComponent(personId)+'/preview');
+      if(response['data'] is! Map)return null;
+      profile=Map<String,dynamic>.from(response['data'] as Map);
+    }
+    await _check(owner,generation);
+    if(profile['_offline_cached']==true||profile['id']!=personId)return null;
+    final id=profile['avatar_media_id'];
+    return id is String&&id.length==36?id:null;
+  }
   /// Call only with a current server-projected avatar reference.
   Future<Uint8List> load(String mediaId,{String? expectedOwner}) async{
     if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(mediaId))throw const FormatException('Invalid avatar reference');
@@ -132,13 +148,13 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
           final own=byUser.remove(owner);
           if(own!=null&&own.isNotEmpty){
             await _media.createGrants(mediaId,audience:'only_me',recipients:const [],
-              keyEnvelopes:own,idempotencyKey:const Uuid().v4());
+              keyEnvelopes:own,idempotencyKey:const Uuid().v4(),profileAvatarSync:true);
           }
           if(byUser.isNotEmpty){
             await _check(owner,generation);
             await _media.createGrants(mediaId,audience:'selected_friends',
               recipients:byUser.keys.toList(),keyEnvelopes:byUser.values.expand((e)=>e).toList(),
-              idempotencyKey:const Uuid().v4());
+              idempotencyKey:const Uuid().v4(),profileAvatarSync:true);
           }
           if(batch['has_more']!=true)break;
           batch=await _media.control('GET',scope+'/avatar-recipients');

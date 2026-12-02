@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_typography.dart';
@@ -10,6 +11,7 @@ class MomentProfileAvatar extends StatelessWidget {
     required this.size,
     this.borderColor,
     this.borderWidth = 0,
+    this.lookupPerson=false,
     super.key,
   });
 
@@ -17,6 +19,7 @@ class MomentProfileAvatar extends StatelessWidget {
   final double size;
   final Color? borderColor;
   final double borderWidth;
+  final bool lookupPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +37,7 @@ class MomentProfileAvatar extends StatelessWidget {
       child: ClipOval(
         child: SizedBox.square(
           dimension: innerSize,
-          child: MomentMediaImage(
+          child: OrbitAuthorizedAvatarImage(mediaId:null,personId:lookupPerson?author.id:null,fallback:MomentMediaImage(
             path: author.imagePath,
             bytes: author.imageBytes,
             fit: BoxFit.cover,
@@ -58,7 +61,7 @@ class MomentProfileAvatar extends StatelessWidget {
                 ),
               ),
             ),
-          ),
+          )),
         ),
       ),
     );

@@ -31,11 +31,13 @@ class ParticipantData {
     required this.id,
     required this.name,
     required this.imagePath,
+    this.lookupAvatar=false,
   });
 
   final String id;
   final String name;
   final String imagePath;
+  final bool lookupAvatar;
 }
 
 @immutable

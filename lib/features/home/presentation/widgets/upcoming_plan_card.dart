@@ -184,7 +184,7 @@ class _ParticipantStack extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(1),
                   child: HomeAvatar(
-                    imagePath: participants[index].imagePath,
+                    imagePath: participants[index].imagePath,avatarPersonId:participants[index].lookupAvatar?participants[index].id:null,
                     name: participants[index].name,
                     size: _avatarSize - 2,
                   ),

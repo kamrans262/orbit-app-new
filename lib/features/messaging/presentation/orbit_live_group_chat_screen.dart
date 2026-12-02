@@ -66,7 +66,6 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   OrbitRealtimeRefresh? _m25Refresh;
   final _presence=OrbitPresenceRuntime.instance;
   late final String _presenceSource='group-chat-${identityHashCode(this)}';
-  bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   void _presenceChanged(){if(mounted)setState((){});}
   int get _onlineCount=>_participants.where((p)=>p.id!=_owner && _presence.member(widget.circleId,p.id)?.state=='active_now').length;
   bool get _hasIdle=>_participants.any((p)=>p.id!=_owner&&_presence.member(widget.circleId,p.id)?.state=='idle');
