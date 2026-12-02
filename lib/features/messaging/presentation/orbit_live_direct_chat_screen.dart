@@ -1,3 +1,4 @@
+import '../../../core/orbit_read_failure.dart';
 import '../../realtime/presentation/orbit_realtime_refresh.dart';
 import '../../realtime/data/orbit_realtime_runtime.dart' show OrbitRealtimeRuntime;
 import 'dart:io';
@@ -291,6 +292,9 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       }
       await _messenger.stopRelay();
       if(!mounted||epoch!=_epoch)return;
+      if(orbitTemporaryReadFailure(error)&&_thread!=null){
+        setState((){_loading=false;_cryptoReady=false;_error='Connection interrupted. Reconnect to send securely.';});return;
+      }
       setState((){
         ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];

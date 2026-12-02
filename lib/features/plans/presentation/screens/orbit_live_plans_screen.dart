@@ -40,10 +40,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
-    if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.inactive) {
-      ++_epoch;
-      if(mounted)setState((){_items.clear();_cursor=null;_owner=null;_loadingMore=false;_loading=true;});
-    }
+    // Preserve the selected Plans tab and list on minimize.
   }
   Future<void> _load({bool pull=false}) async {
     final serial=++_epoch;

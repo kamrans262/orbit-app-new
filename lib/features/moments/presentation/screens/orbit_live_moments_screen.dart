@@ -1,3 +1,5 @@
+import '../../../realtime/data/orbit_realtime_runtime.dart' show OrbitRealtimeRuntime;
+import '../../../../core/orbit_read_failure.dart';
 import '../../../realtime/data/orbit_realtime_contract.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
@@ -108,9 +110,9 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(!mounted || _busy ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
           ModalRoute.of(context)?.isCurrent!=true||_viewerOpening)return;
-      if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{
-      unawaited(_load(background:true));
-      }
+      final realtime=OrbitRealtimeRuntime.instance;
+      if(OrbitRealtimeRollout.selected&&realtime.connected&&realtime.allows('moments'))return;
+      if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{unawaited(_load(background:true));}
     });
     unawaited(_load(retryDrafts:true));
   }
@@ -239,20 +241,8 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(_backgroundCleared)return;
       _backgroundCleared=true;
       ++_loadEpoch;
-      if(mounted)setState((){
-        _evictDecodedMedia();
-        _items=const [];
-        _rail=const [];
-        _activityCheckIns=const [];
-        _clearSponsored();
-        _names.clear();
-        _likes.clear();
-        _bookmarked.clear();
-        _seen.clear();
-        _busy=true;
-        _initialLoadComplete=false;
-        _lastSuccessfulLoad=null;
-      });
+      // Keep feed and scroll state; the resume read revalidates access.
+      if(mounted)setState(_clearSponsored);
     }else if(state==AppLifecycleState.resumed && _backgroundCleared) {
       _backgroundCleared=false;
       if(mounted&&ModalRoute.of(context)?.isCurrent==true)unawaited(_load());
@@ -573,8 +563,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(retryDrafts&&waiting>0)unawaited(_resumeDraftsOnce());
     }on OrbitIdentityException catch(error){
       if(error.statusCode==429)_retryNotBefore=DateTime.now().add(error.retryAfter??const Duration(minutes:1));
-      if(error.statusCode==null || (error.statusCode!=null &&
-          error.statusCode!>=500)){
+      if(orbitTemporaryReadFailure(error)){
         if(await _showValidOfflinePreviews(epoch))return;
       }else{
         // A server authorization denial is never an offline-cache fallback.

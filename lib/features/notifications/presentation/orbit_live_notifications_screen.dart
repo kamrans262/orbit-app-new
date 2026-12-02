@@ -1,3 +1,4 @@
+import '../../../core/orbit_read_failure.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -74,18 +75,13 @@ class _OrbitLiveNotificationsScreenState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
-    if(state==AppLifecycleState.inactive||state==AppLifecycleState.hidden||
-       state==AppLifecycleState.paused){
-      ++_epoch;
-      if(mounted)setState((){_items.clear();_cursor=null;_owner=null;
-        _loading=true;_more=false;});
-    }
+    // Retain the mounted notification list. Refresh remains user initiated.
   }
 
   Future<void> _load({bool pull=false}) async {
     final serial=++_epoch;
     if(mounted)setState((){_error=null;_more=false;
-      if(!pull){_loading=true;_items.clear();_cursor=null;_owner=null;}
+      if(!pull)_loading=_items.isEmpty;
     });
     try{
       final owner=await _identity.currentLocalSocialOwner();
@@ -103,8 +99,9 @@ class _OrbitLiveNotificationsScreenState
           _loading=false;
         });
       }
-    }catch(_){
+    }catch(error){
       if(mounted&&serial==_epoch){
+        if(orbitTemporaryReadFailure(error)&&_items.isNotEmpty){setState(()=>_loading=false);return;}
         setState((){
           _items.clear();_cursor=null;_owner=null;_loading=false;
           _error='Notifications are unavailable. Check your connection and retry.';

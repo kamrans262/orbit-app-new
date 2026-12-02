@@ -1,3 +1,5 @@
+import '../../../core/orbit_read_failure.dart';
+import '../../friends/data/orbit_favorites_repository.dart';
 import '../../realtime/data/orbit_realtime_contract.dart';
 import '../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
@@ -70,7 +72,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
 
   Future<void> _load({bool silent=false}) async {
     final epoch=++_epoch;
-    if(!silent)setState((){_loading=true;_status=null;});
+    if(!silent)setState((){_loading=_rows.isEmpty;_status=null;});
     try{
       final capabilities=await _api.capabilities();
       if(!capabilities.available){
@@ -101,6 +103,8 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
       final friendNames=<String,String>{
         for(final p in friends)p.id:p.name,
       };
+      Set<String> favorites={};
+      try{favorites=await OrbitFavoritesRepository().load();}catch(_){}
       final seenUsers=<String>{};
       final result=<FriendMemberData>[];
       final byId=<String,OrbitConversation>{};
@@ -116,6 +120,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
         byId[key]=c;
         result.add(FriendMemberData(
           id:key,name:name,imagePath:null,avatarMediaId:circle?circlePhotos[c.circleId]:friendPhotos[c.peerId],
+          isFavorite:circle?(favorites.contains('group:${c.circleId}')||favorites.contains('circle:${c.circleId}')):favorites.contains('person:${c.peerId}'),
           status:(circle?'Circle Chat':'Direct Chat')+
             (c.unreadEnvelopes>0
               ?' · '+c.unreadEnvelopes.toString()+' pending encrypted messages'
@@ -127,19 +132,20 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
         final key='friend:'+friend.id;
         newNames[key]=friend.name;
         result.add(FriendMemberData(
-          id:key,name:friend.name,imagePath:null,avatarMediaId:friend.avatarMediaId,
+          id:key,name:friend.name,imagePath:null,avatarMediaId:friend.avatarMediaId,isFavorite:favorites.contains('person:${friend.id}'),
           status:'Friend · Start a private conversation',
         ));
       }
       if(!mounted||epoch!=_epoch)return;
       setState((){
-        _rows..clear()..addAll(result);
+        _rows..clear()..addAll(orbitFavoritesFirst(result,(p)=>p.isFavorite));
         _threads..clear()..addAll(byId);
         _names..clear()..addAll(newNames);
         _loading=false;_status=null;
       });
     }catch(error){
       if(!mounted||epoch!=_epoch)return;
+      if(orbitTemporaryReadFailure(error)&&_rows.isNotEmpty){setState(()=>_loading=false);return;}
       setState((){
         _rows.clear();_threads.clear();_names.clear();
         _loading=false;

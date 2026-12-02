@@ -1,3 +1,4 @@
+import '../../../core/orbit_read_failure.dart';
 import '../../realtime/presentation/orbit_realtime_refresh.dart';
 import '../../realtime/data/orbit_realtime_runtime.dart' show OrbitRealtimeRuntime;
 import 'dart:io';
@@ -104,7 +105,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       
       _media.clearPlaybackCache();
       _typingRuntime?.clear();
-      if(mounted)setState((){_participants=_participants.map((p)=>GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath)).toList();});
+      // Keep roster references; avatar widgets enforce image lifecycle.
     }
   }
   @override
@@ -257,9 +258,11 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         _error='A Circle message could not be verified. '
           'It was not acknowledged or deleted. Reconnect to retry safely.';
       });
-    }catch(_){
+    }catch(error){
       if(!mounted||epoch!=_epoch)return;
-      
+      if(orbitTemporaryReadFailure(error)&&_thread!=null){
+        setState((){_loading=false;_cryptoReady=false;_error='Connection interrupted. Reconnect to send securely.';});return;
+      }
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
         _thread=null;_participants=const [];_messages=const [];
