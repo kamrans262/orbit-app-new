@@ -56,18 +56,20 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   OrbitPresenceMember? _peerPresence;
   final _social=OrbitSocialRepository();
   bool _presenceLoading=false;
+  int _presenceGeneration=0;
+  bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   Future<void> _refreshPeerPresence() async {
-    if(_presenceLoading)return;
+    if(_presenceLoading||!_foreground)return;
     _presenceLoading=true;
-    final owner=_owner;
+    final owner=_owner,generation=_presenceGeneration;
     try{
       final person=await _social.preview(widget.peerId);
-      if(!mounted||owner==null||_owner!=owner||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(mounted&&_owner==owner)setState(()=>_peerPresence=person.id==widget.peerId?person.presence:null);
+      if(!mounted||!_foreground||generation!=_presenceGeneration||owner==null||_owner!=owner||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      if(mounted&&_foreground&&generation==_presenceGeneration&&_owner==owner)setState(()=>_peerPresence=person.id==widget.peerId?person.presence:null);
     }catch(_){if(mounted)setState(()=>_peerPresence=null);}
     finally{_presenceLoading=false;}
   }
-  bool get _peerOnline=>_peerPresence?.validAt(DateTime.now())==true && _peerPresence?.state=='active_now';
+  bool get _peerOnline=>_foreground && _peerPresence?.validAt(DateTime.now())==true && _peerPresence?.state=='active_now';
   bool _relayWasOffline=false;
   int _epoch=0;
   DateTime? _lastOutboxRetry;
@@ -107,7 +109,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if(state==AppLifecycleState.resumed){unawaited(_load());_typingRuntime?.request();}
-    else {if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
+    else {++_presenceGeneration;if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
   }
   String _time(DateTime date) {
     final local=date.toLocal();

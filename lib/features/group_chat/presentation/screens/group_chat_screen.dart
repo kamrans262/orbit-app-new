@@ -526,7 +526,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
     }catch(error){
       if(!mounted||widget.currentUserId!=owner)return;
-      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      setState((){final i=_messages.indexWhere((m)=>m.id==message.id);if(i>=0)_messages[i]=message.copyWith(isSending:false,isFailed:true);});
       _sendError(orbitMessagingSendError(error,fallback:'Encrypted $kind upload was not confirmed.'));
     }
   }

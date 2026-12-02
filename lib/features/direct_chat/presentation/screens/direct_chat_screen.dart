@@ -526,7 +526,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
     }catch(error){
       if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
-      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      setState((){final i=_messages.indexWhere((m)=>m.id==message.id);if(i>=0)_messages[i]=message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed);});
       _showError(orbitMessagingSendError(error,fallback:'Encrypted $kind upload was not confirmed.'));
     }
   }
@@ -1107,8 +1107,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Widget _buildMessage(DirectChatMessage message) {
     final bubble=_buildMessageBubble(message);
-    if(!widget.liveMode||!message.isMine||message.deliveryStatus!=DirectChatDeliveryStatus.sending||message.type==DirectChatMessageType.sentText)return bubble;
-    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,const Padding(padding:EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),SizedBox(width:6),Text('Sending',style:TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
+    final sending=message.deliveryStatus==DirectChatDeliveryStatus.sending;
+    final failed=message.deliveryStatus==DirectChatDeliveryStatus.failed;
+    if(!widget.liveMode||!message.isMine||(!sending&&!failed)||message.type==DirectChatMessageType.sentText)return bubble;
+    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[if(sending)const SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),if(sending)const SizedBox(width:6),Text(sending?'Sending':'Upload not confirmed',style:const TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
   }
 
   Widget _buildMessageBubble(DirectChatMessage message) {
