@@ -1,3 +1,4 @@
+import '../../../profile/data/orbit_profile_avatar_service.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -390,6 +391,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           setState(()=>_name=safe);
         }
       }
+      unawaited(OrbitProfileAvatarService.instance.syncOwn());
       // Plans have independent authorization; do not wait for media decryption.
       unawaited(_refreshPlans());
       OrbitDashboardSnapshot? snapshot;

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'orbit_profile_avatar_service.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -50,6 +52,7 @@ class OrbitProfileSettingsRepository {
     String? bio, String? avatarMediaId,
   }) async {
     await _identity.saveProfile(name,username,bio:bio,avatarMediaId:avatarMediaId);
+    if(avatarMediaId!=null&&identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn(force:true));
   }
 
   /// Existing M6 AES-GCM transport. The server sees only ciphertext and an

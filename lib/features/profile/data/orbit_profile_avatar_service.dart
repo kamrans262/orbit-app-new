@@ -1,0 +1,151 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
+import '../../auth/data/orbit_identity_client.dart';
+import '../../media/data/orbit_media_crypto.dart';
+import '../../media/data/orbit_media_repository.dart';
+
+/// Short-lived account/device-scoped avatar cache. No public URL or disk plaintext.
+class OrbitProfileAvatarService with WidgetsBindingObserver {
+  OrbitProfileAvatarService._();
+  static final instance=OrbitProfileAvatarService._();
+  final _identity=OrbitIdentityClient.instance;
+  final _media=OrbitMediaRepository();
+  final _crypto=OrbitMediaCrypto();
+  final _cache=<String,({Uint8List bytes,DateTime verified})>{};
+  final _pending=<String,Future<Uint8List>>{};
+  bool _observing=false,_syncing=false;
+  String? _owner;
+  DateTime? _lastSync;
+  int _generation=0;
+  bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||
+      WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
+  void _observe(){if(!_observing){_observing=true;WidgetsBinding.instance.addObserver(this);}}
+  void clear(){
+    ++_generation;
+    for(final entry in _cache.values){unawaited(MemoryImage(entry.bytes).evict());}
+    _cache.clear();_pending.clear();_lastSync=null;
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){if(state!=AppLifecycleState.resumed)clear();}
+  Future<String> _account(String? expectedOwner) async{
+    _observe();
+    final owner=await _identity.currentLocalSocialOwner();
+    if(owner!=_owner){clear();_owner=owner;}
+    if(!_foreground||owner==null||(expectedOwner!=null&&expectedOwner!=owner)){
+      throw StateError('Profile avatar account unavailable.');
+    }
+    return owner;
+  }
+  Future<void> _check(String owner,int generation) async{
+    if(!_foreground||generation!=_generation||await _identity.currentLocalSocialOwner()!=owner){
+      throw StateError('Profile avatar authorization changed.');
+    }
+  }
+  /// Call only with a current server-projected avatar reference.
+  Future<Uint8List> load(String mediaId,{String? expectedOwner}) async{
+    if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(mediaId))throw const FormatException('Invalid avatar reference');
+    final owner=await _account(expectedOwner),generation=_generation;
+    final device=await _identity.trustedMediaDevice();
+    await _check(owner,generation);
+    final key='$owner|${device.id}|$mediaId';
+    final cached=_cache[key];
+    if(cached!=null&&DateTime.now().difference(cached.verified)<const Duration(seconds:15))return cached.bytes;
+    final ongoing=_pending[key];
+    if(ongoing!=null)return ongoing;
+    final job=()async{
+      try{
+        final scope='/media/'+Uri.encodeComponent(mediaId);
+        Uint8List bytes;
+        if(cached!=null){
+          await _media.control('GET',scope+'/key-envelope?device_id='+Uri.encodeComponent(device.id)+'&variant=original');
+          bytes=cached.bytes;
+        }else{
+          bytes=await _media.downloadPhoto(mediaId,deviceId:device.id,
+            privateKey:device.privateKey,publicKey:device.publicKey,maxPlainBytes:1024*1024);
+        }
+        await _check(owner,generation);
+        if(bytes.isEmpty)throw const FormatException('Empty avatar');
+        while(_cache.length>=64&&!_cache.containsKey(key)){
+          final evicted=_cache.remove(_cache.keys.first);
+          if(evicted!=null)unawaited(MemoryImage(evicted.bytes).evict());
+        }
+        _cache[key]=(bytes:bytes,verified:DateTime.now());
+        return bytes;
+      }catch(_){
+        if(generation==_generation){
+          final removed=_cache.remove(key);
+          if(removed!=null)unawaited(MemoryImage(removed.bytes).evict());
+        }
+        rethrow;
+      }
+    }();
+    _pending[key]=job;
+    try{return await job;}finally{if(identical(_pending[key],job))_pending.remove(key);}
+  }
+  /// Rewrap existing avatar keys on an authorized owner device, never reupload
+  /// plaintext. Laravel rechecks accepted friendship and trusted devices.
+  Future<void> syncOwn({bool force=false}) async{
+    if(_syncing||!_foreground)return;
+    _syncing=true;
+    try{
+      final owner=await _account(null),generation=_generation;
+      final now=DateTime.now();
+      if(!force&&_lastSync!=null&&now.difference(_lastSync!)<const Duration(seconds:30))return;
+      _lastSync=now;
+      final profile=await _identity.profile();
+      final mediaId=profile['avatar_media_id'];
+      if(profile['_offline_cached']==true||mediaId is! String||mediaId.length!=36)return;
+      final device=await _identity.trustedMediaDevice();
+      final scope='/media/'+Uri.encodeComponent(mediaId);
+      final first=await _media.control('GET',scope+'/avatar-recipients');
+      final rows=first['devices'];
+      if(rows is! List||rows.isEmpty)return;
+      final envelope=await _media.control('GET',scope+'/key-envelope?device_id='+Uri.encodeComponent(device.id)+'&variant=original');
+      final wrapped=envelope['wrapped_key_ciphertext'];
+      if(wrapped is! String)return;
+      final key=await _crypto.unwrapKey(wrapped,privateKey:device.privateKey,publicKey:device.publicKey);
+      try{
+        if(key.owner!=owner||key.purpose!='avatar'||key.variant!='original')return;
+        final sealed=OrbitSealedMedia(file:File(''),key:key.key,
+          noncePrefix:Uint8List.fromList(key.prefix),plainBytes:key.length,bytes:0,
+          sha256:'',ownerId:owner,transferId:key.transfer,purpose:'avatar',variant:'original');
+        var batch=first;
+        for(var page=0;page<5;page++){
+          await _check(owner,generation);
+          final raw=batch['devices'];
+          if(raw is! List||raw.isEmpty)break;
+          final byUser=<String,List<Map<String,Object?>>>{};
+          for(final row in raw){
+            if(row is! Map||row['user_id'] is! String||row['device_id'] is! String||row['public_key'] is! String)continue;
+            final publicKey=base64Decode(row['public_key'] as String);
+            if(publicKey.length!=32)continue;
+            final user=row['user_id'] as String;
+            (byUser[user]??=[]).add({'device_id':row['device_id'] as String,
+              'variant':'original','key_version':'v1','algorithm':OrbitMediaFormat.envelopeAlgorithm,
+              'wrapped_key_ciphertext':await _crypto.wrapKey(sealed,publicKey)});
+          }
+          await _check(owner,generation);
+          final own=byUser.remove(owner);
+          if(own!=null&&own.isNotEmpty){
+            await _media.createGrants(mediaId,audience:'only_me',recipients:const [],
+              keyEnvelopes:own,idempotencyKey:const Uuid().v4());
+          }
+          if(byUser.isNotEmpty){
+            await _check(owner,generation);
+            await _media.createGrants(mediaId,audience:'selected_friends',
+              recipients:byUser.keys.toList(),keyEnvelopes:byUser.values.expand((e)=>e).toList(),
+              idempotencyKey:const Uuid().v4());
+          }
+          if(batch['has_more']!=true)break;
+          batch=await _media.control('GET',scope+'/avatar-recipients');
+        }
+      }finally{key.key.fillRange(0,key.key.length,0);}
+    }catch(_){
+      // Missing original key, revoked permission, or offline transport fails closed.
+    }finally{_syncing=false;}
+  }
+}

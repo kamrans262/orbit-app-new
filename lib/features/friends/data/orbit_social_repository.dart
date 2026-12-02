@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../profile/data/orbit_profile_avatar_service.dart';
 import '../../auth/data/orbit_identity_client.dart';
 import '../../presence/data/orbit_presence_models.dart';
 import '../../welcome/domain/models/nearby_person.dart';
@@ -169,6 +171,7 @@ class OrbitSocialRepository {
   Future<void> respond(String requestId, String action) async {
     if (!const {'accept','decline','cancel'}.contains(action)) throw ArgumentError.value(action);
     await _request('POST', '/friends/requests/${Uri.encodeComponent(requestId)}/$action');
+    if(action=='accept'&&identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn(force:true));
   }
 
   Future<void> removeFriend(String id) async {

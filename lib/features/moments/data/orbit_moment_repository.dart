@@ -1,3 +1,4 @@
+import '../../profile/data/orbit_profile_avatar_service.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
@@ -79,7 +80,8 @@ class OrbitMomentRepository {
     OrbitCircleRepository? circles,OrbitMediaCrypto? crypto,
     OrbitMomentIntentVault? intents,OrbitMomentSeenVault? seenVault,
     OrbitMomentBookmarkVault? bookmarkVault,this.expectedOwner})
-    : _identity=identity??OrbitIdentityClient.instance,
+    : _sharedAvatarLoader=identity==null&&media==null,
+      _identity=identity??OrbitIdentityClient.instance,
       _media=media??OrbitMediaRepository(identity:identity),
       _stager=stager??OrbitMomentMediaStager(identity:identity,expectedOwner:expectedOwner),
       _keys=recipientKeys??OrbitMediaRecipientKeys(identity:identity),
@@ -90,6 +92,7 @@ class OrbitMomentRepository {
         owner:(identity??OrbitIdentityClient.instance).currentLocalSocialOwner),
       _bookmarks=bookmarkVault??OrbitMomentBookmarkVault(
         owner:(identity??OrbitIdentityClient.instance).currentLocalSocialOwner);
+  final bool _sharedAvatarLoader;
   final OrbitIdentityClient _identity;
   final String? expectedOwner;
   final OrbitMediaRepository _media;
@@ -1020,6 +1023,7 @@ class OrbitMomentRepository {
   }
 
   Future<Uint8List> authorAvatar(String mediaId)async{
+    if(_sharedAvatarLoader)return OrbitProfileAvatarService.instance.load(mediaId,expectedOwner:expectedOwner);
     final device=await _identity.trustedMediaDevice();
     return _media.downloadPhoto(mediaId,deviceId:device.id,
       privateKey:device.privateKey,publicKey:device.publicKey,
