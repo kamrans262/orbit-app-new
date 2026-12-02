@@ -6,7 +6,7 @@ import 'package:orbit_ui/features/create/presentation/screens/orbit_create_sheet
 void main() {
   for (final width in <double>[320, 347, 390, 430]) {
     testWidgets(
-      'Create stays above original navigation bar; four-card grid at $width',
+      'Create stays above original navigation bar; five actions with centered Plan card at $width',
       (tester) async {
         await tester.binding.setSurfaceSize(Size(width, 568));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -49,6 +49,7 @@ void main() {
           OrbitCreateKeys.writePost,
           OrbitCreateKeys.ping,
           OrbitCreateKeys.sos,
+          OrbitCreateKeys.plan,
         ]) {
           expect(find.byKey(key), findsOneWidget);
         }
@@ -65,6 +66,14 @@ void main() {
           ),
           const Size(48, 48),
         );
+        final plan = find.byKey(OrbitCreateKeys.plan);
+        final moment = find.byKey(OrbitCreateKeys.postMoment);
+        expect(tester.getSize(plan).width, closeTo(tester.getSize(moment).width, 0.5));
+        expect(tester.getCenter(plan).dx, closeTo(width / 2, 0.5));
+        expect(tester.getTopLeft(plan).dy,
+          greaterThan(tester.getBottomLeft(find.byKey(OrbitCreateKeys.ping)).dy));
+        expect(tester.getSize(find.byKey(const Key('orbit_create_icon_Create a Plan'))),
+          const Size(48, 48));
         expect(tester.takeException(), isNull);
         await tester.tap(find.byKey(OrbitCreateKeys.close));
         await tester.pumpAndSettle();

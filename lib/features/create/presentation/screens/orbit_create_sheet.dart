@@ -22,6 +22,7 @@ abstract final class OrbitCreateKeys {
   static const writePost = Key('orbit_create_write_post');
   static const ping = Key('orbit_create_ping');
   static const sos = Key('orbit_create_sos');
+  static const plan = Key('orbit_create_plan');
 }
 
 enum _CreateAction { moment, post, ping, sos, plan }
@@ -302,17 +303,23 @@ class _CreateSheetRouteBodyState extends State<_CreateSheetRouteBody> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height:10),
-                            // Additive action below the approved 2x2 card grid.
-                            TextButton.icon(
-                              key:const Key('orbit_create_plan'),
-                              onPressed:()=>_select(_CreateAction.plan),
-                              icon:const Icon(Icons.event_note_outlined,
-                                color:AppColors.primaryEnd),
-                              label:Text('Create a Plan',
-                                style:AppTypography.body.copyWith(
-                                  color:AppColors.primaryEnd,
-                                  fontWeight:FontWeight.w600)),
+                            const SizedBox(height: gap),
+                            Center(
+                              child: SizedBox(
+                                width: (width - gap) / 2,
+                                child: _CreateActionCard(
+                                  compact: compact,
+                                  option: _CreateOption(
+                                    key: OrbitCreateKeys.plan,
+                                    label: 'Create a Plan',
+                                    description: 'Plan an event with your circle',
+                                    icon: Icons.event_note_outlined,
+                                    iconColor: AppColors.primaryEnd,
+                                    circleColor: const Color(0xFFF0E8FF),
+                                    onTap: () => _select(_CreateAction.plan),
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         );
@@ -446,7 +453,7 @@ class _CreateActionCard extends StatelessWidget {
           key: option.key,
           onTap: option.onTap,
           child: Padding(
-            // Match the 10px horizontal and vertical inset for all four cards.
+            // Match the 10px horizontal and vertical inset for every card.
             padding: const EdgeInsets.all(10),
             child: Row(
               children: <Widget>[
