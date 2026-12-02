@@ -9,6 +9,21 @@ concurrency:
   group: orbit-m19-flutter-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  sos-ping-notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze SOS, Ping and notification implementation
+        run: dart analyze lib/features/sos lib/features/ping lib/features/notifications test/features/sos
+      - name: Verify SOS recording bounds, responder controls and existing notification flows
+        run: flutter test test/features/sos test/features/ping test/features/notifications
   flutter-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 35
