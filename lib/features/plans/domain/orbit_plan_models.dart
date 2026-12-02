@@ -18,8 +18,8 @@ class OrbitPlan {
     required this.status,required this.revision,required this.organizerId,
     required this.organizerName,required this.myRsvp,required this.canEdit,
     this.description='',this.endsAt,this.placeLabel,this.placeRef,
-    this.latitude,this.longitude,this.participants=const []});
-  final String id,title,description,status,organizerId,organizerName;
+    this.latitude,this.longitude,this.participants=const [],this.visibility='private'});
+  final String id,title,description,status,organizerId,organizerName,visibility;
   final String? myRsvp,placeLabel,placeRef;
   final DateTime startsAt;
   final DateTime? endsAt;
@@ -51,7 +51,7 @@ class OrbitPlan {
       status:j['status'] as String,revision:j['revision'] as int,
       organizerId:organizer['id'] as String,
       organizerName:organizer['display_name'] as String? ?? 'Orbit member',
-      myRsvp:j['my_rsvp'] as String?,canEdit:j['can_edit']==true,
+      myRsvp:j['my_rsvp'] as String?,canEdit:j['can_edit']==true,visibility:j['visibility']=='public'?'public':'private',
       placeLabel:place['label'] as String?,placeRef:place['ref'] as String?,
       latitude:(place['latitude'] as num?)?.toDouble(),
       longitude:(place['longitude'] as num?)?.toDouble(),

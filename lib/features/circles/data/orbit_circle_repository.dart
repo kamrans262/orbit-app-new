@@ -17,11 +17,12 @@ class OrbitCircle {
     this.lifecycleState = 'active',
     this.capabilities = const <String, bool>{},
     this.avatarMembers=const [],
+    this.visibility='private',
   });
   final String id;
   final String name;
   final String ownerId;
-  final String role;
+  final String role,visibility;
   final int memberCount;
   final int revision;
   final String? iconKey;
@@ -40,7 +41,7 @@ class OrbitCircle {
     final rawCaps = data['capabilities'];
     return OrbitCircle(
       id: id, name: name, ownerId: data['owner_id'] as String? ?? '',
-      role: data['role'] as String? ?? 'member',
+      role: data['role'] as String? ?? 'member',visibility:data['visibility']=='public'?'public':'private',
       memberCount: (data['member_count'] as num?)?.toInt() ?? 0,
       revision: (data['revision'] as num?)?.toInt() ?? 0,
       iconKey: data['icon_key'] as String?, colorValue: data['color_value'] as String?,
@@ -141,16 +142,20 @@ class OrbitCircleRepository {
   Future<OrbitCirclePage<OrbitCircle>> list({int page = 1}) async =>
       _page(await _request('GET','/circles?page=$page'), OrbitCircle.fromJson);
 
+  Future<OrbitCirclePage<OrbitCircle>> discover({int page=1}) async=>
+      _page(await _request('GET','/circles/discover?page=$page'),OrbitCircle.fromJson);
+  Future<OrbitCircle> joinPublic(String id) async=>OrbitCircle.fromJson(await _request('POST','/circles/${_segment(id)}/join-public',body:{'confirmation':'JOIN'}));
+
   Future<OrbitCircle> detail(String id) async =>
       OrbitCircle.fromJson(await _request('GET','/circles/${_segment(id)}'));
 
   /// Reuse the same key across retries of a single user intent to avoid
   /// duplicated Circle creation after a transport timeout.
   Future<OrbitCircle> create(String name, {String? color, String? icon,
-    String? idempotencyKey, String? expiresAt}) async =>
+    String? idempotencyKey, String? expiresAt,String visibility='private'}) async =>
       OrbitCircle.fromJson(await _request('POST','/circles',
       idempotencyKey:idempotencyKey ?? const Uuid().v4(), body: {
-        'name': name.trim(), if (color != null) 'color_value': color,
+        'name': name.trim(), if(visibility=='public')'visibility':'public', if (color != null) 'color_value': color,
         if (icon != null) 'icon_key': icon,
         if (expiresAt != null) 'expires_at': expiresAt,
       }));

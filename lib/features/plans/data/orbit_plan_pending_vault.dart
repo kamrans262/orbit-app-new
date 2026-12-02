@@ -8,15 +8,15 @@ class OrbitPlanPendingDraft {
     required this.owner,required this.clientId,required this.title,
     required this.description,required this.placeLabel,required this.startsAt,
     required this.endsAt,required this.inviteeIds,required this.circleIds,
-    required this.savedAt,
+    required this.savedAt,this.visibility='private',
   });
-  final String owner,clientId,title,description,placeLabel;
+  final String owner,clientId,title,description,placeLabel,visibility;
   final DateTime startsAt,savedAt;
   final DateTime? endsAt;
   final List<String> inviteeIds,circleIds;
   Map<String,dynamic> toJson()=>{
     'owner':owner,'client_id':clientId,'title':title,
-    'description':description,'place_label':placeLabel,
+    'description':description,'place_label':placeLabel,'visibility':visibility,
     'starts_at':startsAt.toUtc().toIso8601String(),
     'ends_at':endsAt?.toUtc().toIso8601String(),
     'invitee_ids':inviteeIds,'circle_ids':circleIds,
@@ -35,7 +35,7 @@ class OrbitPlanPendingDraft {
         endsAt:end?.toLocal(),
         inviteeIds:(data['invitee_ids'] as List).cast<String>(),
         circleIds:(data['circle_ids'] as List).cast<String>(),
-        savedAt:saved,
+        savedAt:saved,visibility:data['visibility']=='public'?'public':'private',
       );
     }catch(_){return null;}
   }

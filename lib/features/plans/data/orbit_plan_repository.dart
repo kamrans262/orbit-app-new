@@ -91,6 +91,13 @@ class OrbitPlanRepository {
     return OrbitPlanPage(items,next as String?);
   }
 
+  Future<List<OrbitPlan>> discover({int limit=20}) async {
+    final raw=(await _call('GET','/plans/discover?limit=$limit'))['data'];
+    if(raw is! List)throw const FormatException('Invalid public Plans list.');
+    return raw.map((e)=>OrbitPlan.fromJson(Map<String,dynamic>.from(e as Map))).toList(growable:false);
+  }
+  Future<OrbitPlan> joinPublic(String id) async=>OrbitPlan.fromJson(await _data('POST','/plans/'+Uri.encodeComponent(id)+'/join-public',body:{'confirmation':'JOIN'}));
+
   Future<OrbitPlan> detail(String id) async {
     final owner=await _owner();
     final response=await _data('GET','/plans/'+Uri.encodeComponent(id));
@@ -108,9 +115,9 @@ class OrbitPlanRepository {
   Future<OrbitPlan> create({required String clientId,required String title,
     required DateTime startsAt,DateTime? endsAt,String description='',
     String? placeLabel,List<String> inviteeIds=const [],
-    List<String> circleIds=const []}) async=>OrbitPlan.fromJson(
+    List<String> circleIds=const [],String visibility='private'}) async=>OrbitPlan.fromJson(
     await _data('POST','/plans',body:{
-      'client_id':clientId,'title':title.trim(),
+      'client_id':clientId,'title':title.trim(),if(visibility=='public')'visibility':'public',
       'starts_at':startsAt.toUtc().toIso8601String(),
       if(endsAt!=null)'ends_at':endsAt.toUtc().toIso8601String(),
       'description':description.trim(),

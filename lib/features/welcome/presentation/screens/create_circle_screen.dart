@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_two_option_segmented_control.dart';
 import 'package:flutter/material.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:uuid/uuid.dart';
@@ -27,6 +28,7 @@ class CreateCircleScreen extends StatefulWidget {
   const CreateCircleScreen({
     required this.onNext,
     this.onCreateRequested,
+    this.onCreateWithVisibility,
     this.onJoinRequested,
     this.enableTemporary = false,
     this.isOnboarding = true,
@@ -36,6 +38,7 @@ class CreateCircleScreen extends StatefulWidget {
 
   final VoidCallback onNext;
   final Future<void> Function(String name, String color, String icon, String key, String? expiresAt)? onCreateRequested;
+  final Future<void> Function(String name,String color,String icon,String key,String? expiresAt,String visibility)? onCreateWithVisibility;
   final VoidCallback? onJoinRequested;
   final bool enableTemporary;
   /// Skip and the first-Circle heading belong only to initial onboarding.
@@ -56,6 +59,8 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
   int _selectedColorIndex = 0;
   int _selectedIconIndex = 0;
   bool _saving = false;
+  bool _public=false;
+  bool get _live=>widget.onCreateRequested!=null||widget.onCreateWithVisibility!=null;
   DateTime? _expiresAt;
   String _idempotencyKey = const Uuid().v4();
   void _newDraft() { if (!_saving) _idempotencyKey = const Uuid().v4(); }
@@ -82,7 +87,7 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.onCreateRequested == null ? 'Best Friends' : '');
+    _nameController = TextEditingController(text: !_live ? 'Best Friends' : '');
   }
 
   @override
@@ -120,15 +125,15 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
       return;
     }
     final save = widget.onCreateRequested;
-    if (save == null) { widget.onNext(); return; }
+    if (!_live) { widget.onNext(); return; }
     setState(() => _saving = true);
     try {
       // Explicit privacy review must precede the server mutation, not follow it.
       final consent = await showOrbitPopupModal<bool>(
         context:context,
         builder:(dialog)=>OrbitPopupModal(
-          title:'Create private Circle?',
-          description:'Only invited people can join after accepting. '
+          title:_public?'Create public Circle?':'Create private Circle?',
+          description:(_public?'Any signed-in Orbit user can discover and join this Circle. ':'Only invited people can join after accepting. ')+
             'Live location, presence, Moments, Ping, chat and SOS sharing all start OFF. '
             'You can invite friends after the Circle is created.',
           primaryAction:OrbitPopupPrimaryButton(
@@ -145,8 +150,9 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
       final color = _colors[_selectedColorIndex].fill;
       final hex = '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
       const keys = <String>['home','person','star','music','location','sunny'];
-      await save(name,hex,keys[_selectedIconIndex],_idempotencyKey,
-        _expiresAt?.toUtc().toIso8601String());
+      final visibilitySave=widget.onCreateWithVisibility;
+      if(visibilitySave!=null){await visibilitySave(name,hex,keys[_selectedIconIndex],_idempotencyKey,_expiresAt?.toUtc().toIso8601String(),_public?'public':'private');}
+      else {await save!(name,hex,keys[_selectedIconIndex],_idempotencyKey,_expiresAt?.toUtc().toIso8601String());}
       if (mounted) widget.onNext();
     } catch (error) {
       if (!mounted) return;
@@ -257,7 +263,16 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
                                 setState(() => _selectedIconIndex = index);
                               },
                             ),
-                            if(widget.onCreateRequested != null && widget.enableTemporary) ...<Widget>[
+                            if(widget.onCreateWithVisibility!=null) ...<Widget>[
+                              const SizedBox(height:_sectionGap),
+                              const Text('Circle visibility',style:_CreateCircleStyles.label),
+                              const SizedBox(height:_choiceLabelGap),
+                              AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,
+                                onChanged:(value){if(!_saving){_newDraft();setState(()=>_public=value);}}),
+                              const SizedBox(height:8),
+                              Text(_public?'Anyone can discover and join. Sharing permissions remain off.':'Only invited or approved members can join.',style:AppTypography.bodyMuted),
+                            ],
+                            if(_live && widget.enableTemporary) ...<Widget>[
                               const SizedBox(height:_sectionGap),
                               Row(children:[
                                 Expanded(child:Text(

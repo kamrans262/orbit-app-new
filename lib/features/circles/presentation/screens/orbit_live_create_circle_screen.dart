@@ -38,9 +38,9 @@ class _OrbitLiveCreateCircleScreenState extends State<OrbitLiveCreateCircleScree
   Widget build(BuildContext context)=>CreateCircleScreen(
     isOnboarding:false,
     enableTemporary:_allowTemporary,
-    onCreateRequested:(name,color,icon,key,expiresAt) async {
+    onCreateWithVisibility:(name,color,icon,key,expiresAt,visibility) async {
       _created=await _repo.create(name,color:color,icon:icon,
-        idempotencyKey:key,expiresAt:expiresAt);
+        idempotencyKey:key,expiresAt:expiresAt,visibility:visibility);
       if(_created!=null)widget.onCreated?.call(_created!);
     },
     onNext:(){

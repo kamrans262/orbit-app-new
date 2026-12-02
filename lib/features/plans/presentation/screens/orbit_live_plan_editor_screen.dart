@@ -1,3 +1,4 @@
+import '../../../../core/widgets/app_two_option_segmented_control.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +42,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
   int _friendsPage=1,_circlesPage=1;
   bool _hasMoreFriends=false,_hasMoreCircles=false,_paging=false;
   String _clientId=const Uuid().v4();
+  bool _public=false;
   String? _error,_owner;
   OrbitPlan? _original;
   late DateTime _start=DateTime.now().add(const Duration(days:1));
@@ -104,10 +106,10 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
         if(plan!=null){
           _title.text=plan.title;_description.text=plan.description;
           _location.text=plan.placeLabel??'';
-          _start=plan.startsAt;_end=plan.endsAt;
+          _start=plan.startsAt;_end=plan.endsAt;_public=plan.visibility=='public';
         }
         if(pending!=null){
-          _clientId=pending.clientId;
+          _clientId=pending.clientId;_public=pending.visibility=='public';
           _title.text=pending.title;
           _description.text=pending.description;
           _location.text=pending.placeLabel;
@@ -206,6 +208,8 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
       builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(_title.text.trim(),style:AppTypography.body),
+          Text(_public?'Public · Anyone can discover and join':'Private · Invited participants only',style:AppTypography.bodyMuted),
+          if(_public)Text('Your title, description, schedule and meeting-place label will be visible to other Orbit users.',style:AppTypography.bodyMuted),
           const SizedBox(height:8),
           Text(_label(_start),style:AppTypography.bodyMuted),
           if(_end!=null)Text('Ends '+_label(_end!),style:AppTypography.bodyMuted),
@@ -245,7 +249,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
           title:_title.text.trim(),description:_description.text.trim(),
           placeLabel:_location.text.trim(),startsAt:_start,endsAt:_end,
           inviteeIds:_selectedPeople.toList(),circleIds:_selectedCircles.toList(),
-          savedAt:DateTime.now().toUtc()));
+          savedAt:DateTime.now().toUtc(),visibility:_public?'public':'private'));
       }
       final plan=_editing
         ?await _repo.update(widget.planId!,revision:_original!.revision,
@@ -255,7 +259,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
         :await _repo.create(clientId:_clientId,title:_title.text,
           description:_description.text,startsAt:_start,endsAt:_end,
           placeLabel:_location.text,inviteeIds:_selectedPeople.toList(),
-          circleIds:_selectedCircles.toList());
+          circleIds:_selectedCircles.toList(),visibility:_public?'public':'private');
       if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       if(!_editing)await _vault.clearIfMatches(owner,_clientId);
       if(mounted)Navigator.of(context).pop(plan.id);
@@ -333,6 +337,13 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
             ]))
           :Form(key:_form,child:AbsorbPointer(absorbing:_saving||_frozen,
             child:ListView(children:[
+              Text('Plan visibility',style:AppTypography.smallHeading),
+              const SizedBox(height:8),
+              if(!_editing)AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,onChanged:(value)=>setState(()=>_public=value))
+              else Text(_public?'Public':'Private',style:AppTypography.body),
+              const SizedBox(height:8),
+              Text(_public?'Anyone can discover and join. Use a public meeting place.':'Only invited or approved participants can access this Plan.',style:AppTypography.bodyMuted),
+              const SizedBox(height:14),
               _field('Title',_title,required:true,max:120),
               _field('Description',_description,max:4000,lines:3),
               _field('Location / meeting place',_location,max:160),
