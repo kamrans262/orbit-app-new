@@ -59,7 +59,11 @@ class OrbitPresenceRuntime extends ChangeNotifier with WidgetsBindingObserver {
     if(OrbitRealtimeRollout.selected){
       _firebaseRefresh=OrbitRealtimeRefresh(modules:const {'presence','circles','social'},
         visible:()=>_started&&_active&&_watches.isNotEmpty,
-        refresh:refreshWatched,invalidate:clear)..start();
+        // A generic Firebase revision is not a confirmed revocation. Replace
+        // still-valid snapshots atomically after the authorized read; explicit
+        // clears, read failures and the original expiry still fail closed.
+        refresh:refreshWatched,minimumInterval:const Duration(milliseconds:800),
+        debounce:const Duration(milliseconds:200))..start();
     }
     _heartbeat=Timer.periodic(const Duration(seconds:25), (_) {
       if (_started && _active) unawaited(_beat());
@@ -68,7 +72,7 @@ class OrbitPresenceRuntime extends ChangeNotifier with WidgetsBindingObserver {
       if (_active && _watches.isNotEmpty && _circles.isNotEmpty) notifyListeners();
     });
     // UI freshness check, not a substitute for the M9 WebSocket gateway.
-    _revalidation=Timer.periodic(const Duration(seconds:20),
+    _revalidation=Timer.periodic(const Duration(seconds:15),
       (_) {if(OrbitRealtimeRollout.selected){_firebaseRefresh?.poll();}else{unawaited(refreshWatched());}});
     await _beat();
     if (epoch==_epoch && _started && _active) {
@@ -216,10 +220,13 @@ class OrbitPresenceRuntime extends ChangeNotifier with WidgetsBindingObserver {
     // Presence snapshot or erase legitimate current-status labels.
     if (type!='presence.changed' && type!='presence.clear'
         && type!='presence.circle_clear') return;
-    // Invalidate first: even an old queued event cannot resurrect a revoked dot.
-    _circleVersions[circle]=(_circleVersions[circle] ?? 0)+1;
-    _circles.remove(circle);
-    notifyListeners();
+    // Explicit revocation clears immediately. Ordinary heartbeat changes
+    // replace the previous bounded authorized snapshot without a blank frame.
+    if(type!='presence.changed'){
+      _circleVersions[circle]=(_circleVersions[circle] ?? 0)+1;
+      _circles.remove(circle);
+      notifyListeners();
+    }
     if (type=='presence.changed' || type=='presence.clear') {
       unawaited(refresh(circle));
     }

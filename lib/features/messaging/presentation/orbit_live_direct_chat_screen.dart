@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import '../../auth/data/orbit_identity_client.dart';
 import '../../friends/data/orbit_social_repository.dart';
 import '../../presence/data/orbit_presence_models.dart';
+import '../../presence/presentation/orbit_presence_runtime.dart';
+import '../../moments/data/orbit_moment_repository.dart';
 import '../../direct_chat/domain/models/direct_chat_models.dart';
 import '../../direct_chat/presentation/screens/direct_chat_screen.dart';
 import '../data/orbit_messaging_api.dart';
@@ -58,19 +60,35 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   OrbitLiveTypingRuntime? _typingRuntime;
   bool _otherTyping=false;
   OrbitPresenceMember? _peerPresence;
+  Uint8List? _peerAvatar;
+  String? _peerAvatarId;
+  Timer? _peerTimer;
+  void _clearPeerAvatar(){final bytes=_peerAvatar;_peerAvatar=null;_peerAvatarId=null;if(bytes!=null)unawaited(MemoryImage(bytes).evict());}
   final _social=OrbitSocialRepository();
   bool _presenceLoading=false;
   int _presenceGeneration=0;
   bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   Future<void> _refreshPeerPresence() async {
-    if(_presenceLoading||!_foreground)return;
+    if(_presenceLoading||!_foreground||_owner==null||!_cryptoReady)return;
     _presenceLoading=true;
     final owner=_owner,generation=_presenceGeneration;
     try{
       final person=await _social.preview(widget.peerId);
       if(!mounted||!_foreground||generation!=_presenceGeneration||owner==null||_owner!=owner||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(mounted&&_foreground&&generation==_presenceGeneration&&_owner==owner)setState(()=>_peerPresence=person.id==widget.peerId?person.presence:null);
-    }catch(_){if(mounted)setState(()=>_peerPresence=null);}
+      if(!mounted||!_foreground||generation!=_presenceGeneration||_owner!=owner)return;
+      if(person.id!=widget.peerId)throw const FormatException('Person mismatch');
+      final id=person.avatarMediaId;
+      setState((){
+        _peerPresence=person.presence;
+        if(id!=_peerAvatarId)_clearPeerAvatar();
+      });
+      if(id!=null&&_peerAvatar==null){
+        Uint8List? bytes;
+        try{bytes=await OrbitMomentRepository(expectedOwner:owner).authorAvatar(id);}catch(_){}
+        if(!mounted||!_foreground||generation!=_presenceGeneration||_owner!=owner||!_cryptoReady||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner){if(bytes!=null)unawaited(MemoryImage(bytes).evict());return;}
+        if(mounted&&generation==_presenceGeneration&&_owner==owner)setState((){_clearPeerAvatar();_peerAvatar=bytes;_peerAvatarId=bytes==null?null:id;});
+      }
+    }catch(_){if(mounted&&generation==_presenceGeneration&&_owner==owner)setState((){_peerPresence=null;_clearPeerAvatar();});}
     finally{_presenceLoading=false;}
   }
   bool get _peerOnline=>_foreground && _peerPresence?.validAt(DateTime.now())==true && _peerPresence?.state=='active_now';
@@ -86,6 +104,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
 
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _peerTimer=Timer.periodic(const Duration(seconds:15),(_){if(mounted&&_foreground&&ModalRoute.of(context)?.isCurrent==true)unawaited(_refreshPeerPresence());});
     _typingRuntime=OrbitLiveTypingRuntime(read:_api.typingNow,
       scope:()=>_cryptoReady?_thread?.id:null,
       visible:()=>OrbitRealtimeRefresh.current(this),onChanged:(ids){
@@ -109,6 +128,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void dispose(){
     _m25Refresh?.dispose();
+    _peerTimer?.cancel();++_presenceGeneration;_clearPeerAvatar();
 
     _epoch++;
     unawaited(_messenger.stopRelay());
@@ -122,7 +142,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if(state==AppLifecycleState.resumed){unawaited(_load());_typingRuntime?.request();}
-    else {_media.clearPlaybackCache();++_presenceGeneration;if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
+    else {_media.clearPlaybackCache();++_presenceGeneration;if(mounted)setState((){_peerPresence=null;_clearPeerAvatar();});_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
   }
   String _time(DateTime date) {
     final local=date.toLocal();
@@ -232,6 +252,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(!mounted||epoch!=_epoch)return;
       if(!ready){_olderMessages=const [];await _messenger.stopRelay();}
       setState((){
+        if(_owner!=owner||!ready){++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();}
         _owner=owner;_thread=thread;_cryptoReady=ready;
         _messages=next;_loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure messaging is unavailable.');
@@ -244,7 +265,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(!mounted||epoch!=_epoch)return;
       _typingRuntime?.clear();
       setState((){
-        _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
+        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
@@ -271,7 +292,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       await _messenger.stopRelay();
       if(!mounted||epoch!=_epoch)return;
       setState((){
-        _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
+        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
@@ -558,8 +579,12 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   }
 
   @override
-  Widget build(BuildContext context)=>DirectChatScreen(
-    person:DirectChatPerson(id:widget.peerId,name:widget.peerName,
+  Widget build(BuildContext context)=>Listener(
+    behavior:HitTestBehavior.translucent,
+    onPointerDown:(_)=>OrbitPresenceRuntime.instance.recordActivity(),
+    onPointerMove:(_)=>OrbitPresenceRuntime.instance.recordActivity(),
+    child:DirectChatScreen(
+    person:DirectChatPerson(id:widget.peerId,name:widget.peerName,avatarBytes:_peerAvatar,
       statusText:_otherTyping?'Typing…':_peerOnline?'Online':(_peerPresence?.labelAt(DateTime.now())??(_cryptoReady?'Encrypted conversation':'Secure messaging pending')),
       isOnline:_peerOnline),
     messages:_messages,
@@ -588,5 +613,5 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&
       _messenger.hasOlderMessages(_owner!,_thread!.id),
     onLoadOlder:_loadOlder,
-  );
+  ));
 }

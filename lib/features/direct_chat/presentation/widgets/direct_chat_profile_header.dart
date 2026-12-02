@@ -95,6 +95,8 @@ class DirectChatProfileHeader extends StatelessWidget {
   }
 
   Widget _avatar() {
+    final bytes=person.avatarBytes;
+    if(bytes!=null&&bytes.isNotEmpty)return Image.memory(bytes,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_fallback());
     final path = person.avatarPath?.trim();
     if (path == null || path.isEmpty) return _fallback();
     return Image.asset(

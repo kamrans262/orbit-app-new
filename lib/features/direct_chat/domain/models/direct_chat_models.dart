@@ -22,6 +22,7 @@ class DirectChatPerson {
     required this.id,
     required this.name,
     this.avatarPath,
+    this.avatarBytes,
     this.statusText = 'Live · Miami Beach',
     this.isOnline = true,
   });
@@ -29,6 +30,7 @@ class DirectChatPerson {
   final String id;
   final String name;
   final String? avatarPath;
+  final Uint8List? avatarBytes;
   final String statusText;
   final bool isOnline;
 }

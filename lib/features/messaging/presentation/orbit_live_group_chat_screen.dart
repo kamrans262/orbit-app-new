@@ -74,6 +74,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   void _presenceChanged(){if(mounted)setState((){});}
   int get _onlineCount=>_participants.where((p)=>p.id!=_owner && _presence.member(widget.circleId,p.id)?.state=='active_now').length;
+  bool get _hasIdle=>_participants.any((p)=>p.id!=_owner&&_presence.member(widget.circleId,p.id)?.state=='idle');
   void _evictAvatars(){for(final p in _participants){final b=p.avatarBytes;if(b!=null)unawaited(MemoryImage(b).evict());}}
   Future<void> _loadAvatars(String owner,List<GroupParticipant> people) async {
     if(_avatarsLoading||!_foreground)return;
@@ -579,12 +580,16 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       content:Text('Encrypted video calls are not provisioned.')));
   }
   @override
-  Widget build(BuildContext context)=>GroupChatScreen(
+  Widget build(BuildContext context)=>Listener(
+    behavior:HitTestBehavior.translucent,
+    onPointerDown:(_)=>_presence.recordActivity(),
+    onPointerMove:(_)=>_presence.recordActivity(),
+    child:GroupChatScreen(
     title:_messenger.pilotActive?'${widget.circleName} · Test':widget.circleName,participants:_participants,
     memberCount:_participants.length,
     messages:_messages,currentUserId:_owner??'signed-out',
     isOnline:_onlineCount>0,
-    presenceLabel:_onlineCount>0?'$_onlineCount online':'Status unknown',
+    presenceLabel:_onlineCount>0?'$_onlineCount online':_hasIdle?'Recently active':'Circle chat',
     viewState:_loading?GroupChatViewState.loading:
       _error!=null?GroupChatViewState.error:GroupChatViewState.loaded,
     errorMessage:_error??'Circle chat unavailable.',
@@ -614,5 +619,5 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&
       _messenger.hasOlderMessages(_owner!,_thread!.id),
     onLoadOlder:_loadOlder,
-  );
+  ));
 }
