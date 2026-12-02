@@ -1,4 +1,3 @@
-import '../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -58,18 +57,15 @@ class _OrbitLiveNotificationsScreenState
   bool _loading=true,_more=false,_opening=false;
   int _epoch=0;
 
-  OrbitRealtimeRefresh? _m25Refresh;
   @override
   void initState(){
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'notifications','social','circles','sos','ping','moments','messaging','plans','check_in'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()async{if(!_opening)await _load();},fallback:true)..start();
 
     WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
   @override
   void dispose(){
-    _m25Refresh?.dispose();
 
     ++_epoch;
     WidgetsBinding.instance.removeObserver(this);
@@ -77,7 +73,7 @@ class _OrbitLiveNotificationsScreenState
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed)unawaited(_load());
+    if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
     if(state==AppLifecycleState.inactive||state==AppLifecycleState.hidden||
        state==AppLifecycleState.paused){
       ++_epoch;
@@ -86,10 +82,11 @@ class _OrbitLiveNotificationsScreenState
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool pull=false}) async {
     final serial=++_epoch;
-    if(mounted)setState((){_loading=true;_error=null;_items.clear();
-      _cursor=null;_owner=null;_more=false;});
+    if(mounted)setState((){_error=null;_more=false;
+      if(!pull){_loading=true;_items.clear();_cursor=null;_owner=null;}
+    });
     try{
       final owner=await _identity.currentLocalSocialOwner();
       if(owner==null)throw OrbitIdentityException('Sign in to view notifications.',401);
@@ -412,10 +409,11 @@ class _OrbitLiveNotificationsScreenState
                 child:const AppGradientActionLabel('Moment notifications')),
             ]))
           :_items.isEmpty && _cursor==null
-            ?Center(child:Text('No notifications',
-                style:AppTypography.bodyMuted))
+            ?RefreshIndicator(onRefresh:()=>_load(pull:true),child:CustomScrollView(
+              physics:const AlwaysScrollableScrollPhysics(),slivers:[SliverFillRemaining(hasScrollBody:false,
+                child:Center(child:Text('No notifications',style:AppTypography.bodyMuted)))]))
             :RefreshIndicator(
-              onRefresh:_load,
+              onRefresh:()=>_load(pull:true),
               child:ListView.separated(
                 physics:const AlwaysScrollableScrollPhysics(),
                 itemCount:visible.length+(_cursor==null?0:1),

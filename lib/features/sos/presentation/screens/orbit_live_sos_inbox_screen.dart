@@ -28,7 +28,7 @@ class _OrbitLiveSosInboxScreenState extends State<OrbitLiveSosInboxScreen>
   OrbitRealtimeRefresh? _m25Refresh;
   @override
   void initState(){super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'sos'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_reload(),fallback:true)..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'sos'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_reload(silent:true),fallback:true)..start();
 WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
   @override
   void dispose(){
@@ -42,15 +42,15 @@ WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
       if(mounted)setState((){_items=[];_loading=true;});
     }
   }
-  Future<void> _reload() async {
+  Future<void> _reload({bool silent=false}) async {
     final call=++_epoch;
-    if(mounted)setState((){_loading=true;_error=null;_items=[];});
+    if(mounted&&!silent)setState((){_loading=true;_error=null;_items=[];});
     try {
       final data=await _repo.incidents();
-      if(mounted && call==_epoch)setState((){_items=data;_loading=false;});
+      if(mounted && call==_epoch)setState((){_items=data;_loading=false;_error=null;});
     }catch(_){
       if(mounted && call==_epoch)setState((){
-        _loading=false;_error='SOS alerts could not be verified. Reconnect and retry.';});
+        _items=[];_loading=false;_error='SOS alerts could not be verified. Reconnect and retry.';});
     }
   }
   Future<void> _open(String id) async {
@@ -91,10 +91,11 @@ WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
                     ],
                   ))
                 :_items.isEmpty
-                  ?Center(child:Text('No verified SOS alerts.',
-                      style:AppTypography.bodyMuted))
+                  ?RefreshIndicator(onRefresh:()=>_reload(silent:true),child:CustomScrollView(
+                      physics:const AlwaysScrollableScrollPhysics(),slivers:[SliverFillRemaining(hasScrollBody:false,
+                        child:Center(child:Text('No verified SOS alerts.',style:AppTypography.bodyMuted)))]))
                   :RefreshIndicator(
-                      onRefresh:_reload,
+                      onRefresh:()=>_reload(silent:true),
                       child:ListView.separated(
                         physics:const AlwaysScrollableScrollPhysics(),
                         itemCount:_items.length,

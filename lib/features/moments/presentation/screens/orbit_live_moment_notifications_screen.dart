@@ -1,4 +1,3 @@
-import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,16 +26,12 @@ class _OrbitLiveMomentNotificationsScreenState
   bool _loading=true;
   String? _error;
 
-  OrbitRealtimeRefresh? _m25Refresh;
   @override
   void initState(){super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'moments','notifications','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(),fallback:true)..start();
 unawaited(_load());}
 
-  @override
-  void dispose(){_m25Refresh?.dispose();super.dispose();}
-  Future<void> _load() async {
-    if(mounted)setState((){_loading=true;_error=null;});
+  Future<void> _load({bool pull=false}) async {
+    if(mounted)setState((){if(!pull)_loading=true;_error=null;});
     try{
       final rows=await _repository.notifications();
       if(mounted)setState((){
@@ -164,11 +159,13 @@ unawaited(_load());}
                 child:const AppGradientActionLabel('Try again')),
             ]))
             : _items.isEmpty
-              ? Center(child:Text('No Moment notifications',
-                  style:AppTypography.bodyMuted))
+              ? RefreshIndicator(onRefresh:()=>_load(pull:true),child:CustomScrollView(
+                  physics:const AlwaysScrollableScrollPhysics(),slivers:[SliverFillRemaining(hasScrollBody:false,
+                    child:Center(child:Text('No Moment notifications',style:AppTypography.bodyMuted)))]))
               : RefreshIndicator(
-                  onRefresh:_load,
+                  onRefresh:()=>_load(pull:true),
                   child:ListView.separated(
+                    physics:const AlwaysScrollableScrollPhysics(),
                     itemCount:_items.length,
                     separatorBuilder:(_,index)=>const Divider(height:1),
                     itemBuilder:(context,index) {

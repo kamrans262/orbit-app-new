@@ -1,4 +1,3 @@
-import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
@@ -32,27 +31,25 @@ class _OrbitLivePlansScreenState extends State<OrbitLivePlansScreen>
   String? _cursor,_error,_owner;
   bool _loading=true,_loadingMore=false,_offline=false;
   int _epoch=0;
-  OrbitRealtimeRefresh? _m25Refresh;
   @override
   void initState(){super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'plans','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(),fallback:true)..start();
 WidgetsBinding.instance.addObserver(this);unawaited(_load());}
   @override
   void dispose(){
-    _m25Refresh?.dispose();
 ++_epoch;_items.clear();WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed)unawaited(_load());
+    if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
     if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.inactive) {
       ++_epoch;
       if(mounted)setState((){_items.clear();_cursor=null;_owner=null;_loadingMore=false;_loading=true;});
     }
   }
-  Future<void> _load() async {
+  Future<void> _load({bool pull=false}) async {
     final serial=++_epoch;
-    if(mounted)setState((){_loading=true;_error=null;_offline=false;
-      _items.clear();_cursor=null;_owner=null;_loadingMore=false;});
+    if(mounted)setState((){_error=null;_loadingMore=false;
+      if(!pull){_loading=true;_offline=false;_items.clear();_cursor=null;_owner=null;}
+    });
     String? owner;
     try {
       owner=await _identity.currentLocalSocialOwner();
@@ -62,7 +59,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
       if(!mounted||serial!=_epoch)return;
       if(current!=owner)throw OrbitIdentityException('Account changed.',401);
       setState((){_items..clear()..addAll(result.items);_cursor=result.nextCursor;
-        _owner=owner;_loading=false;});
+        _owner=owner;_loading=false;_offline=false;});
     }catch(e) {
       if(!mounted||serial!=_epoch)return;
       if(owner!=null && OrbitPlanRepository.temporaryOffline(e)){
@@ -163,13 +160,13 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
                   TextButton(onPressed:()=>unawaited(_load()),child:const AppGradientActionLabel('Retry')),
                 ]))
               :_items.isEmpty&&_cursor==null
-                ?RefreshIndicator(onRefresh:_load,child:CustomScrollView(
+                ?RefreshIndicator(onRefresh:()=>_load(pull:true),child:CustomScrollView(
                   physics:const AlwaysScrollableScrollPhysics(),
                   slivers:[SliverFillRemaining(hasScrollBody:false,
                     child:Center(child:Text('No '+_tab+' plans yet.',
                       key:const Key('plans_empty_state'),style:AppTypography.bodyMuted,
                       textAlign:TextAlign.center)))]))
-                :RefreshIndicator(onRefresh:_load,child:ListView.separated(
+                :RefreshIndicator(onRefresh:()=>_load(pull:true),child:ListView.separated(
                 physics:const AlwaysScrollableScrollPhysics(),
                 itemCount:_items.length+(_cursor!=null?1:0),
                 separatorBuilder:(_,__)=>const SizedBox(height:10),
