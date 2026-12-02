@@ -69,6 +69,8 @@ class SosResponderMapScreen extends StatefulWidget {
   const SosResponderMapScreen({
     this.session,
     this.liveMap,
+    this.mapUnavailableLabel,
+    this.recordingControls,
     this.onResolve,
     this.onCancel,
     this.onEngage,
@@ -76,7 +78,8 @@ class SosResponderMapScreen extends StatefulWidget {
   });
 
   final SosResponderSession? session;
-  final Widget? liveMap;
+  final Widget? liveMap,recordingControls;
+  final String? mapUnavailableLabel;
   final Future<bool> Function(String sosId)? onResolve;
   final Future<bool> Function(String sosId)? onCancel;
   final Future<bool> Function(String sosId)? onEngage;
@@ -174,6 +177,10 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
       child: Scaffold(
         key: SosResponderMapKeys.screen,
         backgroundColor: _background,
+        bottomNavigationBar:session!=null&&!_isOriginator&&widget.onEngage!=null?SafeArea(top:false,child:Padding(
+          padding:const EdgeInsets.fromLTRB(20,8,20,12),
+          child:_actionButton(label:_busy?'Please wait...':"I'm coming",key:SosResponderMapKeys.engageButton,onPressed:_busy?null:()=>_performAction(resolve:false)),
+        )):null,
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
@@ -187,6 +194,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
               _mapPanel(session),
               const SizedBox(height: 16),
               _detailsPanel(session),
+              if(widget.recordingControls!=null)widget.recordingControls!,
               const SizedBox(height: 20),
               _sectionTitle('Responders'),
               const SizedBox(height: 10),
@@ -220,14 +228,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                     onPressed: _busy ? null : () => _performAction(resolve:false,cancel:true),
                   ),
                 ],
-                if (!_isOriginator && widget.onEngage != null)
-                  _actionButton(
-                    label: _busy ? 'Please wait...' : "I'm coming",
-                    key: SosResponderMapKeys.engageButton,
-                    onPressed: _busy
-                        ? null
-                        : () => _performAction(resolve: false),
-                  ),
+
               ],
               const SizedBox(height: 14),
               const Text(
@@ -349,37 +350,37 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
             children: <Widget>[
               // Reuse Orbit's visual map surface, but NEVER present this
               // static asset as a real live location or actual SOS pin.
-              Image.asset(
+              if(session==null)Image.asset(
                 'assets/orbit_map.png',
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) =>
                     const ColoredBox(color: _panel),
               ),
               const ColoredBox(color: Color(0xCC0D0F20)),
-              const Center(
+              Center(
                 child: Padding(
-                  padding: EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(
+                      const Icon(
                         Icons.location_off_outlined,
                         color: Colors.white70,
                         size: 29,
                       ),
-                      SizedBox(height: 9),
+                      const SizedBox(height: 9),
                       Text(
-                        'Live map not connected',
+                        widget.mapUnavailableLabel??'Live map not connected',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontFamily: AppTypography.fontFamily,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: Colors.white,
                         ),
                       ),
-                      SizedBox(height: 6),
-                      Text(
+                      const SizedBox(height: 6),
+                      const Text(
                         'Locations and map pins are displayed only when provided by the authorized SOS service.',
                         textAlign: TextAlign.center,
                         style: TextStyle(

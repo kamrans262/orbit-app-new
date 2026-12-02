@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:record/record.dart';
 
 import '../../../../core/popups/orbit_popup_modal.dart';
 import '../../../../core/widgets/app_text_field.dart';
@@ -100,10 +101,18 @@ class _OrbitLiveSosScreenState extends State<OrbitLiveSosScreen>
     if(_recordingConsent){setState(()=>_recordingConsent=false);
       _notify('Recording consent removed.');return;}
     final ok=await _confirm(title:'Emergency recording consent',
-      message:'The SOS backend can store your consent, but audio capture and upload are not available. Enabling consent does not start recording.',
-      accept:'Save consent only');
-    if(ok && mounted){setState(()=>_recordingConsent=true);
-      _notify('Consent saved for this SOS only. No audio is being recorded.');}
+      message:'After you send an SOS, Orbit will record up to 10 seconds of microphone audio while the SOS screen is open. The clip is encrypted on this device only, not sent to responders. You can delete it. Only enable recording when lawful.',
+      accept:'Allow recording');
+    if(!ok||!mounted)return;
+    final recorder=AudioRecorder();
+    try{
+      final granted=await recorder.hasPermission();
+      if(!mounted)return;
+      if(!granted){_notify('Microphone permission denied. SOS can still be sent.');return;}
+      setState(()=>_recordingConsent=true);
+      _notify('Recording enabled for the next SOS.');
+    }catch(_){_notify('Microphone unavailable. SOS can still be sent.');}
+    finally{try{await recorder.dispose();}catch(_){}}
   }
 
   Future<void> _callEmergency() async {
@@ -140,8 +149,10 @@ class _OrbitLiveSosScreenState extends State<OrbitLiveSosScreen>
       builder:(_)=>OrbitLiveSosInboxScreen(repository:_repo)));
   }
   Future<void> _openIncident(SosResponderSession session) async {
+    final record=_recordingConsent;
+    setState(()=>_recordingConsent=false);
     await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
-      builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:session.id,repository:_repo)));
+      builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:session.id,repository:_repo,startRecording:record)));
   }
 
   Future<SosResponderSession?> _activate(SosAlertSubmission submitted) async {
@@ -217,7 +228,8 @@ class _OrbitLiveSosScreenState extends State<OrbitLiveSosScreen>
       if(!mounted)return;
       setState(()=>_unconfirmed=null);
       await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
-        builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:incident.id,repository:_repo)));
+        builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:incident.id,repository:_repo,startRecording:incident.recordingConsented&&_recordingConsent)));
+      if(mounted)setState(()=>_recordingConsent=false);
     }catch(_){_notify('SOS still not confirmed. Contact local emergency services directly if needed.');}
     finally{_requestBusy=false;}
   }

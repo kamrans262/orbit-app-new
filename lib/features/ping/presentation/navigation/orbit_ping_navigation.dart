@@ -331,12 +331,12 @@ abstract final class OrbitPingNavigation {
                 ])),
             ])),
           OrbitCircleSheetAction(
-            title:'👋 Hey',icon:Icons.waving_hand_outlined,
+            title:'Hey',icon:Icons.waving_hand_outlined,
             onTap:()=>Navigator.of(sheet).pop('hey'),
           ),
           const SizedBox(height:10),
           OrbitCircleSheetAction(
-            title:'📍 Share Location',icon:Icons.location_on_outlined,
+            title:'Share Location',icon:Icons.location_on_outlined,
             onTap:()=>Navigator.of(sheet).pop('location'),
           ),
           const SizedBox(height:10),

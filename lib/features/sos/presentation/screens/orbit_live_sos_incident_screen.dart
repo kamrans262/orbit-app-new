@@ -5,6 +5,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:audioplayers/audioplayers.dart';
+import '../../../location/presentation/orbit_location_live_map.dart';
+import '../../data/orbit_sos_audio.dart';
 
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../data/orbit_sos_repository.dart';
@@ -13,7 +16,8 @@ import 'sos_responder_map_screen.dart';
 /// Existing approved responder screen, backed by fresh, authorized API reads.
 /// Coordinates never survive backgrounding, revocation or a changed account.
 class OrbitLiveSosIncidentScreen extends StatefulWidget {
-  const OrbitLiveSosIncidentScreen({required this.incidentId,this.repository,super.key});
+  const OrbitLiveSosIncidentScreen({required this.incidentId,this.repository,this.startRecording=false,super.key});
+  final bool startRecording;
   final String incidentId;
   final OrbitSosRepository? repository;
   @override
@@ -29,7 +33,12 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   String? _owner;
   String? _error;
   int _epoch=0;
-  bool _loading=true;
+  bool _loading=true,_providerReady=false,_recording=false,_hasAudio=false,_playing=false,_captureRequested=false,_audioBusy=false;
+  String? _audioStatus;
+  OrbitSosAudioCapture? _capture;
+  final AudioPlayer _player=AudioPlayer();
+  StreamSubscription<void>? _playDone;
+  bool _foreground=true;
 
   OrbitRealtimeRefresh? _m25Refresh;
   @override
@@ -38,6 +47,8 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
     _m25Refresh=OrbitRealtimeRefresh(modules:const {'sos'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_refresh(),fallback:false)..start();
 
     WidgetsBinding.instance.addObserver(this);
+    _playDone=_player.onPlayerComplete.listen((_){if(mounted)setState(()=>_playing=false);});
+    unawaited(OrbitMapProvider.configured().then((ready){if(mounted)setState(()=>_providerReady=ready);}));
     unawaited(_refresh());
     _timer=Timer.periodic(const Duration(seconds:15),(_){
       if(mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed &&
@@ -47,14 +58,15 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   @override
   void dispose(){
     _m25Refresh?.dispose();
+    _foreground=false;_capture?.cancel();unawaited(_playDone?.cancel());unawaited(_player.dispose());
 _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.paused || state==AppLifecycleState.hidden ||
         state==AppLifecycleState.inactive){
-      ++_epoch;
-      if(mounted)setState((){_location=null;_incident=null;_loading=true;});
-    }else if(state==AppLifecycleState.resumed){unawaited(_refresh());}
+      ++_epoch;_foreground=false;_capture?.cancel();unawaited(_stopPlayback());
+      if(mounted)setState((){_location=null;_incident=null;_loading=true;_hasAudio=false;});
+    }else if(state==AppLifecycleState.resumed){_foreground=true;unawaited(_refresh());}
   }
 
   Future<void> _refresh() async {
@@ -68,13 +80,86 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
       }
       if(!mounted||request!=_epoch ||
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      if(incident.status!='active'||incident.role!='initiator')_capture?.cancel();
+      final hasAudio=incident.role=='initiator' && await OrbitSosAudioVault.exists(owner,incident.id).catchError((Object _) => false);
+      if(!mounted||request!=_epoch||!_foreground||await _repo.owner()!=owner)return;
       setState((){_owner=owner;_incident=incident;_location=location;
-        _error=null;_loading=false;});
+        _error=null;_loading=false;_hasAudio=hasAudio;});
+      if(widget.startRecording&&!_captureRequested&&!hasAudio&&incident.status=='active'&&incident.role=='initiator'&&incident.recordingConsented){
+        _captureRequested=true;
+        WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&_foreground&&ModalRoute.of(context)?.isCurrent==true)unawaited(_record(owner,incident.id));});
+      }
     }catch(_) {
       if(!mounted||request!=_epoch)return;
-      setState((){_location=null;_incident=null;_owner=null;
+      _capture?.cancel();unawaited(_stopPlayback());
+      setState((){_location=null;_incident=null;_owner=null;_hasAudio=false;
         _loading=false;_error='SOS status could not be verified. Reconnect and retry.';});
     }
+  }
+
+  bool _audioAuthorized(String owner,String id,{bool active=false})=>mounted&&_foreground&&
+    _owner==owner&&_incident?.id==id&&_incident?.role=='initiator'&&
+    (!active||_incident?.status=='active');
+
+  Future<void> _record(String owner,String id) async {
+    if(!_audioAuthorized(owner,id,active:true)||_capture!=null)return;
+    final capture=OrbitSosAudioCapture();
+    _capture=capture;
+    setState((){_recording=true;_audioStatus=null;});
+    try{
+      final bytes=await capture.capture();
+      if(bytes==null){if(mounted)setState(()=>_audioStatus='Recording interrupted or microphone unavailable');return;}
+      try{
+        if(await _repo.owner()!=owner||!_audioAuthorized(owner,id,active:true))return;
+        final current=await _repo.incident(id);
+        if(current.role!='initiator'||current.status!='active'||!current.recordingConsented)return;
+        await OrbitSosAudioVault.save(owner,id,bytes,valid:()=>_audioAuthorized(owner,id,active:true)&&identical(_capture,capture));
+        if(_audioAuthorized(owner,id))setState(()=>_hasAudio=true);
+      }finally{bytes.fillRange(0,bytes.length,0);}
+    }catch(_){if(mounted)setState(()=>_audioStatus='Recording could not be saved on this device');}
+    finally{
+      if(identical(_capture,capture))_capture=null;
+      if(mounted)setState(()=>_recording=false);
+    }
+  }
+
+  Future<void> _stopPlayback() async {
+    try{await _player.stop();await _player.release();}catch(_){}
+    if(mounted)setState(()=>_playing=false);
+  }
+
+  Future<void> _togglePlayback() async {
+    if(_audioBusy)return;
+    if(_playing){await _stopPlayback();return;}
+    final owner=_owner,incident=_incident;
+    if(owner==null||incident==null||!_audioAuthorized(owner,incident.id))return;
+    setState(()=>_audioBusy=true);
+    try{
+      if(await _repo.owner()!=owner)return;
+      final fresh=await _repo.incident(incident.id);
+      if(fresh.role!='initiator'||!_audioAuthorized(owner,incident.id))return;
+      final bytes=await OrbitSosAudioVault.read(owner,incident.id);
+      if(bytes==null){if(mounted)setState(()=>_hasAudio=false);return;}
+      if(!_audioAuthorized(owner,incident.id)){bytes.fillRange(0,bytes.length,0);return;}
+      // AudioPlayer owns the bytes until playback ends.
+      await _player.play(BytesSource(bytes,mimeType:'audio/wav'));
+      if(!_audioAuthorized(owner,incident.id)){await _stopPlayback();return;}
+      setState(()=>_playing=true);
+    }catch(_){if(mounted)setState(()=>_audioStatus='Audio playback unavailable');}
+    finally{if(mounted)setState(()=>_audioBusy=false);}
+  }
+
+  Future<void> _deleteRecording() async {
+    final owner=_owner,id=_incident?.id;
+    if(owner==null||id==null||_audioBusy||!_audioAuthorized(owner,id))return;
+    setState(()=>_audioBusy=true);
+    try{
+      await _stopPlayback();
+      if(await _repo.owner()!=owner||!_audioAuthorized(owner,id))return;
+      await OrbitSosAudioVault.remove(owner,id);
+      if(mounted)setState((){_hasAudio=false;_audioStatus='Recording deleted from this device';});
+    }catch(_){if(mounted)setState(()=>_audioStatus='Could not delete local recording');}
+    finally{if(mounted)setState(()=>_audioBusy=false);}
   }
 
   Future<bool> _act(bool resolve) async {
@@ -87,6 +172,7 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
         ?await _repo.resolve(fresh.id,fresh.revision)
         :await _repo.cancel(fresh.id,fresh.revision);
       if(!mounted||await _repo.owner()!=owner)return false;
+      ++_epoch;_capture?.cancel();unawaited(_stopPlayback());
       setState((){_incident=updated;_location=null;});
       return updated.status==(resolve?'resolved':'cancelled');
     }catch(_){if(mounted)unawaited(_refresh());return false;}
@@ -98,6 +184,8 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
       if(owner==null || await _repo.owner()!=owner)return false;
       final result=await _repo.acknowledge(widget.incidentId);
       if(!mounted||await _repo.owner()!=owner)return false;
+      ++_epoch;
+      setState(()=>_incident=result);
       unawaited(_refresh());
       return result.role=='responder' && result.myResponse=='acknowledged';
     }catch(_){if(mounted)unawaited(_refresh());return false;}
@@ -113,7 +201,7 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
       circleName:'Private SOS',status:incident.status,
       responders:records,isOriginator:incident.role=='initiator',
       deliveryLabel:incident.deliveryDescription,
-      recordingLabel:incident.recordingDescription,
+      recordingLabel:incident.role=='initiator'?(_recording?'Recording audio on this device (up to 10 seconds)':_audioStatus??(_hasAudio?'Recording saved privately on this device':incident.recordingConsented?'Recording not available on this device':'Not recording')):'No audio shared with responders',
       locationLabel:_location!=null ?'Shared location verified by SOS service'
         :incident.locationActive?'Location unavailable or access revoked':'No active location share');
   }
@@ -137,7 +225,7 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
     }
     Widget? map;
     final loc=_location;
-    if(loc!=null && incident.status=='active' && DateTime.now().isBefore(loc.expiresAt)){
+    if(_providerReady && loc!=null && incident.status=='active' && DateTime.now().isBefore(loc.expiresAt)){
       final target=LatLng(loc.latitude,loc.longitude);
       map=GoogleMap(
         key:ValueKey('sos-authorized-map-${incident.id}'),
@@ -150,6 +238,12 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
     }
     return SosResponderMapScreen(
       session:_toSession(incident),liveMap:map,
+      mapUnavailableLabel:!incident.locationActive?'No active location share':!_providerReady?'Map provider unavailable':loc==null?'Location unavailable or access revoked':'Location expired',
+      recordingControls:incident.role=='initiator'&&(_recording||_hasAudio)?Wrap(spacing:8,children:[
+        if(_recording)TextButton(onPressed:()=>_capture?.cancel(),child:const Text('Cancel recording',style:TextStyle(color:Colors.white))),
+        if(_hasAudio)TextButton(onPressed:_audioBusy?null:()=>unawaited(_togglePlayback()),child:Text(_playing?'Stop audio':'Play recording',style:const TextStyle(color:Colors.white))),
+        if(_hasAudio)TextButton(onPressed:_audioBusy?null:()=>unawaited(_deleteRecording()),child:const Text('Delete recording',style:TextStyle(color:Colors.white70))),
+      ]):null,
       onResolve:incident.role=='initiator' && incident.status=='active'
         ?(_)=>_act(true):null,
       onCancel:incident.role=='initiator' && incident.status=='active'

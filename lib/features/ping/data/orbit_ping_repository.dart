@@ -33,9 +33,9 @@ class OrbitPingRecord {
       respondedAt: DateTime.tryParse(json['responded_at'] as String? ?? ''));
   }
   String get displayText => type == 'custom' ? (customText ?? 'Custom Ping') :
-    const <String, String>{'hello':'👋 Hello', 'where':'📍 Where are you?',
-      'on-my-way':"🚗 I'm on my way", 'right-there':'⏰ Be right there',
-      'love':'❤️ Love you', 'call':'📞 Call me'}[type] ?? 'Ping';
+    const <String, String>{'hello':'Hello', 'where':'Where are you?',
+      'on-my-way':"I'm on my way", 'right-there':'Be right there',
+      'love':'Love you', 'call':'Call me'}[type] ?? 'Ping';
 }
 
 class OrbitPingPage {
