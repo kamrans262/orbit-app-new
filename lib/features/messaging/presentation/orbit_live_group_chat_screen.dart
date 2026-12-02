@@ -165,10 +165,10 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     return (h%12==0?12:h%12).toString()+':'+local.minute.toString().padLeft(2,'0')
       +(h>=12?' PM':' AM');
   }
-  Future<void> _retryQueuedCiphertext() async {
+  Future<bool> _retryQueuedCiphertext() async {
     final now=DateTime.now();
     if(_lastOutboxRetry!=null &&
-        now.difference(_lastOutboxRetry!)<const Duration(minutes:1))return;
+        now.difference(_lastOutboxRetry!)<const Duration(minutes:1))return false;
     _lastOutboxRetry=now;
     OrbitMessagingRetryResult outcome;
     try{
@@ -178,7 +178,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
           error.statusCode==429||
           (error.statusCode!=null&&error.statusCode! >= 500)){
         // The encrypted queue is retained on transient network failures.
-        return;
+        return false;
       }
       rethrow;
     }
@@ -190,6 +190,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         content:Text('Some queued encrypted messages need review '
           'before they can be delivered.')));
     }
+    return outcome.sent>0;
   }
 
   Future<OrbitMessagingSendResult> _commitStagedMedia(
@@ -229,6 +230,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     _recoveringMedia=true;
     bool published=false;
     try{
+      try{published=await _retryQueuedCiphertext();}catch(_){}
       for(final pending in await _media.resumePending(thread)){
         if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
         try{
@@ -260,7 +262,6 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       final ready=await _messenger.secureReady();
       List<GroupChatMessage> next=const [];
       if(ready){
-        await _retryQueuedCiphertext();
         final history=await _messenger.refresh(conversation);
         next=await _renderHistory(history,conversation,owner,names);
         final redacted=_messenger.redactedMessageIds(owner,conversation.id);
@@ -305,6 +306,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
         _evictAvatars();_thread=null;_participants=const [];_messages=const [];
+        _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
         _error='Circle messaging is unavailable. Verify membership, '

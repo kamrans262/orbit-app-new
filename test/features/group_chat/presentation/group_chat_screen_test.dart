@@ -35,6 +35,16 @@ void main() {
     );
   }
 
+  testWidgets('attachment sheet has one image picker', (tester) async {
+    await _pumpAtSize(tester, const Size(390, 844));
+    await tester.tap(find.byKey(ChatInputKeys.plusButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Images'),findsOneWidget);
+    expect(find.text('Single image'),findsNothing);
+    expect(find.text('Multiple images'),findsNothing);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('composer sends a local message and keeps controls reachable', (
     tester,
   ) async {

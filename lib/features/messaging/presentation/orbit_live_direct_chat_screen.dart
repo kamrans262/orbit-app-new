@@ -129,10 +129,10 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     final hour=local.hour>12?local.hour-12:local.hour==0?12:local.hour;
     return hour.toString()+':'+local.minute.toString().padLeft(2,'0');
   }
-  Future<void> _retryQueuedCiphertext() async {
+  Future<bool> _retryQueuedCiphertext() async {
     final now=DateTime.now();
     if(_lastOutboxRetry!=null &&
-        now.difference(_lastOutboxRetry!)<const Duration(minutes:1))return;
+        now.difference(_lastOutboxRetry!)<const Duration(minutes:1))return false;
     _lastOutboxRetry=now;
     OrbitMessagingRetryResult outcome;
     try{
@@ -142,7 +142,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
           error.statusCode==429||
           (error.statusCode!=null&&error.statusCode! >= 500)){
         // The encrypted queue is retained on transient network failures.
-        return;
+        return false;
       }
       rethrow;
     }
@@ -154,6 +154,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         content:Text('Some queued encrypted messages need review '
           'before they can be delivered.')));
     }
+    return outcome.sent>0;
   }
 
   Future<OrbitMessagingSendResult> _commitStagedMedia(
@@ -193,6 +194,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     _recoveringMedia=true;
     bool published=false;
     try{
+      try{published=await _retryQueuedCiphertext();}catch(_){}
       for(final pending in await _media.resumePending(thread)){
         if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
         try{
@@ -218,7 +220,6 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(ready){
         if(_relayWasOffline){await _messenger.stopRelay();_relayWasOffline=false;_lastOutboxRetry=null;}
         else if(_messenger.relayActive){await _messenger.revalidateRelay(thread);}
-        await _retryQueuedCiphertext();
         final history=await _messenger.refresh(thread);
         next=await _renderHistory(history,thread,owner);
         final redacted=_messenger.redactedMessageIds(owner,thread.id);
