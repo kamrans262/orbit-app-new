@@ -111,6 +111,9 @@ class OrbitSocialRepository {
     );
   }
 
+  Future<OrbitFriendPage<OrbitPerson>> suggestions() async =>
+      _page(await _request('GET', '/people/suggestions'), OrbitPerson.fromJson);
+
   Future<OrbitFriendPage<OrbitPerson>> friends({int page = 1}) async =>
       _page(await _request('GET', '/friends?page=$page'), OrbitPerson.fromJson);
 
