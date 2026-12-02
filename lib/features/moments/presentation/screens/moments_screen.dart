@@ -64,6 +64,7 @@ class MomentsScreen extends StatefulWidget {
     this.errorMessage = 'Something went wrong. Please try again.',
     this.cameraBuilder,
     this.privateMode=false,
+    this.managedTabs=false,
     this.privateReadOnly=false,
     this.privateFiltering=false,
     this.privateBookmarking=false,
@@ -174,6 +175,7 @@ class MomentsScreen extends StatefulWidget {
   final String errorMessage;
   final WidgetBuilder? cameraBuilder;
   final bool privateMode;
+  final bool managedTabs;
   final bool privateReadOnly;
   final bool privateFiltering;
   final bool privateBookmarking;
@@ -283,6 +285,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
   }
 
   void _handleBottomTabSelected(int index) {
+    if(widget.managedTabs){widget.onTabSelected(index);return;}
     if (index == 2) {
       return;
     }

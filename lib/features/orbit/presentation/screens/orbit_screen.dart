@@ -59,13 +59,14 @@ class OrbitScreen extends StatefulWidget {
     required this.onAddPressed,
     this.mapAssetPath = 'assets/orbit_map.png',
     this.liveMode = false,
+    this.managedTabs=false,
     super.key,
   });
 
   /// Uses the original Orbits draggable sheet and navigation; no demo people.
   factory OrbitScreen.live({ValueChanged<int>? onTabSelected,
-    VoidCallback? onAddPressed})=>OrbitScreen(
-    people:const [],gifts:const [],liveMode:true,
+    VoidCallback? onAddPressed,bool managedTabs=false})=>OrbitScreen(
+    people:const [],gifts:const [],liveMode:true,managedTabs:managedTabs,
     onCheckInPressed:(){},onPersonSelected:(_){},
     onCameraPressed:(){},onSendPressed:(_,__){},
     onGiftPressed:(_){},onTabSelected:onTabSelected??(_){},
@@ -142,6 +143,7 @@ class OrbitScreen extends StatefulWidget {
   final List<OrbitGiftData> gifts;
   final String mapAssetPath;
   final bool liveMode;
+  final bool managedTabs;
   final VoidCallback onCheckInPressed;
   final ValueChanged<OrbitPersonData> onPersonSelected;
   final VoidCallback onCameraPressed;
@@ -172,7 +174,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
   @override
   void initState() {
     super.initState();
-    SystemChrome.setEnabledSystemUIMode(
+    if(!widget.managedTabs)SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
       overlays: const <SystemUiOverlay>[SystemUiOverlay.bottom],
     );
@@ -182,7 +184,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
   void dispose() {
     _sheetController.dispose();
     _messageController.dispose();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if(!widget.managedTabs)SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
@@ -305,6 +307,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
   }
 
   void _handleBottomTabSelected(int index) {
+    if(widget.managedTabs){widget.onTabSelected(index);return;}
     if (index == 3) {
       unawaited(_openProfile());
       return;

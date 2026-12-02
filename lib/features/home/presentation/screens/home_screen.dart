@@ -71,6 +71,8 @@ class HomeScreen extends StatefulWidget {
     this.planUnavailable = false,
     this.dashboardNotice,
     this.onDashboardRetry,
+    this.onRefresh,
+    this.managedTabs=false,
     this.onSeeAllPlansPressed,
     this.onSeeAllFriendsPressed,
     this.onSeeAllMomentsPressed,
@@ -256,6 +258,8 @@ class HomeScreen extends StatefulWidget {
   /// fabricated Circle rosters in authenticated production navigation.
   final bool enableDemoCircleNavigation;
   final bool enableDemoOrbitNavigation;
+  final bool managedTabs;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -293,12 +297,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: SafeArea(
         bottom: false,
-        child: widget.isLoading ? const _HomeLoadingState() : _buildContent(),
+        child: widget.isLoading ? const _HomeLoadingState() : widget.onRefresh==null?_buildContent():
+           RefreshIndicator(onRefresh:widget.onRefresh!,child:_buildContent()),
       ),
     );
   }
 
   void _handleBottomTabSelected(int index) {
+    if(widget.managedTabs){widget.onTabSelected(index);return;}
     if (index == 3) {
       unawaited(_openProfile());
       return;
@@ -412,6 +418,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildContent() {
     return CustomScrollView(
+      physics:widget.onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: <Widget>[
         const SliverToBoxAdapter(child: SizedBox(height: 20)),

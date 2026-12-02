@@ -1,6 +1,6 @@
+import 'orbit_main_tabs.dart';
 import 'package:flutter/material.dart';
 
-import '../features/home/presentation/screens/orbit_live_home_screen.dart';
 import '../features/notifications/presentation/orbit_live_notifications_screen.dart';
 import '../features/plans/presentation/screens/orbit_live_plans_screen.dart';
 import '../features/sos/presentation/screens/orbit_live_sos_screen.dart';
@@ -542,7 +542,7 @@ class _OrbitAppState extends State<OrbitApp> {
               settings: settings,
               builder: (context) => OrbitProtectedHome(
                 startupVerified: settings.arguments is _VerifiedStartupHome,
-                home: const OrbitLiveHomeScreen(),
+                home: const OrbitMainTabs(),
               ),
             );
           default:

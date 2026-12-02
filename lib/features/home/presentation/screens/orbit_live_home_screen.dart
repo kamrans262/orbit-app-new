@@ -43,7 +43,8 @@ import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 /// people, fabricated location/presence, or unauthorized stored thumbnails.
 class OrbitLiveHomeScreen extends StatefulWidget {
   const OrbitLiveHomeScreen({super.key,this.dashboard,this.circles,
-    this.social,this.identity,this.moments,this.advertising});
+    this.social,this.identity,this.moments,this.advertising,this.onTabSelected});
+  final ValueChanged<int>? onTabSelected;
   final OrbitDashboardRepository? dashboard;
   final OrbitCircleRepository? circles;
   final OrbitSocialRepository? social;
@@ -758,8 +759,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   }
 
   void _openMoments(){
+    if(widget.onTabSelected!=null){widget.onTabSelected!(2);return;}
     Navigator.of(context).push<void>(MaterialPageRoute(
-      builder:(_)=>OrbitLiveMomentsScreen(onTabSelected:(_){},onAddPressed:(){})));
+      builder:(routeContext)=>OrbitLiveMomentsScreen(onTabSelected:(index){if(index==0)Navigator.of(routeContext).maybePop();},onAddPressed:(){})));
   }
 
   Future<void> _saveFavorite(String kind,String id,bool value) async {
@@ -864,7 +866,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     enableFriendFavoriteControls:_favorites!=null&&!_savingFavorite,
     onFavoriteToggle:(p)=>unawaited(_saveFavorite('person',p.id,!p.isFavorite)),
     onMomentPressed:(m)=>unawaited(_view(m)),
-    onTabSelected:(_){},onAddPressed:(){},
+    onTabSelected:widget.onTabSelected??(_){},onAddPressed:(){},
+     managedTabs:widget.onTabSelected!=null,onRefresh:_reload,
     enableDemoCircleNavigation:false,
   );
 }

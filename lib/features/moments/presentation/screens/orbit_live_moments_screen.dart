@@ -32,7 +32,8 @@ import '../orbit_moment_author_navigation.dart';
 /// server-authorized data to the existing styled MomentsScreen only.
 class OrbitLiveMomentsScreen extends StatefulWidget {
   const OrbitLiveMomentsScreen({required this.onTabSelected,this.onAddPressed,
-    this.circleId,this.profileId,this.activity,this.advertising,super.key});
+    this.circleId,this.profileId,this.activity,this.advertising,this.managedTabs=false,super.key});
+  final bool managedTabs;
   final ValueChanged<int> onTabSelected;
   final VoidCallback? onAddPressed;
   final String? circleId, profileId;
@@ -1039,7 +1040,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
           unawaited(_openActivityCheckIn(item.id));
         }else{_openById(item.id);}
       },
-      onTabSelected:widget.onTabSelected,onAddPressed:(){},
+      onTabSelected:widget.onTabSelected,onAddPressed:(){},managedTabs:widget.managedTabs,
       cameraBuilder:(_)=>_camera(),
     ),
     if(_showingOfflinePreviews)Positioned(
