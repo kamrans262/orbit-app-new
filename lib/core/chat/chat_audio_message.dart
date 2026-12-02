@@ -1,4 +1,8 @@
 import 'dart:typed_data';
+import 'dart:io';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -39,6 +43,14 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
   late Duration _duration;
   bool _playing = false;
   bool _started = false;
+  bool _busy=false;
+  int _sourceGeneration=0;
+  File? _privateAudio;
+  Future<void> _deleteAudio(File? file) async {if(file!=null){try{if(await file.exists())await file.delete();}catch(_){}}}
+  Future<void> _releaseSource() async {
+    final file=_privateAudio;_privateAudio=null;
+    try{await _player?.stop();}finally{await _deleteAudio(file);}
+  }
 
   @override
   void initState() {
@@ -50,8 +62,9 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
   void didUpdateWidget(covariant ChatAudioMessage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.audioSource != widget.audioSource ||
-        !identical(oldWidget.audioBytes,widget.audioBytes)) {
-      _player?.stop();
+        !listEquals(oldWidget.audioBytes,widget.audioBytes)) {
+      ++_sourceGeneration;
+      unawaited(_releaseSource().catchError((Object _){}));
       _position = Duration.zero;
       _duration = widget.duration;
       _started = false;
@@ -64,7 +77,9 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
     _completeSubscription?.cancel();
-    _player?.dispose();
+    ++_sourceGeneration;
+    final player=_player,file=_privateAudio;_privateAudio=null;
+    unawaited(()async{try{await player?.dispose();}finally{await _deleteAudio(file);}}());
     super.dispose();
   }
 
@@ -85,6 +100,7 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
       if (!mounted) return;
       setState(() {
         _playing = false;
+        _started = false;
         _position = Duration.zero;
       });
     });
@@ -92,6 +108,9 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
   }
 
   Future<void> _toggle() async {
+    if(_busy)return;
+    _busy=true;
+    final generation=_sourceGeneration;
     try {
       final player = _ensurePlayer();
       if (_playing) {
@@ -99,7 +118,7 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
         if (mounted) setState(() => _playing = false);
         return;
       }
-      if (_started && _position > Duration.zero) {
+      if (_started) {
         await player.resume();
       } else {
         final sourceValue = widget.audioSource.trim();
@@ -107,27 +126,39 @@ class _ChatAudioMessageState extends State<ChatAudioMessage> {
             (widget.audioBytes==null||widget.audioBytes!.isEmpty)) return;
         final Source source;
         if(widget.audioBytes!=null && widget.audioBytes!.isNotEmpty){
-          source=BytesSource(widget.audioBytes!);
+          final dir=await getTemporaryDirectory();
+          if(!mounted||generation!=_sourceGeneration)return;
+          final file=_privateAudio??File('${dir.path}${Platform.pathSeparator}orbit_chat_audio_${const Uuid().v4()}.m4a');
+          if(_privateAudio==null){
+            await file.writeAsBytes(widget.audioBytes!,flush:true);
+            if(!mounted||generation!=_sourceGeneration){await _deleteAudio(file);return;}
+            _privateAudio=file;
+          }
+          source=DeviceFileSource(file.path,mimeType:'audio/mp4');
         }else if (sourceValue.startsWith('http://') ||
             sourceValue.startsWith('https://')) {
           source = UrlSource(sourceValue);
+        } else if(!sourceValue.startsWith('assets/') && await File(sourceValue).exists()){
+          source=DeviceFileSource(sourceValue,mimeType:'audio/mp4');
         } else {
           final relative = sourceValue.startsWith('assets/')
               ? sourceValue.substring('assets/'.length)
               : sourceValue;
           source = AssetSource(relative);
         }
+        if(!mounted||generation!=_sourceGeneration)return;
         await player.play(source);
+        if(!mounted||generation!=_sourceGeneration)return;
         _started = true;
       }
       if (mounted) setState(() => _playing = true);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _playing = false);
+      setState(() {_playing=false;_started=false;});
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content: Text('Unable to play this audio message.')),
       );
-    }
+    }finally{_busy=false;}
   }
 
   @override

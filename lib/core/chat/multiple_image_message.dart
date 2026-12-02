@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/app_typography.dart';
 import 'chat_media_image.dart';
+import 'chat_image_viewer.dart';
 
 class MultipleImageMessage extends StatelessWidget {
   const MultipleImageMessage({
@@ -47,19 +48,19 @@ class MultipleImageMessage extends StatelessWidget {
                       child: Row(
                         children: <Widget>[
                           Expanded(
-                            child: ChatMediaImage(
+                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[0]),child:ChatMediaImage(
                               source: sources[0],
                               width: double.infinity,
                               height: double.infinity,
-                            ),
+                            )),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: ChatMediaImage(
+                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[1]),child:ChatMediaImage(
                               source: sources[1],
                               width: double.infinity,
                               height: double.infinity,
-                            ),
+                            )),
                           ),
                         ],
                       ),
@@ -76,11 +77,11 @@ class MultipleImageMessage extends StatelessWidget {
                           mainAxisSpacing: 4,
                           crossAxisSpacing: 4,
                         ),
-                    itemBuilder: (context, index) => ChatMediaImage(
+                    itemBuilder: (context, index) => GestureDetector(onTap:()=>openChatImage(context,source:visible[index]),child:ChatMediaImage(
                       source: visible[index],
                       width: double.infinity,
                       height: double.infinity,
-                    ),
+                    )),
                   );
                 },
               ),
@@ -126,7 +127,7 @@ class _SingleFallback extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
               width: width,
-              child: ChatMediaImage(source: source),
+              child: GestureDetector(onTap:()=>openChatImage(context,source:source),child:ChatMediaImage(source: source)),
             ),
           ),
           const SizedBox(height: 5),

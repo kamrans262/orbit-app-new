@@ -13,8 +13,9 @@ import '../../../core/widgets/app_circular_icon_button.dart';
 /// App-private playback only. Laravel stores ciphertext and never receives
 /// a clear video file path or media content key.
 class OrbitPrivateChatVideoViewer extends StatefulWidget {
-  const OrbitPrivateChatVideoViewer({this.bytes,this.file,super.key})
-      :assert(bytes!=null || file!=null);
+  const OrbitPrivateChatVideoViewer({this.bytes,this.file,this.loadFile,super.key})
+      :assert(bytes!=null || file!=null || loadFile!=null);
+  final Future<File> Function()? loadFile;
   final Uint8List? bytes;
   final File? file;
   @override
@@ -40,8 +41,8 @@ class _OrbitPrivateChatVideoViewerState
       final folder=await getTemporaryDirectory();
       await _pruneOrphans(folder);
       final File file;
-      if(widget.file!=null){
-        file=widget.file!;
+      if(widget.file!=null||widget.loadFile!=null){
+        file=widget.file??await widget.loadFile!();
         final name=file.uri.pathSegments.last;
         const prefix='orbit_m13_private_video_';
         final validName=name.startsWith(prefix)&&name.endsWith('.mp4')
@@ -100,7 +101,8 @@ class _OrbitPrivateChatVideoViewerState
   }
 
   Future<void> _cleanup() async {
-    try{await _player?.dispose();}catch(_){}
+    final player=_player;_player=null;
+    try{await player?.dispose();}catch(_){}
     try{
       final file=_source;
       if(file!=null&&await file.exists())await file.delete();

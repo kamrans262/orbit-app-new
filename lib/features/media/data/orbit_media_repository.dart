@@ -25,6 +25,9 @@ class OrbitMediaRepository {
         _http = client ?? http.Client();
   final OrbitIdentityClient _identity;
   final http.Client _http;
+  final Map<String,Uint8List> _chatPlaybackCache={};
+  int _chatPlaybackGeneration=0;
+  void clearChatPlaybackCache(){_chatPlaybackGeneration++;_chatPlaybackCache.clear();}
   /// Original §7.4: up to five bounded ciphertext-only attempts per part.
   /// Only network, 408/429/5xx and transient storage errors are retried;
   /// authentication, consent and malformed signed-URL errors fail closed.
@@ -283,8 +286,221 @@ class OrbitMediaRepository {
        maxPlainBytes<=0 || maxPlainBytes>64*1024*1024) {
       throw const FormatException('Invalid encrypted chat media key metadata.');
     }
+    final generation=_chatPlaybackGeneration;
+    final access=await control('POST','/media/'+Uri.encodeComponent(mediaId)+'/access',body:{'variant':variant,'device_id':deviceId});
+    final hash=access['sha256_ciphertext'];
+    if(hash is! String||!RegExp(r'^[a-f0-9]{64}
+    final clear=await (crypto??OrbitMediaCrypto()).openInMemory(ciphertext,
+      key:contentKey,noncePrefix:noncePrefix,
+      ownerId:ownerId,transferId:transferId,
+      purpose:purpose,variant:variant,maxPlainBytes:maxPlainBytes);
+    if(clear.length!=expectedPlainBytes) {
+      throw const FormatException('Encrypted chat attachment length mismatch.');
+    }
+    if(generation==_chatPlaybackGeneration&&clear.length<=8*1024*1024){
+      while(_chatPlaybackCache.isNotEmpty&&(_chatPlaybackCache.length>=24||_chatPlaybackCache.values.fold<int>(0,(n,b)=>n+b.length)+clear.length>24*1024*1024)){
+        _chatPlaybackCache.remove(_chatPlaybackCache.keys.first);
+      }
+      _chatPlaybackCache[cacheKey]=clear;
+    }
+    return clear;
+  }
+
+  /// Authenticated ciphertext-only transfer. Signed responses are streamed
+  /// with an explicit byte ceiling; no unbounded GET response is buffered.
+  Future<Uint8List> _fetchChatCiphertext(
+      String mediaId,String deviceId,int maxCipherBytes,{Map<String,dynamic>? access}) async {
+    final scope='/media/'+Uri.encodeComponent(mediaId);
+    access??=await control('POST',scope+'/access',
+      body:{'variant':'original','device_id':deviceId});
+    late final Uint8List ciphertext;
+    if(access['download_mode']=='authenticated'){
+      final path=access['download_path'];
+      if(path is! String ||!path.startsWith('/media/') ||
+         path.contains('..') ||path.contains('://')){
+        throw const FormatException('Invalid private ciphertext route.');
+      }
+      ciphertext=await _identity.mediaBinaryRequest('GET',path,
+        maxResponseBytes:maxCipherBytes);
+    }else{
+      final raw=access['ciphertext_url'];
+      final url=raw is String?Uri.tryParse(raw):null;
+      if(url==null ||url.scheme!='https' ||url.host.isEmpty ||
+         url.userInfo.isNotEmpty){
+        throw const FormatException('Invalid signed private media URL.');
+      }
+      final response=await _http.send(http.Request('GET',url))
+        .timeout(const Duration(seconds:90));
+      if(response.statusCode!=200 ||
+         (response.contentLength??0)>maxCipherBytes){
+        throw StateError('Encrypted chat attachment is unavailable.');
+      }
+      final builder=BytesBuilder(copy:false);
+      var received=0;
+      await for(final chunk in response.stream){
+        received+=chunk.length;
+        if(received>maxCipherBytes){
+          throw StateError('Encrypted private-media size exceeded.');
+        }
+        builder.add(chunk);
+      }
+      ciphertext=builder.toBytes();
+    }
+    final expectedHash=access['sha256_ciphertext'];
+    if(expectedHash is! String ||
+       digest.sha256.convert(ciphertext).toString()!=expectedHash){
+      throw StateError('Private encrypted attachment checksum mismatch.');
+    }
+    return ciphertext;
+  }
+
+  /// Decrypt large chat videos to a short-lived app-private file rather
+  /// than assembling up to 250 MiB of plaintext in memory. Caller deletes
+  /// the file after playback; unsuccessful decryptions erase partial output.
+  /// Streaming 250 MiB ciphertext transport + chunkwise authenticated
+  /// decryption. Neither a 250 MiB ciphertext buffer nor a full plaintext
+  /// video is ever materialized in RAM. Both temp files are app-private.
+  Future<File> downloadMessageVideoToFile(String mediaId,{
+    required String deviceId,required Uint8List contentKey,
+    required Uint8List noncePrefix,required String ownerId,
+    required String transferId,required int expectedPlainBytes,
+    required File destination,OrbitMediaCrypto? crypto,
+  }) async {
+    if(contentKey.length!=32 ||noncePrefix.length!=8 ||
+       expectedPlainBytes<=0 ||
+       expectedPlainBytes>OrbitMediaFormat.videoLimit){
+      throw const FormatException('Invalid encrypted video key metadata.');
+    }
+    final cipherFile=File('${destination.path}.cipher');
+    if(await cipherFile.exists() ||await destination.exists()){
+      throw StateError('Private video playback destination already exists.');
+    }
+    const maxCipher=OrbitMediaFormat.videoLimit+2048;
+    try{
+      final scope='/media/'+Uri.encodeComponent(mediaId);
+      final access=await control('POST',scope+'/access',
+        body:{'variant':'original','device_id':deviceId});
+      if(access['download_mode']=='authenticated'){
+        final path=access['download_path'];
+        if(path is! String ||!path.startsWith('/media/') ||
+           path.startsWith('//') ||path.contains('..') ||
+           path.contains('://')){
+          throw const FormatException('Invalid private ciphertext route.');
+        }
+        await _identity.mediaBinaryDownloadToFile(path,
+          destination:cipherFile,maxResponseBytes:maxCipher);
+      }else{
+        final raw=access['ciphertext_url'];
+        final url=raw is String?Uri.tryParse(raw):null;
+        if(url==null ||url.scheme!='https' ||url.host.isEmpty ||
+           url.userInfo.isNotEmpty){
+          throw const FormatException('Invalid signed video URL.');
+        }
+        final request=http.Request('GET',url)..followRedirects=false;
+        final response=await _http.send(request).timeout(
+          const Duration(seconds:90));
+        if(response.statusCode!=200 ||
+           (response.contentLength??0)>maxCipher){
+          await response.stream.drain<void>();
+          throw StateError('Private encrypted video download failed.');
+        }
+        final output=await cipherFile.open(mode:FileMode.write);
+        var complete=false;
+        var transferred=0;
+        try{
+          await for(final chunk in response.stream.timeout(
+              const Duration(seconds:90))){
+            transferred+=chunk.length;
+            if(transferred>maxCipher){
+              throw const FormatException('Encrypted video exceeds size limit.');
+            }
+            await output.writeFrom(chunk);
+          }
+          if(transferred==0){
+            throw const FormatException('Empty encrypted video download.');
+          }
+          await output.flush();
+          complete=true;
+        }finally{
+          await output.close();
+          if(!complete && await cipherFile.exists())await cipherFile.delete();
+        }
+      }
+      final actualHash=await digest.sha256.bind(cipherFile.openRead()).first;
+      final claimedHash=access['sha256_ciphertext'];
+      if(claimedHash is! String ||actualHash.toString()!=claimedHash){
+        throw StateError('Encrypted video checksum mismatch.');
+      }
+      return await (crypto??OrbitMediaCrypto()).openFileToPrivateFile(cipherFile,
+        destination:destination,key:contentKey,noncePrefix:noncePrefix,
+        ownerId:ownerId,transferId:transferId,
+        purpose:'message',variant:'original',
+        expectedPlainBytes:expectedPlainBytes,
+        maxPlainBytes:OrbitMediaFormat.videoLimit);
+    }finally{
+      if(await cipherFile.exists())await cipherFile.delete();
+    }
+  }
+
+  /// Authenticated short-lived URL plus current device envelope; no public URL
+  /// ever cached. Decrypt only after SHA256 and AEAD verification.
+  Future<Uint8List> downloadPhoto(String mediaId, {
+    required String deviceId, required List<int> privateKey,
+    required List<int> publicKey, String variant='original',
+    OrbitMediaCrypto? crypto,
+    int? maxPlainBytes,
+  }) async {
+    final scope='/media/'+Uri.encodeComponent(mediaId);
+    final access=await control('POST',scope+'/access',
+        body:{'variant':variant,'device_id':deviceId});
+    final envelope=await control('GET',scope+'/key-envelope?device_id='+
+        Uri.encodeComponent(deviceId)+'&variant='+Uri.encodeComponent(variant));
+    // Clip limits are explicitly caller-bounded; images keep the strict M6
+    // image limit. No URL or plaintext is ever published or cached remotely.
+    final maxBytes=maxPlainBytes??OrbitMediaFormat.imageLimit;
+    if(maxBytes<=0||maxBytes>64*1024*1024) {
+      throw StateError('Private media exceeds safe in-memory playback budget.');
+    }
+    late final Uint8List ciphertext;
+    if(access['download_mode']=='authenticated') {
+      final path=access['download_path'];
+      if(path is! String || !path.startsWith('/media/')) {
+        throw const FormatException('Invalid private ciphertext path.');
+      }
+      ciphertext=await _identity.mediaBinaryRequest('GET',path,
+          maxResponseBytes:maxBytes+262144);
+    } else {
+      final raw=access['ciphertext_url'];
+      final url=raw is String ? Uri.tryParse(raw):null;
+      if(url==null || url.scheme!='https' || url.userInfo.isNotEmpty) {
+        throw const FormatException('Invalid signed media read URL.');
+      }
+      final response=await _http.get(url).timeout(const Duration(seconds:60));
+      if(response.statusCode!=200 ||
+         response.bodyBytes.length>maxBytes+262144) {
+        throw StateError('Private media cannot be downloaded.');
+      }
+      ciphertext=response.bodyBytes;
+    }
+    if(digest.sha256.convert(ciphertext).toString()!=access['sha256_ciphertext']) {
+      throw StateError('Ciphertext checksum mismatch.');
+    }
+    final processor=crypto??OrbitMediaCrypto();
+    final material=await processor.unwrapKey(
+      envelope['wrapped_key_ciphertext'] as String,
+      privateKey:privateKey,publicKey:publicKey);
+    return processor.openInMemory(ciphertext,
+      key:material.key,noncePrefix:material.prefix,
+      ownerId:material.owner,transferId:material.transfer,
+      purpose:material.purpose,variant:material.variant,maxPlainBytes:maxBytes);
+  }
+}
+).hasMatch(hash))throw const FormatException('Invalid ciphertext hash.');
+    final cacheKey='$deviceId|$mediaId|$ownerId|$transferId|$expectedPlainBytes|$hash|${digest.sha256.convert(contentKey)}|${digest.sha256.convert(noncePrefix)}';
+    final cached=_chatPlaybackCache[cacheKey];
+    if(cached!=null&&generation==_chatPlaybackGeneration)return cached;
     final ciphertext=await _fetchChatCiphertext(
-      mediaId,deviceId,maxPlainBytes+262144);
+      mediaId,deviceId,maxPlainBytes+262144,access:access);
     final clear=await (crypto??OrbitMediaCrypto()).openInMemory(ciphertext,
       key:contentKey,noncePrefix:noncePrefix,
       ownerId:ownerId,transferId:transferId,

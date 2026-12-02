@@ -230,10 +230,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients || _scrollController.position.extentAfter<100;
+      final previousIds=_messages.map((m)=>m.id).toSet();
+      final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId
         ?_messages.where((m)=>m.isSending && m.id.startsWith('local-')).toList():<GroupChatMessage>[];
       _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
-      if(nearBottom)_scheduleScrollToBottom();
+      if(nearBottom&&hasNew)_scheduleScrollToBottom();
     }
   }
 
@@ -562,7 +564,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       return;
     }
     try{
-      final images=await _imagePicker.pickMultiImage(imageQuality:90);
+      final images=await _imagePicker.pickMultiImage(imageQuality:85,maxWidth:1440,maxHeight:1440);
       if(!mounted||images.isEmpty)return;
       for(final image in images){
         if(!mounted)return;
@@ -779,6 +781,10 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(15, 17.5, 15, 17.5),
           itemCount: _messages.length + (_loadingOlder ? 1 : 0),
+          findChildIndexCallback:(key){
+            final i=_messages.indexWhere((m)=>GroupChatScreenKeys.message(m.id)==key);
+            return i<0?null:2*(i+(_loadingOlder?1:0));
+          },
           separatorBuilder: (context, index) =>
               const SizedBox(height: _messageGap),
           itemBuilder: (context, index) {

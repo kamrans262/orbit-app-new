@@ -1,4 +1,5 @@
 import '../../realtime/presentation/orbit_realtime_refresh.dart';
+import '../../realtime/data/orbit_realtime_runtime.dart' show OrbitRealtimeRuntime;
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:async';
@@ -44,6 +45,9 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   final OrbitMessagingMediaBridge _media=OrbitMessagingMediaBridge();
   final Map<String,OrbitEncryptedChatMedia> _videoManifests={};
   bool _recoveringMedia=false;
+  bool _syncing=false,_syncAgain=false,_openingVideo=false;
+  int _activeMediaSends=0;
+  DateTime? _lastMediaRecovery;
   List<DirectChatMessage> _messages=const [];
   List<DirectChatMessage> _olderMessages=const [];
   OrbitConversation? _thread;
@@ -78,7 +82,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void initState(){
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles','presence'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_load,fallback:false,minimumInterval:const Duration(seconds:5))..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles','presence'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_load,fallback:false,minimumInterval:const Duration(milliseconds:800),debounce:const Duration(milliseconds:200))..start();
 
     WidgetsBinding.instance.addObserver(this);
     _load();
@@ -91,6 +95,14 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     _timer=Timer.periodic(const Duration(seconds:25),(_){
       if(!mounted || ModalRoute.of(context)?.isCurrent!=true ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
+      final realtime=OrbitRealtimeRuntime.instance;
+      if(OrbitRealtimeRollout.selected && realtime.connected && realtime.allows('messaging')){
+        // Healthy realtime delivers invalidations; no periodic chat reload.
+        final thread=_thread;
+        if(thread!=null&&_cryptoReady)unawaited(_recoverPendingMedia(thread));
+        return;
+      }
+      // Bounded silent fallback when realtime is unavailable.
       if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{unawaited(_load());}
     });
   }
@@ -101,6 +113,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     _epoch++;
     unawaited(_messenger.stopRelay());
     _videoManifests.clear();
+    _media.clearPlaybackCache();
     _timer?.cancel();
     _typingRuntime?.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -109,7 +122,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if(state==AppLifecycleState.resumed){unawaited(_load());_typingRuntime?.request();}
-    else {++_presenceGeneration;if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
+    else {_media.clearPlaybackCache();++_presenceGeneration;if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
   }
   String _time(DateTime date) {
     final local=date.toLocal();
@@ -163,6 +176,38 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   }
 
   Future<void> _load() async {
+    if(!mounted)return;
+    if(_syncing){_syncAgain=true;return;}
+    _syncing=true;
+    try{await _sync();}finally{
+      _syncing=false;
+      if(mounted&&_syncAgain){_syncAgain=false;unawaited(_load());}
+    }
+  }
+
+  Future<void> _recoverPendingMedia(OrbitConversation thread) async {
+    if(!mounted||_recoveringMedia||_activeMediaSends>0)return;
+    final now=DateTime.now();
+    if(_lastMediaRecovery!=null&&now.difference(_lastMediaRecovery!)<const Duration(seconds:25))return;
+    _lastMediaRecovery=now;
+    _recoveringMedia=true;
+    bool published=false;
+    try{
+      for(final pending in await _media.resumePending(thread)){
+        if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
+        try{
+          if(await _messenger.mediaAlreadyQueuedOrPublished(thread,pending)){
+            await _media.acknowledgeStaged(pending);continue;
+          }
+          final result=await _commitStagedMedia(thread,pending);
+          published=published||result.accepted||result.queued;
+        }catch(_){}
+      }
+    }catch(_){}finally{_recoveringMedia=false;}
+    if(mounted&&published)unawaited(_load());
+  }
+
+  Future<void> _sync() async {
     final epoch=++_epoch;
     if(_thread==null && mounted)setState(()=>_loading=true);
     try {
@@ -174,26 +219,6 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         if(_relayWasOffline){await _messenger.stopRelay();_relayWasOffline=false;_lastOutboxRetry=null;}
         else if(_messenger.relayActive){await _messenger.revalidateRelay(thread);}
         await _retryQueuedCiphertext();
-        if(!_recoveringMedia){
-          _recoveringMedia=true;
-          try{
-            // Recover the exact same encrypted upload session after app
-            // restart, with fresh Circle/DM authorization and no plaintext.
-            for(final pending in await _media.resumePending(thread)){
-              try{
-                if(await _messenger.mediaAlreadyQueuedOrPublished(
-                    thread,pending)){
-                  await _media.acknowledgeStaged(pending);
-                  continue;
-                }
-                await _commitStagedMedia(thread,pending);
-              }catch(_){
-                // The encrypted outbox already retains a rejected/uncertain
-                // send. Never report a recovered message as delivered.
-              }
-            }
-          }finally{_recoveringMedia=false;}
-        }
         final history=await _messenger.refresh(thread);
         next=await _renderHistory(history,thread,owner);
         final redacted=_messenger.redactedMessageIds(owner,thread.id);
@@ -210,6 +235,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         _messages=next;_loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure messaging is unavailable.');
       });
+      if(ready)unawaited(_recoverPendingMedia(thread));
       unawaited(_refreshPeerPresence());
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{
@@ -220,7 +246,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
-        _videoManifests.clear();
+        _videoManifests.clear();_media.clearPlaybackCache();
         _error='An encrypted message could not be verified. '
           'It was not acknowledged or deleted. Reconnect to retry safely.';
       });
@@ -247,7 +273,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
-        _videoManifests.clear();
+        _videoManifests.clear();_media.clearPlaybackCache();
         _error='This conversation is unavailable. Reconnect to verify friendship, '
           'device trust and privacy settings.';
       });
@@ -393,28 +419,16 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   }
 
   Future<void> _playVideo(String mediaId) async {
+    if(_openingVideo)return;
+    final manifest=_videoManifests[mediaId];
+    if(manifest==null||!_cryptoReady)return;
+    _openingVideo=true;
     try{
-      final manifest=_videoManifests[mediaId];
-      if(manifest==null)throw const FormatException(
-        'Encrypted video key is unavailable in this chat.');
-      final videoFile=await _media.openVideo(manifest);
-      if(!mounted){
-        if(await videoFile.exists())await videoFile.delete();
-        return;
-      }
-      try{
-        await _messenger.stopRelay();
-        if(!mounted)return;
-        await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
-          builder:(_)=>OrbitPrivateChatVideoViewer(file:videoFile)));
-      }finally{
-        // The viewer normally deletes on close; also cover a failed route.
-        if(await videoFile.exists())await videoFile.delete();
-      }
-    }catch(_){
-      if(mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content:Text('Encrypted video could not be verified or played.')));
-    }
+      await _messenger.stopRelay();
+      if(!mounted)return;
+      await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+        builder:(_)=>OrbitPrivateChatVideoViewer(loadFile:()=>_media.openVideo(manifest))));
+    }finally{_openingVideo=false;}
   }
 
   Future<void> _more() async {
@@ -470,6 +484,9 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     if(thread==null || !_cryptoReady){
       throw OrbitIdentityException('Encrypted messaging is unavailable.',503);
     }
+    final mediaSend=const [DirectChatMessageType.sentImage,DirectChatMessageType.futureVideo,DirectChatMessageType.sentAudio].contains(message.type);
+    if(mediaSend)_activeMediaSends++;
+    try{
     OrbitMessagingSendResult result;
     if(message.type==DirectChatMessageType.sentImage){
       final path=message.imageUrl;
@@ -526,6 +543,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     if(mounted)WidgetsBinding.instance.addPostFrameCallback((_){
       if(mounted)unawaited(_load());
     });
+    }finally{if(mediaSend)_activeMediaSends--;}
   }
 
   Future<void> _react(String id,String? selected,Map<String,int> counts) async {

@@ -84,24 +84,11 @@ class _ChatInputBarState extends State<ChatInputBar> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               _AttachmentTile(
-                icon: Icons.image_outlined,
-                label: 'Single image',
-                onTap: widget.onPickSingleImage == null
-                    ? null
-                    : () => Navigator.pop(
-                        sheetContext,
-                        _GroupAttachmentChoice.singleImage,
-                      ),
-              ),
-              _AttachmentTile(
                 icon: Icons.photo_library_outlined,
-                label: 'Multiple images',
-                onTap: widget.onPickMultipleImages == null
-                    ? null
-                    : () => Navigator.pop(
-                        sheetContext,
-                        _GroupAttachmentChoice.multipleImages,
-                      ),
+                label: 'Images',
+                onTap: widget.onPickMultipleImages == null && widget.onPickSingleImage == null
+                    ? null : () => Navigator.pop(sheetContext,
+                      widget.onPickMultipleImages!=null?_GroupAttachmentChoice.multipleImages:_GroupAttachmentChoice.singleImage),
               ),
               _AttachmentTile(
                 icon: Icons.sentiment_satisfied_alt_rounded,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/app_typography.dart';
 import 'chat_media_image.dart';
+import 'chat_image_viewer.dart';
 
 class SingleImageMessage extends StatelessWidget {
   const SingleImageMessage({
@@ -33,7 +34,7 @@ class SingleImageMessage extends StatelessWidget {
             : CrossAxisAlignment.start,
         children: <Widget>[
           GestureDetector(
-            onTap: onTap,
+            onTap: onTap ?? (source.trim().isEmpty&&(bytes==null||bytes!.isEmpty)?null:()=>openChatImage(context,source:source,bytes:bytes)),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: SizedBox(

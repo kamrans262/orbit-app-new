@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
 
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -374,13 +375,13 @@ class OrbitMessagingMediaBridge {
       final ownDevices=await _keys.discover(audienceKind:'only_me',
         purpose:'message',recipientIds:[owner]);
       final userDevices=<OrbitMediaRecipient>[];
-      for(final peer in recipients){
+      for(var i=0;i<recipients.length;i+=100){
         userDevices.addAll(await _keys.discover(
           audienceKind:fresh.kind=='circle'
             ?'selected_circles':'selected_friends',
           purpose:'message',
           circleId:fresh.kind=='circle'?fresh.circleId:null,
-          recipientIds:[peer]));
+          recipientIds:recipients.skip(i).take(100).toList()));
       }
       final receipt=await _media.upload(sealed,
         kind:kind=='voice'?'audio':kind,mime:mime,durationMs:durationMs);
@@ -467,7 +468,7 @@ class OrbitMessagingMediaBridge {
         'orbit_m13_'+transfer+'.cipher');
       try {
         if(kind=='image') {
-          final clean=OrbitMediaCrypto.preparePhoto(
+          final clean=await compute(_prepareChatPhoto,
             Uint8List.fromList(await original.readAsBytes()));
           sealed=await _crypto.sealBytes(clean.jpeg,
             destination:encrypted,ownerId:owner,
@@ -606,6 +607,8 @@ class OrbitMessagingMediaBridge {
       expectedPlainBytes:material.plainBytes,destination:destination);
   }
 
+  void clearPlaybackCache()=>_media.clearChatPlaybackCache();
+
   Future<Uint8List> open(OrbitEncryptedChatMedia manifest) async {
     final device=await _identity.trustedMediaDevice();
     final maxBytes=switch(manifest.kind){
@@ -629,3 +632,5 @@ class OrbitMessagingMediaBridge {
       maxPlainBytes:maxBytes);
   }
 }
+
+OrbitPreparedPhoto _prepareChatPhoto(Uint8List bytes)=>OrbitMediaCrypto.preparePhoto(bytes);

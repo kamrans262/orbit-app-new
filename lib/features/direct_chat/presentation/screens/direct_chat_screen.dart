@@ -250,9 +250,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void didUpdateWidget(covariant DirectChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.messages, widget.messages)) {
+      final nearBottom=!_scrollController.hasClients||_scrollController.position.extentAfter<100;
+      final previousIds=_messages.map((m)=>m.id).toSet();
+      final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
         ?_messages.where((m)=>m.deliveryStatus==DirectChatDeliveryStatus.sending && m.id.startsWith('local-')).toList():<DirectChatMessage>[];
       _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
+      if(nearBottom&&hasNew)_scrollToLatest();
     }
   }
 
@@ -455,18 +459,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               _AttachmentTile(
-                icon: Icons.image_outlined,
-                label: 'Single image',
-                onTap: () =>
-                    Navigator.pop(sheetContext, _AttachmentChoice.singleImage),
-              ),
-              _AttachmentTile(
                 icon: Icons.photo_library_outlined,
-                label: 'Multiple images',
-                onTap: () => Navigator.pop(
-                  sheetContext,
-                  _AttachmentChoice.multipleImages,
-                ),
+                label: 'Images',
+                onTap: () => Navigator.pop(sheetContext,_AttachmentChoice.multipleImages),
               ),
               _AttachmentTile(
                 icon: Icons.sentiment_satisfied_alt_rounded,
@@ -553,7 +548,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Future<void> _pickMultipleImages() async {
     try {
-      final images = await _imagePicker.pickMultiImage(imageQuality: 90);
+      final images = await _imagePicker.pickMultiImage(imageQuality: 85,maxWidth:1440,maxHeight:1440);
       if (!mounted || images.isEmpty) return;
       final paths = images.map((image) => image.path).toList(growable: false);
       final message = _newMine(
@@ -1098,7 +1093,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     ),
                   ),
                 );
-              }, childCount: (_messages.length * 2) - 1),
+              }, childCount: (_messages.length * 2) - 1,
+                findChildIndexCallback:(key){final i=_messages.indexWhere((m)=>DirectChatScreenKeys.message(m.id)==key);return i<0?null:i*2;}),
             ),
           ),
       ],
