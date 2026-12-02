@@ -13,6 +13,7 @@ class ProfileData {
     this.imagePath,
     this.imageUrl,
     this.imageBytes,
+    this.avatarMediaId,
   });
 
   final String id;
@@ -25,6 +26,7 @@ class ProfileData {
   final String? imageUrl;
   /// Owner-only M6 avatar decrypted in RAM, not a public URL.
   final Uint8List? imageBytes;
+  final String? avatarMediaId;
   final List<ProfileMomentData> moments;
 }
 

@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import '../../../realtime/data/orbit_realtime_contract.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
@@ -189,12 +190,9 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 14),
             child: Column(children: [
-              const CircleAvatar(
-                radius: 30,
-                backgroundColor: Color(0xFFF2EAFE),
-                child: Icon(Icons.person_outline_rounded,
-                    size: 30, color: AppColors.primaryEnd),
-              ),
+              ClipOval(child:SizedBox.square(dimension:60,child:OrbitAuthorizedAvatarImage(mediaId:member.avatarMediaId,
+                fallback:const CircleAvatar(radius:30,backgroundColor:Color(0xFFF2EAFE),
+                  child:Icon(Icons.person_outline_rounded,size:30,color:AppColors.primaryEnd))))),
               const SizedBox(height: 12),
               Text(member.name, textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -379,7 +377,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
             OrbitPresenceRuntime.instance.member(widget.circleId,p.id)
                 ?.labelAt(DateTime.now()),
         ].whereType<String>().join(' • '),
-        imagePath:null,
+        imagePath:null,avatarMediaId:p.avatarMediaId,
         isFavorite:_favorites?.contains('person:${p.id}')==true,
         onFavoriteTap:p.id==_owner||_favorites==null||_savingFavorite?null:(m)=>unawaited(_saveFavorite('person',m.id,m.isFavorite)),
         onTap:()=>_memberPreview(p),
@@ -389,6 +387,8 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
         ?<CircleGroupData>[
           CircleGroupData(id:_circle!.id,name:'Circle Chat',
             memberCount:_members.length,memberAvatars:const [],
+             memberAvatarMediaIds:_members.take(3).map((p)=>p.avatarMediaId).toList(),
+             memberAvatarNames:_members.take(3).map((p)=>p.name).toList(),
             isFavorite:_favorites?.contains('group:${_circle!.id}')==true,
             onFavoriteTap:_favorites==null||_savingFavorite?null:(g)=>unawaited(_saveFavorite('group',g.id,g.isFavorite)),
             onTap:()=>OrbitMessagingNavigation.openCircle(context,

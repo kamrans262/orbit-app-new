@@ -1,3 +1,4 @@
+import 'orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_typography.dart';
@@ -189,7 +190,7 @@ class _ProfileAvatar extends StatelessWidget {
     return ClipOval(
       child: SizedBox.square(
         dimension: 80,
-        child: initialsFallback &&
+        child: OrbitAuthorizedAvatarImage(mediaId:profile.avatarMediaId,fallback:initialsFallback &&
                 profile.imagePath == null &&
                 profile.imageUrl == null &&
                 profile.imageBytes == null
@@ -216,7 +217,7 @@ class _ProfileAvatar extends StatelessWidget {
                 height: 80,
                 fit: BoxFit.cover,
                 fallbackAspectRatio: 1,
-              ),
+              )),
       ),
     );
   }

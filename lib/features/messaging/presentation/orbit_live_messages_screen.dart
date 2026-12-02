@@ -89,11 +89,15 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
         if(!data.hasMore)break;
       }
       final circleNames=<String,String>{};
+      final circlePhotos=<String,String?>{};
       for(var page=1;page<=10;page++){
         final data=await _circles.list(page:page);
-        for(final circle in data.items)circleNames[circle.id]=circle.name;
+        for(final circle in data.items){circleNames[circle.id]=circle.name;
+          circlePhotos[circle.id]=circle.avatarMembers.where((p)=>p.avatarMediaId!=null).firstOrNull?.avatarMediaId;
+        }
         if(!data.hasMore)break;
       }
+      final friendPhotos={for(final p in friends)p.id:p.avatarMediaId};
       final friendNames=<String,String>{
         for(final p in friends)p.id:p.name,
       };
@@ -111,7 +115,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
         if(!circle && c.peerId!=null)seenUsers.add(c.peerId!);
         byId[key]=c;
         result.add(FriendMemberData(
-          id:key,name:name,imagePath:null,
+          id:key,name:name,imagePath:null,avatarMediaId:circle?circlePhotos[c.circleId]:friendPhotos[c.peerId],
           status:(circle?'Circle Chat':'Direct Chat')+
             (c.unreadEnvelopes>0
               ?' · '+c.unreadEnvelopes.toString()+' pending encrypted messages'
@@ -123,7 +127,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
         final key='friend:'+friend.id;
         newNames[key]=friend.name;
         result.add(FriendMemberData(
-          id:key,name:friend.name,imagePath:null,
+          id:key,name:friend.name,imagePath:null,avatarMediaId:friend.avatarMediaId,
           status:'Friend · Start a private conversation',
         ));
       }

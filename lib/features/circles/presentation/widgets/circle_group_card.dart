@@ -46,7 +46,7 @@ class CircleGroupCard extends StatelessWidget {
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: OverlappingAvatarStack(
-                          avatars: data.memberAvatars,
+                          avatars: data.memberAvatars,avatarMediaIds:data.memberAvatarMediaIds,avatarNames:data.memberAvatarNames,
                           memberCount: data.memberCount,
                           maxVisible: 3,
                         ),

@@ -383,6 +383,8 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         id: circle.id, name: circle.name,
         memberCount: _offline ? 0 : circle.memberCount,
         memberAvatars: const <String?>[],
+         memberAvatarMediaIds:_offline?const []:circle.avatarMembers.map((p)=>p.avatarMediaId).toList(),
+         memberAvatarNames:_offline?const []:circle.avatarMembers.map((p)=>p.name).toList(),
         isFavorite:!_offline&&_favorites?.contains('circle:${circle.id}')==true,
       )).toList(growable: false),
       viewState: _busy ? CircleListViewState.loading

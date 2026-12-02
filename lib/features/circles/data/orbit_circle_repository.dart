@@ -16,6 +16,7 @@ class OrbitCircle {
     this.expiresAt,
     this.lifecycleState = 'active',
     this.capabilities = const <String, bool>{},
+    this.avatarMembers=const [],
   });
   final String id;
   final String name;
@@ -28,6 +29,7 @@ class OrbitCircle {
   final DateTime? expiresAt;
   final String lifecycleState;
   final Map<String, bool> capabilities;
+  final List<OrbitCircleMember> avatarMembers;
 
   bool can(String key) => capabilities[key] == true;
   factory OrbitCircle.fromJson(Map<String, dynamic> data) {
@@ -38,12 +40,13 @@ class OrbitCircle {
     final rawCaps = data['capabilities'];
     return OrbitCircle(
       id: id, name: name, ownerId: data['owner_id'] as String? ?? '',
-      role: data['role'] as String? ?? 'member',
+      role: data['role'] as String? ?? 'member',avatarMediaId:data['avatar_media_id'] as String?,
       memberCount: (data['member_count'] as num?)?.toInt() ?? 0,
       revision: (data['revision'] as num?)?.toInt() ?? 0,
       iconKey: data['icon_key'] as String?, colorValue: data['color_value'] as String?,
       expiresAt:DateTime.tryParse(data['expires_at'] as String? ?? ''),
       lifecycleState:data['lifecycle_state'] as String? ?? 'active',
+      avatarMembers:(data['avatar_members'] as List? ?? const []).whereType<Map>().map((m)=>OrbitCircleMember.fromJson(Map<String,dynamic>.from(m))).toList(),
       capabilities: rawCaps is Map ? rawCaps.map((k, v) =>
         MapEntry(k.toString(), v == true)) : const <String, bool>{},
     );
@@ -52,8 +55,9 @@ class OrbitCircle {
 
 class OrbitCircleMember {
   const OrbitCircleMember({required this.id, required this.name,
-    required this.username, required this.role});
+    required this.username, required this.role,this.avatarMediaId});
   final String id, name, username, role;
+  final String? avatarMediaId;
   factory OrbitCircleMember.fromJson(Map<String, dynamic> data) =>
       OrbitCircleMember(
         id: data['id'] as String,

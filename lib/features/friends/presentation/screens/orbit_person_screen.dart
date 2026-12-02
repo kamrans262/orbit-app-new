@@ -311,7 +311,7 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
     friendView: true,
     profile: ProfileData(
       id: _person.id,
-      name: _person.name,
+      name: _person.name,avatarMediaId:_error==null?_person.avatarMediaId:null,
       bio: [if(_person.username.isNotEmpty)'@${_person.username}',
       if(_error==null&&_person.presence?.labelAt(DateTime.now())!=null)
         _person.presence!.labelAt(DateTime.now())!,

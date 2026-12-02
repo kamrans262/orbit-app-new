@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 class OverlappingAvatarStack extends StatelessWidget {
   const OverlappingAvatarStack({
     required this.avatars,
+    this.avatarMediaIds=const [],this.avatarNames=const [],
     required this.memberCount,
     required this.maxVisible,
     this.avatarSize = 36,
@@ -15,6 +17,8 @@ class OverlappingAvatarStack extends StatelessWidget {
   });
 
   final List<String?> avatars;
+  final List<String?> avatarMediaIds;
+  final List<String> avatarNames;
   final int memberCount;
   final int maxVisible;
   final double avatarSize;
@@ -66,7 +70,8 @@ class OverlappingAvatarStack extends StatelessWidget {
                   child: _AvatarBubble(
                     imagePath: index < avatars.length ? avatars[index] : null,
                     size: avatarSize,
-                    fallbackLabel: '${index + 1}',
+                    mediaId:index<avatarMediaIds.length?avatarMediaIds[index]:null,
+                    fallbackLabel:index<avatarNames.length&&avatarNames[index].trim().isNotEmpty?avatarNames[index].trim().characters.first.toUpperCase():'${index + 1}',
                     borderColor: borderColor,
                   ),
                 ),
@@ -90,12 +95,14 @@ class OverlappingAvatarStack extends StatelessWidget {
 class _AvatarBubble extends StatelessWidget {
   const _AvatarBubble({
     required this.imagePath,
+    this.mediaId,
     required this.size,
     required this.fallbackLabel,
     required this.borderColor,
   });
 
   final String? imagePath;
+  final String? mediaId;
   final double size;
   final String fallbackLabel;
   final Color borderColor;
@@ -111,10 +118,10 @@ class _AvatarBubble extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: ClipOval(
-        child: _AvatarImage(
+        child: OrbitAuthorizedAvatarImage(mediaId:mediaId,fallback:_AvatarImage(
           imagePath: imagePath,
           fallbackLabel: fallbackLabel,
-        ),
+        )),
       ),
     );
   }
