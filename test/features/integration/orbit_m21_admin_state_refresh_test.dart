@@ -58,9 +58,14 @@ void main(){
     await tester.tap(find.text('Load more'));
     await tester.pump();
     repo.paused=true;
-    // Existing lifecycle refresh is authoritative, even while a page is pending.
+    // Resuming the same account retains its loaded list. A user-initiated
+    // pull refresh is authoritative even while an older page is pending.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Current notice'),findsOneWidget);
+    expect(find.text('No notifications'),findsNothing);
+    await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
     await tester.pumpAndSettle();
     expect(find.text('No notifications'),findsOneWidget);
     repo.oldPage.complete(OrbitNotificationPage([_notice('Stale notice')],null));
