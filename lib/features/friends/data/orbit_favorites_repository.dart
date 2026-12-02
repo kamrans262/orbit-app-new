@@ -27,3 +27,15 @@ class OrbitFavoritesRepository {
       throw const FormatException('Favorite not confirmed.');
   }
 }
+
+/// Stable favorite-first ordering without shuffling either partition.
+List<T> orbitFavoritesFirst<T>(Iterable<T> values,bool Function(T) favorite){
+  final first=<T>[],rest=<T>[];
+  for(final item in values){(favorite(item)?first:rest).add(item);}
+  return [...first,...rest];
+}
+Set<String> orbitUpdatedFavorites(Set<String>? previous,String kind,String id,bool value){
+  final next=Set<String>.of(previous??const <String>{});
+  if(value){next.add('$kind:$id');}else{next.remove('$kind:$id');}
+  return next;
+}
