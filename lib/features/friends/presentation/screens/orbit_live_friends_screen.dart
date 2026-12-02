@@ -1,3 +1,4 @@
+import '../../../../core/orbit_read_failure.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -71,7 +72,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     }
   }
   bool _outage(Object e) => e is OrbitIdentityException &&
-      (e.statusCode == null || e.statusCode! >= 500);
+      orbitTemporaryReadFailure(e);
 
   Future<void> _load({bool reset = false}) async {
     if (_busy) return;
@@ -79,16 +80,24 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     setState(() { _busy = true; _error = null; });
     try {
       final result = await _repo.friends(page: reset ? 1 : _page + 1);
+      final loaded=<OrbitPerson>[...result.items];
+      var last=result;
+      if(reset){
+        final previousPage=_page;
+        for(var page=2;page<=previousPage&&last.hasMore;page++){
+          last=await _repo.friends(page:page);loaded.addAll(last.items);
+        }
+      }
       Set<String>? favorites;
       try{favorites=await _favoriteRepo.load();}catch(_){}
       if (!mounted || epoch != _epoch) return;
       setState(() {
-        _favorites=favorites;
+        _favorites=favorites??_favorites;
         if (reset) _people.clear();
         final known = _people.map((p) => p.id).toSet();
-        _people.addAll(result.items.where((p) => known.add(p.id)));
-        _hasMore = result.hasMore;
-        _page = result.page;
+        _people.addAll(loaded.where((p) => known.add(p.id)));
+        _hasMore = last.hasMore;
+        _page = last.page;
         _revision = result.revision;
         _offline = false;
       });
@@ -102,10 +111,10 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
         try { cached = await _store.read(); } catch (_) { cached = null; }
         if (!mounted || epoch != _epoch) return;
         setState(() {
-          _people..clear()..addAll(cached?.people ?? const <OrbitPerson>[]);
-          _offline = cached != null;
+          if(cached!=null){_people..clear()..addAll(cached.people);}
+          _offline = true;
           _hasMore = false;
-          _error = cached == null
+          _error = cached == null&&_people.isEmpty
               ? 'Friends unavailable. Reconnect to verify your session.'
               : null;
         });
@@ -130,13 +139,11 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       final revision = await _repo.currentRevision();
       if (!mounted || _busy) return;
       if (revision != _revision) {
-        setState(() { _people.clear(); _hasMore = false; });
-        await _store.clear();
         await _load(reset: true);
       }
     } on OrbitIdentityException catch (failure) {
       if (!mounted) return;
-      if (failure.statusCode != null && failure.statusCode! < 500) {
+      if (!orbitTemporaryReadFailure(failure)) {
         await _store.clear();
         if (!mounted) return;
         setState(() {
@@ -162,8 +169,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     setState(()=>_savingFavorite=true);
     try{
       await _favoriteRepo.save('person',p.id,p.isFavorite);
-      final next=await _favoriteRepo.load();
-      if(mounted)setState(()=>_favorites=next);
+      if(mounted)setState(()=>_favorites=orbitUpdatedFavorites(_favorites,'person',p.id,p.isFavorite));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Favorite could not be saved. Please retry.')));}
     finally{if(mounted)setState(()=>_savingFavorite=false);}
   }
@@ -171,7 +177,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
   @override
   Widget build(BuildContext context) => FriendsScreen(
     liveMode: true, offlineStale: _offline,
-    friends: _people.map((p) => FriendMemberData(
+    friends: orbitFavoritesFirst(_people,(p)=>_favorites?.contains('person:${p.id}')==true).map((p) => FriendMemberData(
       id: p.id, name: p.name,
       status: p.username.isEmpty ? 'Orbit friend' : '@' + p.username,
       imagePath: null,avatarMediaId:_offline?null:p.avatarMediaId,

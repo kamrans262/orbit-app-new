@@ -1,3 +1,4 @@
+import '../../../../core/orbit_read_failure.dart';
 import '../../../realtime/data/orbit_realtime_contract.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
@@ -102,18 +103,18 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load();
+    if (state == AppLifecycleState.resumed) _load(silent:true);
   }
 
   bool _networkError(Object e) =>
       e is OrbitIdentityException &&
-      (e.statusCode == null || e.statusCode! >= 500);
+      orbitTemporaryReadFailure(e);
 
   Future<void> _load({bool silent = false}) async {
     if(silent && _revalidating) return;
     if(silent) _revalidating=true;
     final current = ++_serial;
-    if (!silent && mounted) setState(() {_busy = true; _error = null;});
+    if (!silent && mounted) setState(() {_busy = _circles.isEmpty; _error = null;});
     try {
       final items = <OrbitCircle>[];
       for (var page = 1; page <= 20; page++) {
@@ -136,7 +137,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
       try{favorites=await _favoriteRepo.load();}catch(_){}
       if (!mounted || current != _serial) return;
       setState(() {
-        _favorites=favorites;
+        _favorites=favorites??_favorites;
         _hasArchivedCircles=hasArchivedCircles;
         _circles = items;
         _offline = false;
@@ -155,10 +156,10 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         try { cached = await _store.read(); } catch (_) {}
         if (!mounted || current != _serial) return;
         setState(() {
-          _circles = cached?.circles ?? const [];
-          _offline = cached != null;
+          if(cached!=null)_circles=cached.circles;
+          _offline = true;
           _hasArchivedCircles=false;
-          _error = cached == null
+          _error = cached == null&&_circles.isEmpty
             ? 'Unable to verify Circles. Reconnect and try again.' : null;
           _busy = false;
         });
@@ -359,8 +360,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
     setState(()=>_savingFavorite=true);
     try{
       await _favoriteRepo.save('circle',circle.id,circle.isFavorite);
-      final next=await _favoriteRepo.load();
-      if(mounted)setState(()=>_favorites=next);
+      if(mounted)setState(()=>_favorites=orbitUpdatedFavorites(_favorites,'circle',circle.id,circle.isFavorite));
     }catch(_){_notify('Favorite could not be saved. Please retry.');}
     finally{if(mounted)setState(()=>_savingFavorite=false);}
   }
@@ -379,7 +379,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
           style: TextStyle(fontFamily: AppTypography.fontFamily,fontSize:12)),
       ),
     Expanded(child: CircleListScreen(
-      circles: _circles.map((circle) => CircleGroupData(
+      circles: orbitFavoritesFirst(_circles,(c)=>_favorites?.contains('circle:${c.id}')==true).map((circle) => CircleGroupData(
         id: circle.id, name: circle.name,
         memberCount: _offline ? 0 : circle.memberCount,
         memberAvatars: const <String?>[],

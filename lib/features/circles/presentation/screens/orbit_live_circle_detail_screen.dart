@@ -1,3 +1,4 @@
+import '../../../../core/orbit_read_failure.dart';
 import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import '../../../realtime/data/orbit_realtime_contract.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
@@ -110,14 +111,14 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(state == AppLifecycleState.resumed) _refresh();
+    if(state == AppLifecycleState.resumed) _refresh(silent:true);
   }
 
   Future<void> _refresh({bool silent = false}) async {
     if(silent && _revalidating)return;
     if(silent) _revalidating=true;
     final epoch=++_epoch;
-    if(!silent && mounted) setState(() {_loading=true;_error=null;});
+    if(!silent && mounted) setState(() {_loading=_circle==null;_error=null;});
     try {
       final circle=await _repo.detail(widget.circleId);
       final members=<OrbitCircleMember>[];
@@ -130,12 +131,13 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
       final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
       try{favorites=await _favoriteRepo.load();}catch(_){}
       if(!mounted || epoch!=_epoch) return;
-      setState(() {_circle=circle; _members=members; _loading=false;_favorites=favorites;_owner=owner;});
+      setState(() {_circle=circle; _members=members; _loading=false;_favorites=favorites??_favorites;_owner=owner;_error=null;});
       if (OrbitPresenceRollout.enabled && OrbitPresenceRuntime.instance.started) {
         unawaited(OrbitPresenceRuntime.instance.watch(widget.circleId));
       }
-    } catch (_) {
+    } catch (error) {
       if(!mounted || epoch!=_epoch) return;
+      if(orbitTemporaryReadFailure(error)&&_circle!=null){setState(()=>_loading=false);return;}
       setState(() {
         _circle=null;_members=const [];
         if (OrbitPresenceRollout.enabled) {
@@ -360,8 +362,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
     setState(()=>_savingFavorite=true);
     try{
       await _favoriteRepo.save(kind,id,value);
-      final next=await _favoriteRepo.load();
-      if(mounted)setState(()=>_favorites=next);
+      if(mounted)setState(()=>_favorites=orbitUpdatedFavorites(_favorites,kind,id,value));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Favorite could not be saved. Please retry.')));}
     finally{if(mounted)setState(()=>_savingFavorite=false);}
   }
@@ -369,7 +370,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
   @override
   Widget build(BuildContext context) => FriendDetailsScreen(
       circleName: _circle?.name ?? 'Circle',
-      members: _members.map((p) => FriendMemberData(
+      members: orbitFavoritesFirst(_members,(p)=>_favorites?.contains('person:${p.id}')==true).map((p) => FriendMemberData(
         id:p.id,name:p.name,
         status: [
           p.username.isEmpty ? p.role : '@${p.username} • ${p.role}',
