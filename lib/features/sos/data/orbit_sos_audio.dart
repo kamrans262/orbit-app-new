@@ -14,6 +14,7 @@ class OrbitSosAudioCapture {
   final AudioRecorder _recorder=AudioRecorder();
   final Completer<void> _finish=Completer<void>();
   bool _cancelled=false;
+  bool get cancelled=>_cancelled;
   void cancel(){
     _cancelled=true;
     if(!_finish.isCompleted)_finish.complete();

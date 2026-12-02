@@ -66,6 +66,27 @@ void main() {
     expect(find.text('Live map not connected'), findsOneWidget);
   });
 
+  testWidgets('Responder action remains fully visible on compact screens', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320,568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var acknowledged=false;
+    await tester.pumpWidget(MaterialApp(home:SosResponderMapScreen(
+      session:const SosResponderSession(id:'incident',serverConfirmed:true,
+        originatorName:'Contact',circleName:'Private SOS',status:'active',
+        responders:[],isOriginator:false),
+      mapUnavailableLabel:'No active location share',
+      onEngage:(_)async{acknowledged=true;return true;},
+    )));
+    await tester.pumpAndSettle();
+    final action=find.byKey(SosResponderMapKeys.engageButton);
+    expect(action.hitTestable(),findsOneWidget);
+    expect(tester.getBottomRight(action).dy,lessThanOrEqualTo(568));
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(acknowledged,true);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('320x568 preview is scroll-safe', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 568));
     addTearDown(() => tester.binding.setSurfaceSize(null));

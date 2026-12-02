@@ -29,7 +29,7 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   late final OrbitSosRepository _repo=widget.repository??OrbitSosRepository();
   OrbitSosIncident? _incident;
   OrbitSosLocation? _location;
-  Timer? _timer;
+  Timer? _timer,_locationExpiry;
   String? _owner;
   String? _error;
   int _epoch=0;
@@ -59,12 +59,12 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   void dispose(){
     _m25Refresh?.dispose();
     _foreground=false;_capture?.cancel();unawaited(_playDone?.cancel());unawaited(_player.dispose());
-_epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
+_epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.paused || state==AppLifecycleState.hidden ||
         state==AppLifecycleState.inactive){
-      ++_epoch;_foreground=false;_capture?.cancel();unawaited(_stopPlayback());
+      ++_epoch;_foreground=false;_locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
       if(mounted)setState((){_location=null;_incident=null;_loading=true;_hasAudio=false;});
     }else if(state==AppLifecycleState.resumed){_foreground=true;unawaited(_refresh());}
   }
@@ -82,7 +82,14 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       if(incident.status!='active'||incident.role!='initiator')_capture?.cancel();
       final hasAudio=incident.role=='initiator' && await OrbitSosAudioVault.exists(owner,incident.id).catchError((Object _) => false);
-      if(!mounted||request!=_epoch||!_foreground||await _repo.owner()!=owner)return;
+      final currentOwner=await _repo.owner();
+      if(!mounted||request!=_epoch||!_foreground||currentOwner!=owner)return;
+      _locationExpiry?.cancel();
+      final remaining=location?.expiresAt.difference(DateTime.now());
+      if(remaining!=null&&remaining<=Duration.zero)location=null;
+      if(location!=null&&remaining!=null){
+        _locationExpiry=Timer(remaining,(){if(mounted)setState(()=>_location=null);});
+      }
       setState((){_owner=owner;_incident=incident;_location=location;
         _error=null;_loading=false;_hasAudio=hasAudio;});
       if(widget.startRecording&&!_captureRequested&&!hasAudio&&incident.status=='active'&&incident.role=='initiator'&&incident.recordingConsented){
@@ -91,14 +98,14 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
       }
     }catch(_) {
       if(!mounted||request!=_epoch)return;
-      _capture?.cancel();unawaited(_stopPlayback());
+      _locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
       setState((){_location=null;_incident=null;_owner=null;_hasAudio=false;
         _loading=false;_error='SOS status could not be verified. Reconnect and retry.';});
     }
   }
 
   bool _audioAuthorized(String owner,String id,{bool active=false})=>mounted&&_foreground&&
-    _owner==owner&&_incident?.id==id&&_incident?.role=='initiator'&&
+    ModalRoute.of(context)?.isCurrent==true&&_owner==owner&&_incident?.id==id&&_incident?.role=='initiator'&&
     (!active||_incident?.status=='active');
 
   Future<void> _record(String owner,String id) async {
@@ -113,7 +120,7 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
         if(await _repo.owner()!=owner||!_audioAuthorized(owner,id,active:true))return;
         final current=await _repo.incident(id);
         if(current.role!='initiator'||current.status!='active'||!current.recordingConsented)return;
-        await OrbitSosAudioVault.save(owner,id,bytes,valid:()=>_audioAuthorized(owner,id,active:true)&&identical(_capture,capture));
+        await OrbitSosAudioVault.save(owner,id,bytes,valid:()=>!capture.cancelled&&_audioAuthorized(owner,id,active:true)&&identical(_capture,capture));
         if(_audioAuthorized(owner,id))setState(()=>_hasAudio=true);
       }finally{bytes.fillRange(0,bytes.length,0);}
     }catch(_){if(mounted)setState(()=>_audioStatus='Recording could not be saved on this device');}
@@ -172,7 +179,7 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
         ?await _repo.resolve(fresh.id,fresh.revision)
         :await _repo.cancel(fresh.id,fresh.revision);
       if(!mounted||await _repo.owner()!=owner)return false;
-      ++_epoch;_capture?.cancel();unawaited(_stopPlayback());
+      ++_epoch;_locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
       setState((){_incident=updated;_location=null;});
       return updated.status==(resolve?'resolved':'cancelled');
     }catch(_){if(mounted)unawaited(_refresh());return false;}
@@ -192,17 +199,25 @@ _epoch++;_timer?.cancel();WidgetsBinding.instance.removeObserver(this);super.dis
   }
 
   SosResponderSession _toSession(OrbitSosIncident incident) {
-    final records=incident.responders.map((r)=>SosResponderPerson(
-      id:r.id,name:r.name,status:r.state=='acknowledged'
-        ?'Acknowledged SOS':'Awaiting acknowledgement',
-    )).toList(growable:false);
+    // The server intentionally withholds the other responders' identities
+    // from recipients. Display only their own verified response instead.
+    final records=incident.role=='responder'
+      ?<SosResponderPerson>[
+        if(incident.myResponse!=null)SosResponderPerson(id:_owner??'self',name:'You',
+          status:incident.myResponse=='acknowledged'?'Acknowledged SOS':
+            incident.status=='active'?'Awaiting your acknowledgement':'SOS closed'),
+      ]
+      :incident.responders.map((r)=>SosResponderPerson(
+        id:r.id,name:r.name,status:r.state=='acknowledged'
+          ?'Acknowledged SOS':incident.status=='active'?'Awaiting acknowledgement':'Not acknowledged before closure',
+      )).toList(growable:false);
     return SosResponderSession(id:incident.id,serverConfirmed:incident.serverAccepted,
       originatorName:incident.role=='initiator'?'You':incident.initiatorName,
       circleName:'Private SOS',status:incident.status,
       responders:records,isOriginator:incident.role=='initiator',
       deliveryLabel:incident.deliveryDescription,
       recordingLabel:incident.role=='initiator'?(_recording?'Recording audio on this device (up to 10 seconds)':_audioStatus??(_hasAudio?'Recording saved privately on this device':incident.recordingConsented?'Recording not available on this device':'Not recording')):'No audio shared with responders',
-      locationLabel:_location!=null ?'Shared location verified by SOS service'
+      locationLabel:_location!=null ?'Last shared location verified by SOS service'
         :incident.locationActive?'Location unavailable or access revoked':'No active location share');
   }
 

@@ -226,10 +226,10 @@ class _OrbitLiveSosScreenState extends State<OrbitLiveSosScreen>
       }
       final incident=await _repo.retry(intent);
       if(!mounted)return;
-      setState(()=>_unconfirmed=null);
+      final record=incident.recordingConsented&&_recordingConsent;
+      setState((){_unconfirmed=null;_recordingConsent=false;});
       await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
-        builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:incident.id,repository:_repo,startRecording:incident.recordingConsented&&_recordingConsent)));
-      if(mounted)setState(()=>_recordingConsent=false);
+        builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:incident.id,repository:_repo,startRecording:record)));
     }catch(_){_notify('SOS still not confirmed. Contact local emergency services directly if needed.');}
     finally{_requestBusy=false;}
   }

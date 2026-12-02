@@ -310,7 +310,7 @@ class OrbitIdentityClient {
         // M16: never carry a previous account's encrypted uncertain SOS
         // request/coordinates into another identity session.
         try { await OrbitSosPendingVault().clear(); } catch (_) {}
-    try { await OrbitSosAudioVault.clear(); } catch (_) {}
+        try { await OrbitSosAudioVault.clear(); } catch (_) {}
         try { await OrbitModerationPendingVault().clearAll(); } catch (_) {}
         if(lastUser != null && lastUser.isNotEmpty) {
           try { await OrbitMediaOutbox().purge(lastUser); }
