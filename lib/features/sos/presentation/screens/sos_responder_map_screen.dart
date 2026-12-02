@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -510,7 +511,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                 ),
                 child: Row(
                   children: <Widget>[
-                    CircleAvatar(
+                    ClipOval(child:SizedBox.square(dimension:44,child:OrbitAuthorizedAvatarImage(mediaId:null,personId:person.id,fallback:CircleAvatar(
                       radius: 22,
                       backgroundColor: const Color(0xFF303448),
                       child: Text(
@@ -521,7 +522,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
+                    )))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

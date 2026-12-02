@@ -1,3 +1,4 @@
+import '../../profile/data/orbit_profile_avatar_service.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -329,6 +330,7 @@ class OrbitIdentityClient {
           // active cipher registry is therefore unconfigured.
           try { await OrbitVodozemacStateStore().purgeOwner(lastUser); }catch(_){}
         }
+        OrbitProfileAvatarService.instance.clear();
         await OrbitRealtimeRuntime.instance.stop();
         await OrbitPresenceRuntime.instance.stop();
         await OrbitM5FirebaseChangeSource.instance.stop();
@@ -451,6 +453,7 @@ class OrbitIdentityClient {
   }
 
   Future<void> clearSession() async {
+    OrbitProfileAvatarService.instance.clear();
     await OrbitRealtimeRuntime.instance.stop();
     // Stop notification listeners before deleting this account's credentials.
     // No recursive HTTP unregister during a 401/session teardown.

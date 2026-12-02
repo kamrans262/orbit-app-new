@@ -17,6 +17,8 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   final _crypto=OrbitMediaCrypto();
   final _cache=<String,({Uint8List bytes,DateTime verified})>{};
   final _pending=<String,Future<Uint8List>>{};
+  final _personReferences=<String,({String? id,DateTime verified})>{};
+  final _personPending=<String,Future<String?>>{};
   bool _observing=false,_syncing=false;
   String? _owner;
   DateTime? _lastSync;
@@ -27,7 +29,7 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   void clear(){
     ++_generation;
     for(final entry in _cache.values){unawaited(MemoryImage(entry.bytes).evict());}
-    _cache.clear();_pending.clear();_lastSync=null;
+    _cache.clear();_pending.clear();_personReferences.clear();_personPending.clear();_lastSync=null;
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){if(state!=AppLifecycleState.resumed)clear();}
@@ -49,18 +51,36 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   Future<String?> referenceForPerson(String personId) async {
     if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(personId))return null;
     final owner=await _account(null),generation=_generation;
-    final Map<String,dynamic> profile;
-    if(owner==personId){profile=await _identity.profile();}
-    else {
-      final response=await _identity.socialRequest('GET','/people/'+Uri.encodeComponent(personId)+'/preview');
-      if(response['data'] is! Map)return null;
-      profile=Map<String,dynamic>.from(response['data'] as Map);
-    }
-    await _check(owner,generation);
-    if(profile['_offline_cached']==true||profile['id']!=personId)return null;
-    final id=profile['avatar_media_id'];
-    return id is String&&id.length==36?id:null;
+    final cacheKey='$owner|$personId';
+    final cached=_personReferences[cacheKey];
+    if(cached!=null&&DateTime.now().difference(cached.verified)<const Duration(seconds:15))return cached.id;
+    final pending=_personPending[cacheKey];
+    if(pending!=null)return pending;
+    final job=()async{
+      final Map<String,dynamic> profile;
+      if(owner==personId){profile=await _identity.profile();}
+      else {
+        final response=await _identity.socialRequest('GET','/people/'+Uri.encodeComponent(personId)+'/preview');
+        if(response['data'] is! Map)return null;
+        profile=Map<String,dynamic>.from(response['data'] as Map);
+      }
+      await _check(owner,generation);
+      if(profile['_offline_cached']==true||profile['id']!=personId)return null;
+      final id=profile['avatar_media_id'];
+      final result=id is String&&id.length==36?id:null;
+      if(_personReferences.length>=128&&!_personReferences.containsKey(cacheKey))_personReferences.remove(_personReferences.keys.first);
+      _personReferences[cacheKey]=(id:result,verified:DateTime.now());
+      return result;
+    }();
+    _personPending[cacheKey]=job;
+    try{return await job;}finally{if(identical(_personPending[cacheKey],job))_personPending.remove(cacheKey);}
   }
+  Future<void> _grant(String scope,String audience,List<String> recipients,List<Map<String,Object?>> envelopes) async{
+    final data=await _media.control('POST',scope+'/grants',idempotencyKey:const Uuid().v4(),
+      body:{'audience_kind':audience,'target_ids':recipients,'key_envelopes':envelopes,'profile_avatar_sync':true});
+    if(data['grant_ids'] is! List||(data['grant_ids'] as List).isEmpty)throw StateError('Avatar grant not confirmed.');
+  }
+
   /// Call only with a current server-projected avatar reference.
   Future<Uint8List> load(String mediaId,{String? expectedOwner}) async{
     if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(mediaId))throw const FormatException('Invalid avatar reference');
@@ -147,14 +167,11 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
           await _check(owner,generation);
           final own=byUser.remove(owner);
           if(own!=null&&own.isNotEmpty){
-            await _media.createGrants(mediaId,audience:'only_me',recipients:const [],
-              keyEnvelopes:own,idempotencyKey:const Uuid().v4(),profileAvatarSync:true);
+            await _grant(scope,'only_me',const [],own);
           }
           if(byUser.isNotEmpty){
             await _check(owner,generation);
-            await _media.createGrants(mediaId,audience:'selected_friends',
-              recipients:byUser.keys.toList(),keyEnvelopes:byUser.values.expand((e)=>e).toList(),
-              idempotencyKey:const Uuid().v4(),profileAvatarSync:true);
+            await _grant(scope,'selected_friends',byUser.keys.toList(),byUser.values.expand((e)=>e).toList());
           }
           if(batch['has_more']!=true)break;
           batch=await _media.control('GET',scope+'/avatar-recipients');

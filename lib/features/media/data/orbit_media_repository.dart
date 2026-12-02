@@ -253,13 +253,11 @@ class OrbitMediaRepository {
     required List<Map<String,Object?>> keyEnvelopes,
     required String idempotencyKey,
     DateTime? expiresAt,
-    bool profileAvatarSync=false,
   }) async {
     final data=await control('POST','/media/'+Uri.encodeComponent(mediaId)+'/grants',
       idempotencyKey:idempotencyKey,body:{
         'audience_kind':audience,'target_ids':recipients,
         'key_envelopes':keyEnvelopes,
-        if(profileAvatarSync)'profile_avatar_sync':true,
         if(expiresAt!=null)'expires_at':expiresAt.toUtc().toIso8601String(),
       });
     if(data['grant_ids'] is! List)throw StateError('Media grant not confirmed.');

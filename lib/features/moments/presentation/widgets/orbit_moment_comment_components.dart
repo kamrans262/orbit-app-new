@@ -38,7 +38,7 @@ class OrbitMomentCommentRow extends StatelessWidget {
     child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
       MomentProfileAvatar(author:MomentAuthorData(id:authorId,
         name:authorName,imageBytes:avatarBytes),
-        size:34,lookupPerson:true,borderColor:AppColors.primaryStart.withValues(alpha:0.25),borderWidth:1),
+        size:34,lookupPerson:avatarBytes==null,borderColor:AppColors.primaryStart.withValues(alpha:0.25),borderWidth:1),
       const SizedBox(width:8),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Container(width:double.infinity,padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),

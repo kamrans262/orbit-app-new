@@ -25,7 +25,7 @@ class _OrbitAuthorizedAvatarImageState extends State<OrbitAuthorizedAvatarImage>
   }
   Future<void> _load() async{
     final original=widget.mediaId,person=widget.personId;
-    if((original==null||original.isEmpty)&&person==null||_loading)return;
+    if(((original==null||original.isEmpty)&&person==null)||_loading)return;
     _loading=true;final generation=++_generation;
     try{
       final service=OrbitProfileAvatarService.instance;
