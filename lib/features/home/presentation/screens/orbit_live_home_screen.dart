@@ -37,6 +37,10 @@ import '../../../presence/data/orbit_presence_rollout.dart';
 import '../../../presence/presentation/orbit_presence_runtime.dart';
 import '../../domain/models/home_models.dart';
 import 'home_screen.dart';
+import '../widgets/home_circle_summary_tile.dart';
+import '../widgets/upcoming_plan_card.dart';
+import '../../../circles/presentation/widgets/orbit_circle_confirmation.dart';
+import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../../realtime/data/orbit_realtime_runtime.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 
@@ -90,6 +94,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   bool _planUnavailable=true;
   List<FavoritePersonData> _people=const [];
   List<HomeCircleSummaryData> _circleCards=const [];
+  List<HomeCircleSummaryData> _publicCircles=const [];
+  Set<String> _publicPlanIds={};
+  bool _joiningPublic=false;
   final Map<String,OrbitPerson> _peopleById={};
   final Map<String,OrbitLiveMoment> _byId={};
   final Map<String,String> _authors={};
@@ -309,6 +316,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _people=const [];
     _favorites=null;
     _circleCards=const [];
+    _publicCircles=const [];
+    _publicPlanIds.clear();
     _showCircles=false;
     _showPeople=true;_showMoments=true;
     _peopleById.clear();
@@ -462,15 +471,22 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,
             colorValue:c.colorValue,isFavorite:favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
         }
-        if(mounted&&serial==_epoch&&_owner==owner) {
-          setState(() {_showCircles=show; _circleCards=orbitFavoritesFirst(list,(c)=>c.isFavorite);});
+        List<HomeCircleSummaryData> discovery=const [];
+        if(show&&list.isEmpty&&snapshot?.circles.state!=DashboardState.unavailable){
+          try{
+            final page=await _circles.discover();
+            discovery=page.items.map((c)=>HomeCircleSummaryData(id:c.id,name:c.name,role:'visitor',memberCount:c.memberCount,colorValue:c.colorValue,isFavorite:false)).toList(growable:false);
+          }catch(e){if(_denied(e)&&e is OrbitIdentityException&&e.statusCode!=404)rethrow;}
+        }
+        if(mounted&&serial==_epoch&&_owner==owner&&await _identity.currentLocalSocialOwner()==owner) {
+          setState(() {_showCircles=show; _circleCards=orbitFavoritesFirst(list,(c)=>c.isFavorite); _publicCircles=discovery;});
           _syncPresenceCircles();
         }
       }catch(e){
         if(_denied(e))rethrow;
         if(e is! OrbitIdentityException || e.statusCode!=404)partialUnavailable=true;
         if(!orbitTemporaryReadFailure(e)&&mounted&&serial==_epoch) {
-          setState(() {_circleCards=const []; _showCircles=false;});
+          setState(() {_circleCards=const []; _publicCircles=const []; _showCircles=false;});
           _syncPresenceCircles();
         }
       }
@@ -698,26 +714,72 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(owner==null || owner!=_owner || !mounted)return;
     try {
       final response=await _plans.list(limit:5);
+      final public=response.items.isEmpty;
+      final plans=public?await _plans.discover(limit:20):response.items;
       if(!mounted||serial!=_epoch||_owner!=owner||
           await _identity.currentLocalSocialOwner()!=owner)return;
-      final items=response.items.map((plan){
+      final items=plans.map((plan){
         final start=plan.startsAt.toLocal();
         return UpcomingPlanData(
           id:plan.id,title:plan.title,
-          schedule:MaterialLocalizations.of(context).formatMediumDate(start)+
+          schedule:(public?'Public · ':'')+MaterialLocalizations.of(context).formatMediumDate(start)+
             ' · '+MaterialLocalizations.of(context).formatTimeOfDay(
               TimeOfDay.fromDateTime(start)),
           location:plan.placeLabel,participants:plan.participants.map((p)=>ParticipantData(id:p.id,name:p.name,imagePath:'',lookupAvatar:true)).toList());
       }).toList(growable:false);
-      setState((){_upcomingPlans=items;_planUnavailable=false;});
+      setState((){_upcomingPlans=items.take(5).toList();_publicPlanIds=public?plans.map((p)=>p.id).toSet():{};_planUnavailable=false;});
     }catch(_){
       if(mounted&&serial==_epoch&&_owner==owner){
-        setState((){_upcomingPlans=const [];_planUnavailable=true;});
+        setState((){_upcomingPlans=const [];_publicPlanIds.clear();_planUnavailable=true;});
       }
     }
   }
 
+  Future<void> _joinPublicCircle(HomeCircleSummaryData c) async {
+    if(_joiningPublic)return;
+    final owner=_owner;
+    if(!await showOrbitCircleConfirmation(context:context,title:'Join public Circle?',description:'Join ${c.name}? Location and other sharing permissions remain separate.',confirmLabel:'Join'))return;
+    if(!mounted||_joiningPublic||await _identity.currentLocalSocialOwner()!=owner)return;
+    _joiningPublic=true;
+    try{
+      await _circles.joinPublic(c.id);
+      if(mounted&&await _identity.currentLocalSocialOwner()==owner){
+        await _openFavoriteRoute(OrbitLiveCircleDetailScreen(circleId:c.id));
+      }
+    }catch(_){if(mounted)_unavailable('Joining this Circle');}
+    finally{_joiningPublic=false;}
+  }
+
+  Future<void> _seeCircles() async {
+    if(_circleCards.isNotEmpty||_publicCircles.isEmpty){
+      await _openFavoriteRoute(const OrbitLiveCirclesScreen());return;
+    }
+    final chosen=await showOrbitCircleSheet<HomeCircleSummaryData>(context:context,title:'Discover Circles',
+      builder:(sheet)=>Column(children:[for(final c in _publicCircles)
+        HomeCircleSummaryTile(data:c,onTap:()=>Navigator.pop(sheet,c))]));
+    if(mounted&&chosen!=null)await _joinPublicCircle(chosen);
+  }
+
+  Future<void> _seePlans() async {
+    if(_publicPlanIds.isEmpty){await _openPlans();return;}
+    final chosen=await showOrbitCircleSheet<UpcomingPlanData>(context:context,title:'Discover Plans',
+      builder:(sheet)=>Column(children:[for(final p in _upcomingPlans)
+        UpcomingPlanCard(data:p,onTap:()=>Navigator.pop(sheet,p))]));
+    if(mounted&&chosen!=null)await _openPlan(chosen.id);
+  }
+
   Future<void> _openPlan(String id) async {
+    if(_publicPlanIds.contains(id)){
+      if(_joiningPublic)return;
+      final owner=_owner;
+      if(!await showOrbitCircleConfirmation(context:context,title:'Join public Plan?',description:'Join this public Plan to participate and view its full details?',confirmLabel:'Join'))return;
+      if(!mounted||_joiningPublic||await _identity.currentLocalSocialOwner()!=owner)return;
+      _joiningPublic=true;
+      try{await _plans.joinPublic(id);}
+      catch(_){if(mounted)_unavailable('Joining this Plan');return;}
+      finally{_joiningPublic=false;}
+      if(!mounted||await _identity.currentLocalSocialOwner()!=owner)return;
+    }
     await Navigator.of(context).pushNamed(AppRoutes.planDetail,arguments:id);
     if(mounted)unawaited(_refreshPlans());
   }
@@ -814,11 +876,13 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     notificationUnreadCount:_notificationUnread,
     dashboardNotice:_notice,
     onDashboardRetry:()=>unawaited(_reload()),
-    showCircleSection:_showCircles,circleSummaries:_circleCards,
+    showCircleSection:_showCircles,circleSummaries:_circleCards.isEmpty?_publicCircles:_circleCards,
+    circleSectionTitle:_circleCards.isEmpty&&_publicCircles.isNotEmpty?'Discover Circles':'My Circles',
+    planSectionTitle:_publicPlanIds.isNotEmpty?'Discover Plans':'Next Up',
      showPeopleSection:_showPeople,showMomentsSection:_showMoments,
-    onCirclePressed:(c)=>_openFavoriteRoute(OrbitLiveCircleDetailScreen(circleId:c.id)),
-    onCircleFavorite:_favorites==null||_savingFavorite?null:(c)=>unawaited(_saveFavorite('circle',c.id,!c.isFavorite)),
-    onSeeAllCirclesPressed:()=>_openFavoriteRoute(const OrbitLiveCirclesScreen()),
+    onCirclePressed:(c)=>c.role=='visitor'?unawaited(_joinPublicCircle(c)):unawaited(_openFavoriteRoute(OrbitLiveCircleDetailScreen(circleId:c.id))),
+    onCircleFavorite:_circleCards.isEmpty||_favorites==null||_savingFavorite?null:(c)=>unawaited(_saveFavorite('circle',c.id,!c.isFavorite)),
+    onSeeAllCirclesPressed:()=>unawaited(_seeCircles()),
     peopleSectionTitle:'Friends',planUnavailable:_planUnavailable,
     quickActions:const <QuickActionData>[
       QuickActionData(id:'ping',title:'Ping',icon:Icons.bolt_rounded,
@@ -865,7 +929,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }else {_unavailable(action.title);}
     },
     onPlanPressed:(plan)=>unawaited(_openPlan(plan.id)),
-    onSeeAllPlansPressed:()=>unawaited(_openPlans()),
+    onSeeAllPlansPressed:()=>unawaited(_seePlans()),
     onPromoPressed:()=>unawaited(_openSponsored()),
     onSeeAllFriendsPressed:()=>_openFavoriteRoute(const OrbitLiveFriendsScreen()),
     onSeeAllMomentsPressed:_openMoments,

@@ -68,6 +68,9 @@ class HomeScreen extends StatefulWidget {
     this.showPeopleSection = true,
     this.showMomentsSection = true,
     this.peopleSectionTitle = 'Your Circle',
+    this.circleSectionTitle='My Circles',
+    this.planSectionTitle='Next Up',
+    this.momentsSectionTitle='Recent Moments',
     this.planUnavailable = false,
     this.dashboardNotice,
     this.onDashboardRetry,
@@ -226,7 +229,7 @@ class HomeScreen extends StatefulWidget {
   final ValueChanged<HomeCircleSummaryData>? onCircleFavorite;
   final VoidCallback? onSeeAllCirclesPressed;
   final bool showCircleSection,showPeopleSection,showMomentsSection,planUnavailable;
-  final String peopleSectionTitle;
+  final String peopleSectionTitle,circleSectionTitle,planSectionTitle,momentsSectionTitle;
   final String? dashboardNotice;
   final VoidCallback? onDashboardRetry;
   final VoidCallback? onSeeAllPlansPressed;
@@ -455,7 +458,7 @@ class _HomeScreenState extends State<HomeScreen> {
             horizontal: HomeScreen._horizontalPadding,
           ),
           sliver: SliverToBoxAdapter(
-            child: _HomeSectionHeading('Next Up', onSeeAll: widget.planUnavailable ? null : _showAllPlans),
+            child: _HomeSectionHeading(widget.planSectionTitle, onSeeAll: widget.planUnavailable ? null : _showAllPlans),
           ),
         ),
         const SliverToBoxAdapter(
@@ -496,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> {
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
             sliver: SliverToBoxAdapter(
-              child: _HomeSectionHeading('My Circles',onSeeAll:widget.onSeeAllCirclesPressed),
+              child: _HomeSectionHeading(widget.circleSectionTitle,onSeeAll:widget.onSeeAllCirclesPressed),
             ),
           ),
           const SliverToBoxAdapter(child:SizedBox(height:HomeScreen._sectionGap)),
@@ -527,7 +530,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           sliver: SliverToBoxAdapter(
             child: _HomeSectionHeading(
-              'Recent Moments',
+              widget.momentsSectionTitle,
               onSeeAll: _seeAllMoments,
             ),
           ),

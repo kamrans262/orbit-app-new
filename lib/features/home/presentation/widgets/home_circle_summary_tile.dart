@@ -29,7 +29,7 @@ class HomeCircleSummaryTile extends StatelessWidget {
       iconColor: const Color(0xFF7C3AED),
       iconBackgroundColor: const Color(0xFFF2EAFE),
       title: data.name,
-      subtitle: memberLabel,
+      subtitle: data.role=='visitor'?'Public · $memberLabel':memberLabel,
       onTap: onTap,
       // Original Orbit artwork is only a placeholder, never an invented
       // member photo or an unauthorized encrypted user image.
@@ -40,7 +40,7 @@ class HomeCircleSummaryTile extends StatelessWidget {
           fallback: HomeAvatar(imagePath: '', name: data.name, size: 42),
         ),
       ),
-      trailingWidget: IconButton(
+      trailingWidget: data.role=='visitor'?const Text('Join',style:TextStyle(color:Color(0xFF7C3AED),fontWeight:FontWeight.w600)):IconButton(
         tooltip: data.isFavorite?'Remove from favorites':'Add to favorites',
         onPressed:onFavoritePressed,
         icon:Icon(data.isFavorite?Icons.favorite_rounded:Icons.favorite_border_rounded,
