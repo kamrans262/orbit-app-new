@@ -214,7 +214,7 @@ class _MessageFriendTile extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 HomeAvatar(
-                  imagePath: friend.imagePath ?? '',
+                  imagePath: friend.imagePath ?? '',avatarMediaId:friend.avatarMediaId,
                   name: friend.name,
                   size: 46,
                 ),

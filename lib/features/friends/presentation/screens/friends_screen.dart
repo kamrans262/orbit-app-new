@@ -251,7 +251,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                                   id: friend.id,
                                   name: friend.name,
                                   status: friend.status,
-                                  imagePath: friend.imagePath ?? '',
+                                  imagePath: friend.imagePath ?? '',avatarMediaId:friend.avatarMediaId,
                                   isFavorite: friend.isFavorite,
                                 ),
                                 onTap: () { if (!widget.offlineStale) _openFriend(friend); },

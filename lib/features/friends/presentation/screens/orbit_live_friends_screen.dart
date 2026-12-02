@@ -174,7 +174,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
     friends: _people.map((p) => FriendMemberData(
       id: p.id, name: p.name,
       status: p.username.isEmpty ? 'Orbit friend' : '@' + p.username,
-      imagePath: null,
+      imagePath: null,avatarMediaId:_offline?null:p.avatarMediaId,
       isFavorite:!_offline&&_favorites?.contains('person:${p.id}')==true,
       onFavoriteTap:_offline||_busy||_savingFavorite||_favorites==null?null:(p)=>unawaited(_saveFavorite(p)),
     )).toList(growable: false),

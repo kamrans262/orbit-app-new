@@ -84,6 +84,7 @@ class FavoritePersonData {
     this.isFavorite = false,
     this.isOnline,
     this.avatarBytes,
+    this.avatarMediaId,
   });
 
   final String id;
@@ -93,6 +94,7 @@ class FavoritePersonData {
   final bool isFavorite;
   final bool? isOnline;
   final Uint8List? avatarBytes;
+  final String? avatarMediaId;
 
   FavoritePersonData copyWith({
     String? id,
@@ -109,7 +111,7 @@ class FavoritePersonData {
       imagePath: imagePath ?? this.imagePath,
       isFavorite: isFavorite ?? this.isFavorite,
       isOnline: isOnline ?? this.isOnline,
-      avatarBytes: avatarBytes,
+      avatarBytes: avatarBytes,avatarMediaId:avatarMediaId,
     );
   }
 }

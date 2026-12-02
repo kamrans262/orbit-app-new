@@ -38,7 +38,7 @@ class FavoritePersonTile extends StatelessWidget {
               children: <Widget>[
                 HomeAvatar(
                   imagePath: data.imagePath,
-                  bytes: data.avatarBytes,
+                  bytes: data.avatarBytes,avatarMediaId:data.avatarMediaId,
                   name: data.name,
                   size: 46,
                 ),

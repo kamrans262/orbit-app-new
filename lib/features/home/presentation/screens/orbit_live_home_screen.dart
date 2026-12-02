@@ -275,7 +275,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           (direct?.validAt(now)==true?direct:null);
       return FavoritePersonData(id:person.id,name:person.name,
         imagePath:person.imagePath,isFavorite:person.isFavorite,
-        avatarBytes:person.avatarBytes,
+        avatarBytes:person.avatarBytes,avatarMediaId:person.avatarMediaId,
         status:state?.labelAt(now) ?? person.status,
         isOnline:state?.state=='active_now' ? true : null);
     }).toList(growable:false);
@@ -472,13 +472,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           snapshot.people.items.map((p)=>p.id).toSet();
         final items=(page?.items??<OrbitPerson>[]).where((p)=>allowed==null||allowed.contains(p.id))
           .take(snapshot==null?hints.dashboardPeople:12).toList(growable:false);
-        final nextPeople=await Future.wait(items.map((p)async{
-          Uint8List? avatar;
-          final id=p.avatarMediaId;
-          if(id!=null){try{avatar=await _moments.authorAvatar(id);}catch(_){}}
-          return FavoritePersonData(id:p.id,name:p.name,status:'Friend',imagePath:'',
-            isOnline:null,avatarBytes:avatar,isFavorite:favorites?.contains('person:${p.id}')==true);
-        }));
+        final nextPeople=items.map((p)=>FavoritePersonData(id:p.id,name:p.name,status:'Friend',imagePath:'',
+            isOnline:null,avatarMediaId:p.avatarMediaId,isFavorite:favorites?.contains('person:${p.id}')==true)).toList();
         if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
           for(final person in nextPeople){_evictAvatar(person.avatarBytes);}
           return;

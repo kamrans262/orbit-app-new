@@ -57,7 +57,7 @@ class HomeCircleAvatarTile extends StatelessWidget {
                       ),
                       child: HomeAvatar(
                         imagePath: data.imagePath,
-                        bytes: data.avatarBytes,
+                        bytes: data.avatarBytes,avatarMediaId:data.avatarMediaId,
                         name: data.name,
                         size: 74,
                       ),

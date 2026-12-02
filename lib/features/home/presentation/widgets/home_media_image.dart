@@ -1,3 +1,4 @@
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
 
@@ -72,6 +73,7 @@ class HomeAvatar extends StatelessWidget {
     required this.name,
     required this.size,
     this.bytes,
+    this.avatarMediaId,
     super.key,
   });
 
@@ -79,6 +81,7 @@ class HomeAvatar extends StatelessWidget {
   final String name;
   final double size;
   final Uint8List? bytes;
+  final String? avatarMediaId;
 
   String get _initial {
     final trimmed = name.trim();
@@ -90,7 +93,7 @@ class HomeAvatar extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
-        child: HomeMediaImage(
+        child: OrbitAuthorizedAvatarImage(mediaId:avatarMediaId,fallback:HomeMediaImage(
           path: imagePath,
           bytes: bytes,
           fit: BoxFit.cover,
@@ -107,7 +110,7 @@ class HomeAvatar extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

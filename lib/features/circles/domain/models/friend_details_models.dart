@@ -11,6 +11,7 @@ class FriendMemberData {
     required this.name,
     required this.status,
     required this.imagePath,
+    this.avatarMediaId,
     this.isFavorite = false,
     this.onTap,
     this.onFavoriteTap,
@@ -20,6 +21,7 @@ class FriendMemberData {
   final String name;
   final String status;
   final String? imagePath;
+  final String? avatarMediaId;
   final bool isFavorite;
   final VoidCallback? onTap;
   final ValueChanged<FriendMemberData>? onFavoriteTap;
@@ -37,7 +39,7 @@ class FriendMemberData {
       id: id ?? this.id,
       name: name ?? this.name,
       status: status ?? this.status,
-      imagePath: imagePath ?? this.imagePath,
+      imagePath: imagePath ?? this.imagePath,avatarMediaId:avatarMediaId,
       isFavorite: isFavorite ?? this.isFavorite,
       onTap: onTap ?? this.onTap,
       onFavoriteTap: onFavoriteTap ?? this.onFavoriteTap,
@@ -52,6 +54,7 @@ class CircleGroupData {
     required this.name,
     required this.memberCount,
     required this.memberAvatars,
+    this.memberAvatarMediaIds=const [],this.memberAvatarNames=const [],
     this.isFavorite = false,
     this.onTap,
     this.onFavoriteTap,
@@ -61,6 +64,8 @@ class CircleGroupData {
   final String name;
   final int memberCount;
   final List<String?> memberAvatars;
+  final List<String?> memberAvatarMediaIds;
+  final List<String> memberAvatarNames;
   final bool isFavorite;
   final VoidCallback? onTap;
   final ValueChanged<CircleGroupData>? onFavoriteTap;
@@ -79,6 +84,7 @@ class CircleGroupData {
       name: name ?? this.name,
       memberCount: memberCount ?? this.memberCount,
       memberAvatars: memberAvatars ?? this.memberAvatars,
+      memberAvatarMediaIds:memberAvatarMediaIds,memberAvatarNames:memberAvatarNames,
       isFavorite: isFavorite ?? this.isFavorite,
       onTap: onTap ?? this.onTap,
       onFavoriteTap: onFavoriteTap ?? this.onFavoriteTap,

@@ -468,7 +468,7 @@ class _FriendDetailsScreenState extends State<FriendDetailsScreen> {
                   id: member.id,
                   name: member.name,
                   status: member.status,
-                  imagePath: member.imagePath ?? '',
+                  imagePath: member.imagePath ?? '',avatarMediaId:member.avatarMediaId,
                   isFavorite: member.isFavorite,
                 ),
                 onTap: member.onTap ?? () {},
