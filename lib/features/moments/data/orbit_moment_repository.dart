@@ -647,8 +647,25 @@ class OrbitMomentRepository {
     final d=await _identity.trustedMediaDevice();
     final v=variant=='thumbnail' && item.mediaKind=='video'?'poster':
       (variant=='thumbnail' && item.mediaKind=='audio'?'waveform':variant);
-    return _media.downloadPhoto(item.mediaId,deviceId:d.id,
-      privateKey:d.privateKey,publicKey:d.publicKey,variant:v);
+    try{
+      return await _media.downloadPhoto(item.mediaId,deviceId:d.id,
+        privateKey:d.privateKey,publicKey:d.publicKey,variant:v);
+    }on OrbitIdentityException catch(error){
+      // Some legacy published photos have no usable thumbnail. Recheck
+      // the current Moment context before requesting the authorized original.
+      // Never fall back on access denial or expiry, or for playable media.
+      if(item.mediaKind!='image'||v!='thumbnail'||error.statusCode!=404||
+          !await remainsAuthorized(item))rethrow;
+      final current=await _identity.trustedMediaDevice();
+      if(current.id!=d.id)throw StateError('Moment device changed.');
+      final bytes=await _media.downloadPhoto(item.mediaId,deviceId:current.id,
+        privateKey:current.privateKey,publicKey:current.publicKey,variant:'original');
+      if(!await remainsAuthorized(item)){
+        bytes.fillRange(0,bytes.length,0);
+        throw StateError('Moment access changed while loading photo.');
+      }
+      return bytes;
+    }
   }
 
   /// Native players receive only a temporary decrypted app-cache file. It is

@@ -188,6 +188,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
   double _zoomStart=1,_currentZoom=1,_minZoom=1,_maxZoom=1;
 
   FlashMode _flashMode = FlashMode.off;
+  bool _flashChanging=false,_screenFlash=false;
   Duration _captureDelay = Duration.zero;
   MomentFilter _selectedFilter = MomentFilter.natural;
   bool _filterTrayOpen = false;
@@ -760,16 +761,36 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
       return;
     }
 
-    const modes = <FlashMode>[FlashMode.off, FlashMode.auto, FlashMode.always];
-    final currentIndex = modes.indexOf(_flashMode);
-
-    for (var offset = 1; offset <= modes.length; offset++) {
-      final candidate = modes[(currentIndex + offset) % modes.length];
-      if (await _trySetFlashMode(candidate)) {
+    if(_flashChanging)return;
+    _flashChanging=true;
+    try{
+      if(controller.description.lensDirection==CameraLensDirection.front){
+        if(_mode!=_OrbitCaptureMode.photo){
+          _showToolHint('Front flash is available for photos only.');
+          return;
+        }
+        setState(()=>_flashMode=_flashMode==FlashMode.off?FlashMode.always:FlashMode.off);
+        _showToolHint(_flashMode==FlashMode.off?'Flash off':'Screen flash on');
         return;
       }
-    }
-    _showToolHint('Flash is not supported by this camera.');
+      // Torch gives immediate visible feedback on rear cameras; photo flash
+      // is supported as a fallback on devices without continuous torch.
+      final modes=_mode==_OrbitCaptureMode.video
+        ?const [FlashMode.off,FlashMode.torch]
+        :const [FlashMode.off,FlashMode.torch,FlashMode.always,FlashMode.auto];
+      final current=modes.indexOf(_flashMode);
+      for(var offset=1;offset<modes.length;offset++){
+        final candidate=modes[(current+offset)%modes.length];
+        if(candidate==_flashMode)continue;
+        if(await _trySetFlashMode(candidate)){
+          if(mounted)_showToolHint(switch(candidate){
+            FlashMode.off=>'Flash off',FlashMode.torch=>'Torch on',
+            FlashMode.always=>'Flash on for capture',FlashMode.auto=>'Auto flash'});
+          return;
+        }
+      }
+      if(mounted)_showToolHint('Flash is not supported by this camera.');
+    }finally{_flashChanging=false;}
   }
 
   Future<bool> _trySetFlashMode(
@@ -783,6 +804,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
 
     try {
       await controller.setFlashMode(mode);
+      if(!mounted||!identical(controller,_controller))return false;
       if (updateState && mounted) {
         setState(() => _flashMode = mode);
       } else {
@@ -1145,8 +1167,15 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
       }
       setState(() => _countdownValue = null);
 
+      final front=controller.description.lensDirection==CameraLensDirection.front;
+      if(front&&_flashMode!=FlashMode.off){
+        setState(()=>_screenFlash=true);
+        await Future<void>.delayed(const Duration(milliseconds:250));
+        if(!mounted||epoch!=_captureEpoch)return;
+      }
       final file = await controller.takePicture();
-      late final Uint8List bytes;
+      if(mounted)setState(()=>_screenFlash=false);
+      late Uint8List bytes;
       try {
         if(await file.length()>25*1024*1024)throw const FormatException('Capture exceeds photo limit.');
         bytes = await file.readAsBytes();
@@ -1157,7 +1186,11 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
       }
 
       if(!mounted||epoch!=_captureEpoch)return;
-      await compute(_validateCapturePhoto,bytes);
+      if(front&&Platform.isAndroid){
+        bytes=await compute(MomentPhotoProcessor.mirrorAndroidSelfie,bytes);
+      }else{
+        await compute(_validateCapturePhoto,bytes);
+      }
       if(!mounted||epoch!=_captureEpoch)return;
       try {
         await controller.pausePreview();
@@ -1183,6 +1216,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
       if (mounted) {
         setState(() {
           _isCapturing = false;
+          _screenFlash=false;
           _countdownValue = null;
         });
         if(_cameraBackgrounded){await _releaseCamera();}else{_restoreCameraIfNeeded();}
@@ -1578,6 +1612,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
           fit: StackFit.expand,
           children: <Widget>[
             _buildCameraBackground(),
+            if(_screenFlash)const Positioned.fill(child:IgnorePointer(child:ColoredBox(color:Colors.white))),
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
