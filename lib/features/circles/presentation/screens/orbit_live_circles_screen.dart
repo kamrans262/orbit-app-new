@@ -28,7 +28,8 @@ import 'orbit_live_archived_circles_screen.dart';
 /// or fake membership/presence/location values ever reach this screen.
 class OrbitLiveCirclesScreen extends StatefulWidget {
   const OrbitLiveCirclesScreen({super.key, this.repository, this.store,
-    this.initialInviteCode, this.changeSource});
+    this.initialInviteCode, this.changeSource,this.showIncomingOnOpen=false});
+  final bool showIncomingOnOpen;
   final OrbitCircleRepository? repository;
   final OrbitCircleSnapshotStore? store;
   final String? initialInviteCode;
@@ -79,9 +80,11 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
       }
     });
     _load().then((_) {
-      if (!mounted || widget.initialInviteCode == null) return;
-      if (!_offline && !_busy && _error == null) {
+      if (!mounted || _offline || _busy || _error != null) return;
+      if(widget.initialInviteCode!=null){
         _join(widget.initialInviteCode!);
+      }else if(widget.showIncomingOnOpen){
+        unawaited(_incoming());
       }
     });
   }

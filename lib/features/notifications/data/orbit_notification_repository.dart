@@ -5,16 +5,16 @@ class OrbitNotificationItem {
   const OrbitNotificationItem({
     required this.id, required this.category, required this.type,
     required this.title, required this.body, required this.targetId,
-    required this.createdAt, required this.read, this.groupKey,
+    required this.createdAt, required this.read, this.groupKey,this.destinationKind,this.destinationId,
   });
   final String id, category, type, title, body, targetId;
   /// Stable digest, not the private Circle or conversation ID.
-  final String? groupKey;
+  final String? groupKey,destinationKind,destinationId;
   final DateTime createdAt;
   final bool read;
 
   static const categories = <String>{
-    'moments','pings','check_ins','messages','friends','circles','plans','security',
+    'moments','pings','check_ins','messages','friends','circles','plans','security','sos',
   };
 
   factory OrbitNotificationItem.fromJson(Map<String, dynamic> data) {
@@ -42,9 +42,17 @@ class OrbitNotificationItem {
        !RegExp(r'^[0-9a-f]{64}$').hasMatch(rawGroup))) {
       throw const FormatException('Invalid notification group reference.');
     }
+    final destination=data['destination'];
+    String? destinationKind,destinationId;
+    if(destination is Map && destination['id'] is String && (destination['id'] as String).isNotEmpty){
+      final kind=destination['kind'];
+      if((category=='messages'&&['direct_chat','circle_chat'].contains(kind))||(category=='circles'&&kind=='circle')){
+        destinationKind=kind as String;destinationId=destination['id'] as String;
+      }
+    }
     return OrbitNotificationItem(
       id:field('id'),category:category,type:field('type'),
-      groupKey:rawGroup as String?,
+      groupKey:rawGroup as String?,destinationKind:destinationKind,destinationId:destinationId,
       title:field('title'),body:field('body'),
       targetId:target['opaque_id'] as String,createdAt:timestamp,
       read:data['read'] as bool);

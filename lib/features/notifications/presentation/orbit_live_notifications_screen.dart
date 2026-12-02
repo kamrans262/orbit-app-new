@@ -25,6 +25,10 @@ import '../../ping/presentation/navigation/orbit_ping_navigation.dart';
 import '../../plans/data/orbit_plan_repository.dart';
 import '../../plans/presentation/screens/orbit_live_plan_detail_screen.dart';
 import '../data/orbit_notification_repository.dart';
+import '../../sos/data/orbit_sos_repository.dart';
+import '../../sos/presentation/screens/orbit_live_sos_incident_screen.dart';
+import '../../circles/data/orbit_circle_repository.dart';
+import '../../circles/presentation/screens/orbit_live_circle_detail_screen.dart';
 
 /// The existing Orbit white surface, header and notification ListTile style.
 /// No fabricated content, persisted targets, automatic "delivered" receipt,
@@ -46,6 +50,8 @@ class _OrbitLiveNotificationsScreenState
   final OrbitPingRepository _pings=OrbitPingRepository();
   final OrbitCheckInRepository _checkins=OrbitCheckInRepository();
   final OrbitPlanRepository _plans=OrbitPlanRepository();
+  final OrbitSosRepository _sos=OrbitSosRepository();
+  final OrbitCircleRepository _circles=OrbitCircleRepository();
   final List<OrbitNotificationItem> _items=[];
   String? _cursor,_owner,_error;
   bool _loading=true,_more=false,_opening=false;
@@ -55,7 +61,7 @@ class _OrbitLiveNotificationsScreenState
   @override
   void initState(){
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'notifications','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(),fallback:true)..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'notifications','social','circles','sos','ping','moments','messaging','plans','check_in'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()async{if(!_opening)await _load();},fallback:true)..start();
 
     WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
@@ -186,6 +192,11 @@ class _OrbitLiveNotificationsScreenState
         await Navigator.of(context).push<void>(MaterialPageRoute(
           builder:(_)=>OrbitLiveMomentViewer(
             moment:moment,repository:_moments,author:author)));
+      }else if(item.category=='sos'){
+        await _sos.incident(item.targetId);
+        await _repo.markRead(item.id);
+        if(!await authorized())return;
+        await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:item.targetId,repository:_sos)));
       }else if(item.category=='pings'){
         final ping=await _pings.detail(item.targetId);
         await _repo.markRead(item.id);
@@ -227,7 +238,19 @@ class _OrbitLiveNotificationsScreenState
         if(!await authorized())return;
         switch(item.category){
           case 'messages':
-            await OrbitMessagingNavigation.openList(context);
+            final destination=item.destinationId;
+            if(destination!=null&&item.destinationKind=='direct_chat'){
+              String name='Orbit member';
+              try{name=await _moments.name(destination);}catch(_){}
+              if(!await authorized())return;
+              await OrbitMessagingNavigation.openDirect(context,peerId:destination,peerName:name);
+            }else if(destination!=null&&item.destinationKind=='circle_chat'){
+              final circle=await _circles.detail(destination);
+              if(!await authorized())return;
+              await OrbitMessagingNavigation.openCircle(context,circleId:destination,circleName:circle.name);
+            }else{
+              await OrbitMessagingNavigation.openList(context);
+            }
             break;
           case 'friends':
             await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -237,7 +260,9 @@ class _OrbitLiveNotificationsScreenState
             break;
           case 'circles':
             await Navigator.of(context).push<void>(MaterialPageRoute(
-              builder:(_)=>const OrbitLiveCirclesScreen()));
+              builder:(_)=>item.destinationKind=='circle'&&item.destinationId!=null
+                ?OrbitLiveCircleDetailScreen(circleId:item.destinationId!)
+                :OrbitLiveCirclesScreen(showIncomingOnOpen:item.type=='circle.invited')));
             break;
           case 'security':
             await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -319,6 +344,7 @@ class _OrbitLiveNotificationsScreenState
   }
 
   IconData _icon(String category)=>switch(category){
+    'sos'=>Icons.health_and_safety_outlined,
     'moments'=>Icons.photo_camera_outlined,
     'pings'=>Icons.bolt_rounded,
     'check_ins'=>Icons.favorite_border_rounded,
@@ -329,6 +355,20 @@ class _OrbitLiveNotificationsScreenState
     'security'=>Icons.shield_outlined,
     _=>Icons.notifications_none_rounded,
   };
+
+  Color _categoryColor(String category)=>switch(category){
+    'sos'=>const Color(0xFFE72E70),
+    'moments'=>const Color(0xFF169B62),
+    'friends'||'circles'=>const Color(0xFF3976E8),
+    _=>AppColors.primaryEnd,
+  };
+  String _age(DateTime value){
+    final elapsed=DateTime.now().difference(value);
+    if(elapsed.inMinutes<1)return 'Just now';
+    if(elapsed.inHours<1)return '${elapsed.inMinutes}m ago';
+    if(elapsed.inDays<1)return '${elapsed.inHours}h ago';
+    return '${elapsed.inDays}d ago';
+  }
 
   @override
   Widget build(BuildContext context){
@@ -371,7 +411,7 @@ class _OrbitLiveNotificationsScreenState
               child:ListView.separated(
                 physics:const AlwaysScrollableScrollPhysics(),
                 itemCount:visible.length+(_cursor==null?0:1),
-                separatorBuilder:(_,_)=>const Divider(height:1),
+                separatorBuilder:(_,_)=>const SizedBox(height:10),
                 itemBuilder:(context,index){
                   if(index==visible.length){
                     return TextButton(
@@ -391,18 +431,23 @@ class _OrbitLiveNotificationsScreenState
                     sortKey:OrdinalSortKey(index.toDouble()),
                     label:'$title. $readLabel$updatesLabel${item.body}',
                     onTap:()=>unawaited(_openGrouped(group.members)),
-                    child:ExcludeSemantics(child:ListTile(
-                    contentPadding:const EdgeInsets.symmetric(vertical:5),
-                    leading:Icon(_icon(item.category),
-                      color:AppColors.primaryEnd),
+                    child:ExcludeSemantics(child:Material(
+                    color:AppColors.white,borderRadius:BorderRadius.circular(18),clipBehavior:Clip.antiAlias,
+                    child:ListTile(
+                    contentPadding:const EdgeInsets.symmetric(vertical:8,horizontal:12),
+                    leading:CircleAvatar(backgroundColor:_categoryColor(item.category).withValues(alpha:0.10),
+                      child:Icon(_icon(item.category),color:_categoryColor(item.category))),
                     title:Text(group.count==1?title:
                       '$title · ${group.count} updates',
                       style:AppTypography.body,
                       maxLines:enlarged?null:2,
                       overflow:enlarged?TextOverflow.visible:TextOverflow.ellipsis),
-                    subtitle:Text(item.body,style:AppTypography.bodyMuted,
-                      maxLines:enlarged?null:3,
-                      overflow:enlarged?TextOverflow.visible:TextOverflow.ellipsis),
+                    subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+                      Text(item.body,style:AppTypography.bodyMuted,
+                        maxLines:enlarged?null:3,
+                        overflow:enlarged?TextOverflow.visible:TextOverflow.ellipsis),
+                      const SizedBox(height:4),Text(_age(item.createdAt),style:AppTypography.bodyMuted.copyWith(fontSize:11)),
+                    ]),
                     trailing:Row(mainAxisSize:MainAxisSize.min,children:[
                       if(group.unread)const Icon(Icons.circle,
                         size:8,color:AppColors.primaryEnd),
@@ -410,7 +455,7 @@ class _OrbitLiveNotificationsScreenState
                       const Icon(Icons.chevron_right_rounded),
                     ]),
                     onTap:()=>unawaited(_openGrouped(group.members)),
-                  )),
+                  ))),
                   );
                 },
               ),

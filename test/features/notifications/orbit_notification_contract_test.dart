@@ -18,6 +18,13 @@ void main() {
     expect(item.targetId,'message-1');
     expect(item.read,isFalse);
   });
+  test('Unified SOS accepts an incident and only matching authorized destinations', () {
+    final base={'id':'notice','category':'sos','type':'sos.received','title':'SOS alert','body':'Emergency alert','created_at':'2026-12-02T10:00:00Z','read':false,'target':{'kind':'sos','opaque_id':'incident'}};
+    final item=OrbitNotificationItem.fromJson({...base,'destination':{'kind':'direct_chat','id':'other'}});
+    expect(item.category,'sos');expect(item.targetId,'incident');expect(item.destinationId,isNull);
+    final chat=OrbitNotificationItem.fromJson({...base,'category':'messages','type':'message.available','target':{'kind':'messages','opaque_id':'message'},'destination':{'kind':'circle_chat','id':'circle'}});
+    expect(chat.destinationKind,'circle_chat');expect(chat.destinationId,'circle');
+  });
   test('M14 fails closed on unsupported or mismatched private targets', () {
     final base=<String,dynamic>{
       'id':'a','category':'pings','type':'ping.received',
