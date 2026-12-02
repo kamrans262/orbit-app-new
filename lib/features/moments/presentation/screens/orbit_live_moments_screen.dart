@@ -357,14 +357,21 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         _pendingWarning=pendingProblem;
       });
       // Fetch one extra item to expose real authenticated cursor continuation.
-      final page=await _repo.feed(maxItems:_feedLimit+1,
+      var page=await _repo.feed(maxItems:_feedLimit+1,
         circleId:widget.circleId,profileId:widget.profileId);
+      final public=widget.circleId==null&&widget.profileId==null&&await _repo.publicEnabled();
+      if(public&&page.length<=_feedLimit){
+        final extra=await _repo.publicFeed(maxItems:_feedLimit+1-page.length);
+        final seen=page.map((m)=>m.id).toSet();
+        page=[...page,...extra.where((m)=>seen.add(m.id))];
+      }
       final hasMore=page.length>_feedLimit;
       final moments=page.take(_feedLimit).toList(growable:false);
-      final rail=widget.circleId!=null||widget.profileId!=null
+      var rail=widget.circleId!=null||widget.profileId!=null
         ? moments.where((m)=>DateTime.now().difference(m.publishedAt)
           <const Duration(hours:24)).take(20).toList(growable:false)
         : await _repo.feed(rail:true,maxItems:20);
+      if(public&&rail.isEmpty)rail=await _repo.publicFeed(rail:true,maxItems:20);
       final seen=await _repo.seenMomentIds(rail.map((m)=>m.id));
       Set<String> saved=<String>{};
       try{saved=await _repo.bookmarkedMomentIds(moments);}catch(_){

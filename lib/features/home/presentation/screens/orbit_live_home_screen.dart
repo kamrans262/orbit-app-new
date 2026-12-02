@@ -541,10 +541,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(canRead) {
           final allowed=snapshot==null ? null :
             {for(final m in snapshot.moments.items)m.id:m.revision};
-          final rail=await _moments.feed(rail:true);
+          var rail=await _moments.feed(rail:true);
+          final personal=rail.where((m)=>allowed==null||allowed[m.id]==m.audienceRevision).toList();
+          if(personal.isEmpty&&await _moments.publicEnabled())rail=await _moments.publicFeed(rail:true,maxItems:3);
           for(final moment in rail) {
             if(visible.length>=(snapshot==null?hints.dashboardMoments:3))break;
-            if(allowed!=null && allowed[moment.id]!=moment.audienceRevision)continue;
+            if(moment.audienceKind!='everyone'&&allowed!=null && allowed[moment.id]!=moment.audienceRevision)continue;
             try {
               if(!await _moments.remainsAuthorized(moment))continue;
               // M7 photo() chooses image thumbnail, video poster or voice waveform.
@@ -889,6 +891,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     showCircleSection:_showCircles,circleSummaries:_circleCards.isEmpty?_publicCircles:_circleCards,
     circleSectionTitle:_circleCards.isEmpty&&_publicCircles.isNotEmpty?'Discover Circles':'My Circles',
     planSectionTitle:_publicPlanIds.isNotEmpty?'Discover Plans':'Next Up',
+    momentsSectionTitle:_recent.isNotEmpty&&_recent.every((m)=>_byId[m.id]?.audienceKind=='everyone')?'Public Moments':'Recent Moments',
      showPeopleSection:_showPeople,showMomentsSection:_showMoments,
     onCirclePressed:(c)=>c.role=='visitor'?unawaited(_joinPublicCircle(c)):unawaited(_openFavoriteRoute(OrbitLiveCircleDetailScreen(circleId:c.id))),
     onCircleFavorite:_circleCards.isEmpty||_favorites==null||_savingFavorite?null:(c)=>unawaited(_saveFavorite('circle',c.id,!c.isFavorite)),

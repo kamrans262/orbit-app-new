@@ -63,6 +63,7 @@ Future<void> showMomentPublishingSheet(
   required List<MomentAudienceCircle> circles,
   List<MomentAudienceCircle> friends = const [],
   String privacyAudience = 'Nobody',
+  bool publicEnabled=false,
   MomentPublisher? publisher,
   OrbitPrivatePhotoSaver? privateSaver,
   Future<void> Function()? onCommitted,
@@ -97,6 +98,7 @@ Future<void> showMomentPublishingSheet(
         circles: circles,
         friends: friends,
         privacyAudience: privacyAudience,
+        publicEnabled:publicEnabled,
         publisher: publisher,
         privateSaver: privateSaver,
         onCommitted:onCommitted,
@@ -120,6 +122,7 @@ class MomentPublishSheet extends StatefulWidget {
     this.captureToolsAllowed,
     this.friends = const [],
     this.privacyAudience = 'Nobody',
+    this.publicEnabled=false,
     this.publisher,
     this.privateSaver,
     this.onCommitted,
@@ -140,6 +143,7 @@ class MomentPublishSheet extends StatefulWidget {
   final List<MomentAudienceCircle> circles;
   final List<MomentAudienceCircle> friends;
   final String privacyAudience;
+  final bool publicEnabled;
   final MomentPublisher? publisher;
   final OrbitPrivatePhotoSaver? privateSaver;
   final Future<void> Function()? onCommitted;
@@ -388,7 +392,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
   bool get _canSavePrivate => widget.privateSaver != null &&
       widget.mediaKind=='image';
   bool get _hasAudience => _canPublish
-      ? (_audienceKind=='only_me' ||
+      ? (_audienceKind=='only_me' || (_audienceKind=='everyone'&&widget.publicEnabled) ||
         (_audienceKind=='accepted_friends' && widget.friends.isNotEmpty) ||
         _selectedIds.isNotEmpty)
       : _selectedIds.isNotEmpty;
@@ -397,6 +401,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
       (_selectedIds.length==1?' circle':' circles');
     switch(_audienceKind){
       case 'only_me': return 'Only Me';
+      case 'everyone': return 'Everyone';
       case 'accepted_friends': return 'All Friends';
       case 'selected_friends': return _selectedIds.length.toString()+' friends';
       default: return _selectedIds.length.toString()+
@@ -612,7 +617,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
         // A confirmed server receipt is the success boundary. Writing the
         // optional previous-audience suggestion to OS secure storage must
         // never stall or roll back that successful publish.
-        unawaited(_audienceMemory.save(_audienceKind,_selectedIds)
+        if(_audienceKind!='everyone')unawaited(_audienceMemory.save(_audienceKind,_selectedIds)
           .catchError((Object _) {}));
       }
       // Publishing receipt or verified private media save is authoritative.
@@ -879,10 +884,14 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             ),
           ),
         ),
-        if(_canPublish) ...[
+        if(_canPublish&&_audienceKind=='everyone') ...[
           const SizedBox(height:8),
-          TextField(
-            controller:_placeLabel,
+          Text('Everyone: all signed-in Orbit users, including future members, can view this Moment. Public media is readable by the Orbit service. Do not include sensitive content.',style:AppTypography.bodyMuted),
+        ],
+        if(_canPublish&&_audienceKind!='everyone') ...[
+           const SizedBox(height:8),
+           TextField(
+             controller:_placeLabel,
             maxLength:90,maxLines:1,
             style:AppTypography.body,
             decoration:const InputDecoration(
@@ -969,6 +978,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     final types=live
         ? <(String,String)>[
             ('only_me','Only Me'),
+             if(widget.publicEnabled)('everyone','Everyone'),
             if(const ['Selected People','All Friends'].contains(widget.privacyAudience)) ...[
               ('accepted_friends','All Friends'),
               ('selected_friends','Selected Friends'),
@@ -1005,11 +1015,13 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                   child:RadioListTile<String>(
                     value:type.$1,groupValue:_audienceKind,
                     title:Text(type.$2,style:AppTypography.body),
+                     subtitle:type.$1=='everyone'?const Text('All signed-in Orbit users. Public media is service-readable.'):null,
                     activeColor:AppColors.primaryEnd,
                     onChanged:(v){
                       if(v!=null)setState((){
                         _audienceKind=v;_selectedIds.clear();
-                        _taggedPeople.clear();
+                         _taggedPeople.clear();
+                         if(v=='everyone'){_locationConsent=false;_placeLabel.clear();}
                       });
                     },
                   ),

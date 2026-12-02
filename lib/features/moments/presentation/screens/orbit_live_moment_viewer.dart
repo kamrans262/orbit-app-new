@@ -381,6 +381,7 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
   }
 
   List<String> get _commentContexts=>!_isOwner?[_current.contextId]:[
+    if(_ownerAudienceKind=='everyone')'everyone',
     if(_ownerAudienceKind=='accepted_friends'||_ownerAudienceKind=='selected_friends')'friends',
     if(_ownerAudienceKind=='selected_circles')..._ownerTargets.map((id)=>'circle:$id'),
     'self',
@@ -775,6 +776,7 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
 
   Future<void> _ownerChangeAudience() async {
     if(!_isOwner || !mounted)return;
+    if(_ownerAudienceKind=='everyone'){_notice('Delete and republish to change public visibility.');return;}
     final item=_current;
     final wasPaused=_paused;
     _pause(true);

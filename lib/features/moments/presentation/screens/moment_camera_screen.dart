@@ -1562,6 +1562,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
         circles: options?.circles??widget.momentAudienceCircles,
         friends: options?.friends??widget.momentAudienceFriends,
         privacyAudience: options?.privacy??widget.momentPrivacyAudience,
+         publicEnabled:options?.publicEnabled??false,
         publisher: widget.publishMoment,
         privateSaver: widget.privateSaver,
         clientId:_captureClientId,
