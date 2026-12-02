@@ -66,7 +66,8 @@ class OrbitLiveMoment {
 }
 
 class OrbitMomentAudienceOptions {
-  const OrbitMomentAudienceOptions(this.circles,this.friends,this.privacy);
+  const OrbitMomentAudienceOptions(this.circles,this.friends,this.privacy,{this.publicEnabled=false});
+  final bool publicEnabled;
   final List<MomentAudienceCircle> circles,friends;
   final String privacy;
   bool get circlesEnabled => privacy=='My Circle';
@@ -206,6 +207,40 @@ class OrbitMomentRepository {
     }
     return result;
   }
+  Future<bool> publicEnabled() async {
+    try{return (await _api('GET','/moments/public-capability'))['enabled']==true;}
+    catch(_){return false;}
+  }
+  Future<List<OrbitLiveMoment>> publicFeed({bool rail=false,int maxItems=30}) async {
+    final root=rail?'/moments/rail':'/moments';
+    final result=<OrbitLiveMoment>[];
+    final seen=<String>{};
+    String? before,beforeId;
+    for(var page=0;page<8&&result.length<maxItems;page++){
+      final query=<String,String>{'public_only':'1','limit':'30'};
+      if(before!=null&&beforeId!=null){query['before']=before;query['before_id']=beforeId;}
+      final response=await _api('GET',root+'?'+Uri(queryParameters:query).query);
+      final raw=response['items'];
+      if(raw is! List)throw const FormatException('Public Moment feed malformed.');
+      for(final entry in raw){
+        final item=OrbitLiveMoment.fromJson(Map<String,dynamic>.from(entry as Map));
+        if(item.audienceKind=='everyone'&&seen.add(item.id))result.add(item);
+        if(result.length>=maxItems)break;
+      }
+      final cursor=response['next_cursor'];
+      if(cursor is! Map||cursor['before'] is! String||cursor['before_id'] is! String)break;
+      if(before==cursor['before']&&beforeId==cursor['before_id'])break;
+      before=cursor['before'] as String;beforeId=cursor['before_id'] as String;
+    }
+    return result;
+  }
+  List<Map<String,Object>> _publicKeys(OrbitSealedMedia original,OrbitSealedMedia? derivative){
+    if(derivative==null)throw StateError('Public preview missing.');
+    return [for(final m in [original,derivative]) {
+      'owner':m.ownerId,'transfer':m.transferId,'purpose':m.purpose,'variant':m.variant,
+      'length':m.plainBytes,'key':base64Encode(m.key),'prefix':base64Encode(m.noncePrefix),
+    }];
+  }
   Future<OrbitMomentAudienceOptions> audienceOptions() async {
     final privacy=await _api('GET','/me/preferences/privacy');
     final audience=privacy['moment_default_audience'] as String? ?? 'Nobody';
@@ -237,7 +272,7 @@ class OrbitMomentRepository {
         if(page==5)throw StateError('Too many Circles to enumerate safely.');
       }
     }
-    return OrbitMomentAudienceOptions(circles,friends,audience);
+    return OrbitMomentAudienceOptions(circles,friends,audience,publicEnabled:await publicEnabled());
   }
   Future<List<String>> _members(String circleId) async {
     final owner=await _identity.currentLocalSocialOwner();
@@ -313,7 +348,7 @@ class OrbitMomentRepository {
     final path='/media/'+Uri.encodeComponent(media)+
       '/key-envelope?device_id='+Uri.encodeComponent(d.id)+'&variant=original';
     final envelope=await _media.control('GET',path);
-    final material=await _crypto.unwrapKey(
+    final material=envelope['public_moment_key']!=null?OrbitMediaCrypto.publicMomentKey(envelope['public_moment_key'],variant:'original'):await _crypto.unwrapKey(
       envelope['wrapped_key_ciphertext'] as String,
       privateKey:d.privateKey,publicKey:d.publicKey);
     return material.key;
@@ -324,7 +359,7 @@ class OrbitMomentRepository {
     if(initialOwner==null||(expectedOwner!=null&&initialOwner!=expectedOwner))throw StateError('Sign in to the original capture account.');
     final audience=request.audienceKind;
     final targets=request.targetIds.toList();
-    if(!['only_me','accepted_friends','selected_friends','selected_circles'].contains(audience))
+    if(!['only_me','accepted_friends','selected_friends','selected_circles','everyone'].contains(audience))
       throw StateError('Invalid Moment audience.');
     if((audience=='selected_circles'||audience=='selected_friends')&&targets.isEmpty)
       throw StateError('Select an audience first.');
@@ -338,6 +373,7 @@ class OrbitMomentRepository {
       return MomentPublishReceipt(momentId:confirmed);
     }
     final options=await audienceOptions();
+    if(audience=='everyone'&&(!options.publicEnabled||targets.isNotEmpty||request.locationConsent||request.placeLabel.trim().isNotEmpty||request.taggedUserIds.isNotEmpty))throw StateError('Everyone requires explicit public publication without location or tags.');
     if(audience=='selected_circles'&&!options.circlesEnabled ||
         (audience=='selected_friends'||audience=='accepted_friends')&&!options.friendsEnabled) {
       throw StateError('Update Moment sharing in Privacy Settings first.');
@@ -387,7 +423,7 @@ class OrbitMomentRepository {
       if(await _identity.currentLocalSocialOwner()!=owner||original.ownerId!=owner)throw StateError('Capture account changed.');
       final existing=await _existingReceipt(request.clientId);
       if(existing!=null){id=existing;return;}
-      if(audience!='only_me'){
+      if(audience!='only_me'&&audience!='everyone'){
         final grants=await _media.createGrants(mediaId,
           audience:audience,recipients:targets,
           idempotencyKey:request.clientId,
@@ -403,6 +439,8 @@ class OrbitMomentRepository {
       final result=await _api('POST','/moments',key:request.clientId,body:{
         'client_id':request.clientId,'media_id':mediaId,
         'audience_kind':audience,'target_ids':targets,
+        if(audience=='everyone')'public_consent':true,
+        if(audience=='everyone')'public_keys':_publicKeys(original,derivative),
         if(caption!=null)'caption_ciphertext':caption,
         if(caption!=null)'caption_key_version':'v1',
         if(place!=null)'place_ciphertext':place,
@@ -610,7 +648,8 @@ class OrbitMomentRepository {
             intent.audienceKind=='accepted_friends')&&!options.friendsEnabled){
           throw StateError('Audience privacy changed. Review the Moment draft.');
         }
-        if(intent.audienceKind!='only_me'){
+        if(intent.audienceKind=='everyone'&&(!options.publicEnabled||intent.targetIds.isNotEmpty||intent.locationConsent||intent.placeLabel.trim().isNotEmpty||intent.taggedUserIds.isNotEmpty))throw StateError('Public publication requires review.');
+        if(intent.audienceKind!='only_me'&&intent.audienceKind!='everyone'){
           final keys=await _envelopes(intent.audienceKind,intent.targetIds,
             original,derivative);
           final grants=await _media.createGrants(mediaId,
@@ -626,6 +665,8 @@ class OrbitMomentRepository {
         final r=await _api('POST','/moments',key:intent.clientId,body:{
           'client_id':intent.clientId,'media_id':mediaId,
           'audience_kind':intent.audienceKind,'target_ids':intent.targetIds,
+          if(intent.audienceKind=='everyone')'public_consent':true,
+          if(intent.audienceKind=='everyone')'public_keys':_publicKeys(original,derivative),
           if(cipher!=null)'caption_ciphertext':cipher,
           if(cipher!=null)'caption_key_version':'v1',
           if(place!=null)'place_ciphertext':place,
@@ -899,6 +940,7 @@ class OrbitMomentRepository {
       List<String> targets,{int? revision}) async {
     final owner=await currentUserId();
     if(owner==null || owner!=item.creatorId)throw StateError('Not the Moment owner.');
+    if(item.audienceKind=='everyone')throw StateError('Delete and republish to change public visibility.');
     if(!['only_me','accepted_friends','selected_friends','selected_circles'].contains(kind)){
       throw ArgumentError('Unsupported audience.');
     }

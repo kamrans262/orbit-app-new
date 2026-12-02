@@ -356,6 +356,18 @@ class OrbitMediaCrypto {
     });
   }
 
+  static ({Uint8List key, Uint8List prefix, String owner, String transfer,
+      String purpose, String variant, int length}) publicMomentKey(Object? value,{required String variant}) {
+    if(value is! Map||value['purpose']!='moment'||value['variant']!=variant||
+        value['owner'] is! String||value['transfer'] is! String||value['length'] is! int||
+        value['key'] is! String||value['prefix'] is! String)throw const FormatException('Invalid public Moment key.');
+    final key=base64Decode(value['key'] as String),prefix=base64Decode(value['prefix'] as String);
+    final length=value['length'] as int;
+    if(key.length!=32||prefix.length!=8||length<=0||length>262144000)throw const FormatException('Invalid public Moment material.');
+    return (key:key,prefix:prefix,owner:value['owner'] as String,transfer:value['transfer'] as String,
+        purpose:'moment',variant:variant,length:length);
+  }
+
   Future<({Uint8List key, Uint8List prefix, String owner, String transfer,
       String purpose, String variant, int length})> unwrapKey(String encoded, {
     required List<int> privateKey, required List<int> publicKey,

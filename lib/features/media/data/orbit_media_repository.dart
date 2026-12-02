@@ -491,7 +491,7 @@ class OrbitMediaRepository {
       throw StateError('Ciphertext checksum mismatch.');
     }
     final processor=crypto??OrbitMediaCrypto();
-    final material=await processor.unwrapKey(
+    final material=envelope['public_moment_key']!=null?OrbitMediaCrypto.publicMomentKey(envelope['public_moment_key'],variant:variant):await processor.unwrapKey(
       envelope['wrapped_key_ciphertext'] as String,
       privateKey:privateKey,publicKey:publicKey);
     return processor.openInMemory(ciphertext,
