@@ -1,8 +1,8 @@
 import '../../auth/data/orbit_identity_client.dart';
 import 'package:uuid/uuid.dart';
 
-/// M5 server-authoritative Circle. The API never provides live presence,
-/// avatars, location, group-chat access or automatic sharing permissions.
+/// Server-authoritative Circle with device-authorized member avatar references.
+/// Avatar references do not grant presence, location or messaging access.
 class OrbitCircle {
   const OrbitCircle({
     required this.id,
@@ -40,7 +40,7 @@ class OrbitCircle {
     final rawCaps = data['capabilities'];
     return OrbitCircle(
       id: id, name: name, ownerId: data['owner_id'] as String? ?? '',
-      role: data['role'] as String? ?? 'member',avatarMediaId:data['avatar_media_id'] as String?,
+      role: data['role'] as String? ?? 'member',
       memberCount: (data['member_count'] as num?)?.toInt() ?? 0,
       revision: (data['revision'] as num?)?.toInt() ?? 0,
       iconKey: data['icon_key'] as String?, colorValue: data['color_value'] as String?,
@@ -64,6 +64,7 @@ class OrbitCircleMember {
         name: data['display_name'] as String? ?? 'Orbit user',
         username: data['username'] as String? ?? '',
         role: data['role'] as String? ?? 'member',
+        avatarMediaId: data['avatar_media_id'] as String?,
       );
 }
 
