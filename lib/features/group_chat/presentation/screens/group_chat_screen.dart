@@ -61,6 +61,7 @@ class GroupChatScreen extends StatefulWidget {
     required this.onVideoCall,
     this.currentUserId = 'me',
     this.isOnline = true,
+    this.presenceLabel,
     this.viewState = GroupChatViewState.loaded,
     this.errorMessage = 'Unable to load this group chat.',
     this.onRetry,
@@ -170,6 +171,7 @@ class GroupChatScreen extends StatefulWidget {
   final List<GroupChatMessage> messages;
   final String currentUserId;
   final bool isOnline;
+  final String? presenceLabel;
   final GroupChatViewState viewState;
   final String errorMessage;
   final VoidCallback? onRetry;
@@ -227,8 +229,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   void didUpdateWidget(covariant GroupChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.messages, widget.messages)) {
-      _messages = List<GroupChatMessage>.of(widget.messages);
-      _scheduleScrollToBottom();
+      final nearBottom=!_scrollController.hasClients || _scrollController.position.extentAfter<100;
+      final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId
+        ?_messages.where((m)=>m.isSending && m.id.startsWith('local-')).toList():<GroupChatMessage>[];
+      _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
+      if(nearBottom)_scheduleScrollToBottom();
     }
   }
 
@@ -506,6 +511,26 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     }
   }
 
+  Future<void> _sendMediaPreview(GroupChatMessage message,File file,String kind,int? duration) async {
+    if(!mounted)return;
+    if(!widget.liveMode){setState(()=>_messages.add(message));_scheduleScrollToBottom();return;}
+    final owner=widget.currentUserId;
+    setState(()=>_messages.add(message.copyWith(isSending:true)));
+    _scheduleScrollToBottom();
+    try{
+      await widget.onSendMedia!(file,kind,duration);
+      if(mounted&&widget.currentUserId==owner)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+    }on OrbitQueuedMessageException catch(queued){
+      if(!mounted||widget.currentUserId!=owner)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
+    }catch(error){
+      if(!mounted||widget.currentUserId!=owner)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      _sendError(orbitMessagingSendError(error,fallback:'Encrypted $kind upload was not confirmed.'));
+    }
+  }
+
   Future<void> _pickSingleImage() async {
     if(widget.liveMode && (!widget.encryptedTransportReady ||
         widget.onSendMedia==null)){
@@ -516,17 +541,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final image=await _imagePicker.pickImage(source:ImageSource.gallery,
         imageQuality:90);
       if(!mounted||image==null)return;
-      if(widget.liveMode){
-        await widget.onSendMedia!(File(image.path),'image',null);
-      }
-      if(!mounted)return;
       final now=DateTime.now();
-      setState(()=>_messages.add(GroupChatMessage(
-        id:'image-'+now.microsecondsSinceEpoch.toString(),
+      await _sendMediaPreview(GroupChatMessage(
+        id:'local-media-'+now.microsecondsSinceEpoch.toString(),
         type:GroupChatMessageType.sentImage,senderId:widget.currentUserId,
         senderName:'You',isMine:true,images:[image.path],
-        timestamp:_formatTime(now),createdAt:now)));
-      _scheduleScrollToBottom();
+        timestamp:_formatTime(now),createdAt:now),File(image.path),'image',null);
     }on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('image',queued.clientId,
         needsReview:queued.needsReview);
@@ -545,17 +565,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final images=await _imagePicker.pickMultiImage(imageQuality:90);
       if(!mounted||images.isEmpty)return;
       for(final image in images){
-        if(widget.liveMode){
-          await widget.onSendMedia!(File(image.path),'image',null);
-        }
         if(!mounted)return;
         final now=DateTime.now();
-        setState(()=>_messages.add(GroupChatMessage(
-          id:'image-'+now.microsecondsSinceEpoch.toString(),
-          type:GroupChatMessageType.sentImage,
-          senderId:widget.currentUserId,senderName:'You',
-          isMine:true,images:[image.path],
-          timestamp:_formatTime(now),createdAt:now)));
+        await _sendMediaPreview(GroupChatMessage(
+          id:'local-media-'+now.microsecondsSinceEpoch.toString(),
+          type:GroupChatMessageType.sentImage,senderId:widget.currentUserId,
+          senderName:'You',isMine:true,images:[image.path],
+          timestamp:_formatTime(now),createdAt:now),File(image.path),'image',null);
       }
       _scheduleScrollToBottom();
     }on OrbitQueuedMessageException catch(queued){
@@ -586,17 +602,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       if(duration<=Duration.zero||duration>const Duration(seconds:60)){
         throw StateError('Video must be 60 seconds or shorter.');
       }
-      if(widget.liveMode){
-        await widget.onSendMedia!(file,'video',duration.inMilliseconds);
-      }
       if(!mounted)return;
       final now=DateTime.now();
-      setState(()=>_messages.add(GroupChatMessage(
-        id:'local-'+now.microsecondsSinceEpoch.toString(),
+      await _sendMediaPreview(GroupChatMessage(
+        id:'local-media-'+now.microsecondsSinceEpoch.toString(),
         type:GroupChatMessageType.futureVideo,
-        senderId:widget.currentUserId,senderName:'You',
-        isMine:true,timestamp:_formatTime(now),createdAt:now)));
-      _scheduleScrollToBottom();
+        senderId:widget.currentUserId,senderName:'You',isMine:true,
+        timestamp:_formatTime(now),createdAt:now),file,'video',duration.inMilliseconds);
     }on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('video',queued.clientId,
         needsReview:queued.needsReview);
@@ -619,18 +631,14 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       // The live encrypted upload discards the temporary source file when
       // it finishes. Load preview bytes before that cleanup occurs.
       final bytes=Uint8List.fromList(await recording.file.readAsBytes());
-      if(widget.liveMode){
-        await widget.onSendMedia!(recording.file,'voice',recording.durationMs);
-      }
       if(!mounted)return;
       final now=DateTime.now();
-      setState(()=>_messages.add(GroupChatMessage(
-        id:'voice-'+now.microsecondsSinceEpoch.toString(),
+      await _sendMediaPreview(GroupChatMessage(
+        id:'local-media-'+now.microsecondsSinceEpoch.toString(),
         type:GroupChatMessageType.sentVoice,
         senderId:widget.currentUserId,senderName:'You',isMine:true,
         audioBytes:bytes,audioDuration:Duration(milliseconds:recording.durationMs),
-        timestamp:_formatTime(now),createdAt:now)));
-      _scheduleScrollToBottom();
+        timestamp:_formatTime(now),createdAt:now),recording.file,'voice',recording.durationMs);
     }on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('voice',queued.clientId,
         needsReview:queued.needsReview);
@@ -708,6 +716,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               participants: widget.participants,
               memberCount: widget.memberCount,
               isOnline: widget.isOnline,
+              presenceLabel:widget.presenceLabel,
               onBack: widget.onBack,
               onVideoCall: widget.onVideoCall,
               onMore:widget.onMorePressed,
@@ -822,7 +831,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Widget _buildMessageWithReceipts(GroupChatMessage message) {
-    final bubble=_buildMessage(message);
+    final avatar=widget.participants.where((p)=>p.id==message.senderId).firstOrNull?.avatarBytes;
+    final bubble=_buildMessage(message.copyWith(senderAvatarBytes:avatar));
     if(!widget.liveMode||!message.isMine)return bubble;
     final readers=message.readRecipientNames;
     if(!message.isQueued && !message.isSending && !message.isFailed &&
@@ -848,11 +858,14 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
           alignment:Alignment.centerRight,
           child:Padding(
             padding:const EdgeInsets.only(top:4,right:6),
-            child:Text(receipt,maxLines:2,
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              if(message.isSending)const Padding(padding:EdgeInsets.only(right:6),child:SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2))),
+              Flexible(child:Text(receipt,maxLines:2,
               overflow:TextOverflow.ellipsis,
               style:const TextStyle(
                 fontFamily:AppTypography.fontFamily,fontSize:12,
-                color:AppColors.textMuted)),
+                color:AppColors.textMuted))),
+            ]),
           ),
         ),
       ],

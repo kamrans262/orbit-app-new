@@ -383,13 +383,11 @@ class _OrbitLiveNotificationsScreenState
     body:SafeArea(child:Padding(
       padding:const EdgeInsets.fromLTRB(20,20,20,12),
       child:Column(children:[
-        Row(children:[
-          const Expanded(child:AppScreenHeader(
-            title:'Notifications',prominent:true)),
-          if(_items.any((n)=>!n.read))
-            TextButton(onPressed:()=>unawaited(_markAll()),
-              child:const AppGradientActionLabel('Mark all read')),
-        ]),
+        const AppScreenHeader(title:'Notifications',prominent:true),
+        if(_items.any((n)=>!n.read))
+          Align(alignment:Alignment.centerRight,
+            child:TextButton(onPressed:()=>unawaited(_markAll()),
+              child:const AppGradientActionLabel('Mark all read'))),
         const SizedBox(height:18),
         Expanded(child:_loading
           ?const Center(child:CircularProgressIndicator(

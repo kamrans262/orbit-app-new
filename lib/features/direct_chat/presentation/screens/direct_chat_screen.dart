@@ -250,7 +250,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void didUpdateWidget(covariant DirectChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.messages, widget.messages)) {
-      _messages = List<DirectChatMessage>.of(widget.messages);
+      final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
+        ?_messages.where((m)=>m.deliveryStatus==DirectChatDeliveryStatus.sending && m.id.startsWith('local-')).toList():<DirectChatMessage>[];
+      _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
     }
   }
 
@@ -509,6 +511,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     }
   }
 
+  Future<void> _sendMediaPreview(DirectChatMessage message,String kind) async {
+    if(!mounted)return;
+    if(!widget.liveMode){setState(()=>_messages.add(message));await widget.onSendMessage?.call(message);_scrollToLatest();return;}
+    final owner=widget.currentUserId,conversation=widget.conversationId;
+    setState(()=>_messages.add(message));
+    _scrollToLatest();
+    try{
+      await widget.onSendMessage!(message);
+      if(mounted&&widget.currentUserId==owner&&widget.conversationId==conversation)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+    }on OrbitQueuedMessageException catch(queued){
+      if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
+    }catch(error){
+      if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      _showError(orbitMessagingSendError(error,fallback:'Encrypted $kind upload was not confirmed.'));
+    }
+  }
+
   Future<void> _pickSingleImage() async {
     try {
       final image = await _imagePicker.pickImage(
@@ -520,16 +542,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         type: DirectChatMessageType.sentImage,
         imageUrl: image.path,
       );
-      if(widget.liveMode){
-        await widget.onSendMessage!(message);
-        if(!mounted)return;
-        setState(()=>_messages.add(message.copyWith(
-          deliveryStatus:DirectChatDeliveryStatus.sent)));
-      }else{
-        setState(() => _messages.add(message));
-        await widget.onSendMessage?.call(message);
-      }
-      _scrollToLatest();
+      await _sendMediaPreview(message,'image');
     } on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('image',queued.clientId,
         needsReview:queued.needsReview);
@@ -556,10 +569,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         for(final path in paths){
           final each=_newMine(type:DirectChatMessageType.sentImage,
             imageUrl:path);
-          await widget.onSendMessage!(each);
+          await _sendMediaPreview(each,'image');
           if(!mounted)return;
-          setState(()=>_messages.add(each.copyWith(
-            deliveryStatus:DirectChatDeliveryStatus.sent)));
         }
       }else{
         setState(() => _messages.add(message));
@@ -623,16 +634,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       }
       final message=_newMine(type:DirectChatMessageType.futureVideo,
         videoUrl:item.path,videoDuration:length);
-      if(widget.liveMode){
-        await widget.onSendMessage!(message);
-        if(!mounted)return;
-        setState(()=>_messages.add(message.copyWith(
-          deliveryStatus:DirectChatDeliveryStatus.sent)));
-      }else{
-        setState(()=>_messages.add(message));
-        await widget.onSendMessage?.call(message);
-      }
-      _scrollToLatest();
+      await _sendMediaPreview(message,'video');
     }on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('video',queued.clientId,
         needsReview:queued.needsReview);
@@ -656,15 +658,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       final message=_newMine(type:DirectChatMessageType.sentAudio,
         audioUrl:capture.file.path,audioBytes:data,
         audioDuration:Duration(milliseconds:capture.durationMs));
-      if(widget.liveMode){
-        await widget.onSendMessage!(message);
-      }else{
-        await widget.onSendMessage?.call(message);
-      }
-      if(!mounted)return;
-      setState(()=>_messages.add(message.copyWith(
-        deliveryStatus:DirectChatDeliveryStatus.sent)));
-      _scrollToLatest();
+      await _sendMediaPreview(message,'voice');
     }on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('voice',queued.clientId,
         needsReview:queued.needsReview);
@@ -1112,6 +1106,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   Widget _buildMessage(DirectChatMessage message) {
+    final bubble=_buildMessageBubble(message);
+    if(!widget.liveMode||!message.isMine||message.deliveryStatus!=DirectChatDeliveryStatus.sending||message.type==DirectChatMessageType.sentText)return bubble;
+    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,const Padding(padding:EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),SizedBox(width:6),Text('Sending',style:TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
+  }
+
+  Widget _buildMessageBubble(DirectChatMessage message) {
     final sticker=OrbitChatSticker.tryParse(message.text);
     if(sticker!=null){
       return Padding(

@@ -21,6 +21,7 @@ class GroupChatHeader extends StatelessWidget {
     required this.participants,
     required this.memberCount,
     required this.isOnline,
+    this.presenceLabel,
     required this.onBack,
     required this.onVideoCall,
     this.onMore,
@@ -31,6 +32,7 @@ class GroupChatHeader extends StatelessWidget {
   final List<GroupParticipant> participants;
   final int memberCount;
   final bool isOnline;
+  final String? presenceLabel;
   final VoidCallback onBack;
   final VoidCallback onVideoCall;
   final VoidCallback? onMore;
@@ -184,7 +186,7 @@ class GroupChatHeader extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    isOnline ? 'Online' : 'Offline',
+                                    presenceLabel ?? (isOnline ? 'Online' : 'Offline'),
                                     key: GroupChatHeaderKeys.onlineStatus,
                                     maxLines: 1,
                                     style: const TextStyle(

@@ -23,11 +23,13 @@ class GroupParticipant {
     required this.id,
     required this.name,
     this.avatarPath,
+    this.avatarBytes,
   });
 
   final String id;
   final String name;
   final String? avatarPath;
+  final Uint8List? avatarBytes;
 }
 
 class GroupChatMessage {
@@ -40,6 +42,7 @@ class GroupChatMessage {
     required this.timestamp,
     required this.createdAt,
     this.senderAvatar,
+    this.senderAvatarBytes,
     this.text,
     this.audioUrl,
     this.audioBytes,
@@ -65,6 +68,7 @@ class GroupChatMessage {
   final String senderId;
   final String senderName;
   final String? senderAvatar;
+  final Uint8List? senderAvatarBytes;
   final bool isMine;
   final String? text;
   final String? audioUrl;
@@ -91,13 +95,14 @@ class GroupChatMessage {
 
   GroupChatMessage copyWith({
     String? id,ChatReactionState? reactionState,String? text,
-    bool? isQueued,bool? isSending,bool? isFailed}) {
+    bool? isQueued,bool? isSending,bool? isFailed, Uint8List? senderAvatarBytes}) {
     return GroupChatMessage(
       id: id ?? this.id,
       type: type,
       senderId: senderId,
       senderName: senderName,
       senderAvatar: senderAvatar,
+      senderAvatarBytes:senderAvatarBytes??this.senderAvatarBytes,
       isMine: isMine,
       text: text ?? this.text,
       audioUrl: audioUrl,

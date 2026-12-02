@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../auth/data/orbit_identity_client.dart';
+import '../../friends/data/orbit_social_repository.dart';
+import '../../presence/data/orbit_presence_models.dart';
 import '../../direct_chat/domain/models/direct_chat_models.dart';
 import '../../direct_chat/presentation/screens/direct_chat_screen.dart';
 import '../data/orbit_messaging_api.dart';
@@ -51,6 +53,21 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   Timer? _timer;
   OrbitLiveTypingRuntime? _typingRuntime;
   bool _otherTyping=false;
+  OrbitPresenceMember? _peerPresence;
+  final _social=OrbitSocialRepository();
+  bool _presenceLoading=false;
+  Future<void> _refreshPeerPresence() async {
+    if(_presenceLoading)return;
+    _presenceLoading=true;
+    final owner=_owner;
+    try{
+      final person=await _social.preview(widget.peerId);
+      if(!mounted||owner==null||_owner!=owner||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      if(mounted&&_owner==owner)setState(()=>_peerPresence=person.id==widget.peerId?person.presence:null);
+    }catch(_){if(mounted)setState(()=>_peerPresence=null);}
+    finally{_presenceLoading=false;}
+  }
+  bool get _peerOnline=>_peerPresence?.validAt(DateTime.now())==true && _peerPresence?.state=='active_now';
   bool _relayWasOffline=false;
   int _epoch=0;
   DateTime? _lastOutboxRetry;
@@ -59,7 +76,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void initState(){
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_load,fallback:false,minimumInterval:const Duration(seconds:5))..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles','presence'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_load,fallback:false,minimumInterval:const Duration(seconds:5))..start();
 
     WidgetsBinding.instance.addObserver(this);
     _load();
@@ -90,7 +107,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if(state==AppLifecycleState.resumed){unawaited(_load());_typingRuntime?.request();}
-    else {_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
+    else {if(mounted)setState(()=>_peerPresence=null);_typingRuntime?.clear();unawaited(_messenger.stopRelay());}
   }
   String _time(DateTime date) {
     final local=date.toLocal();
@@ -191,13 +208,14 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         _messages=next;_loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure messaging is unavailable.');
       });
+      unawaited(_refreshPeerPresence());
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{
       await _messenger.stopRelay();
       if(!mounted||epoch!=_epoch)return;
       _typingRuntime?.clear();
       setState((){
-        _loading=false;_cryptoReady=false;_thread=null;
+        _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();
@@ -224,7 +242,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       await _messenger.stopRelay();
       if(!mounted||epoch!=_epoch)return;
       setState((){
-        _loading=false;_cryptoReady=false;_thread=null;
+        _peerPresence=null;_loading=false;_cryptoReady=false;_thread=null;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();
@@ -500,6 +518,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       }
       throw OrbitQueuedMessageException(result.clientId!);
     }
+    if(!result.accepted)throw OrbitMessagingSecurityException('Encrypted message was not acknowledged.',503);
     // Replace the temporary bubble with canonical encrypted server message IDs,
     // making reply/reaction targets valid across every approved device.
     if(mounted)WidgetsBinding.instance.addPostFrameCallback((_){
@@ -520,8 +539,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   @override
   Widget build(BuildContext context)=>DirectChatScreen(
     person:DirectChatPerson(id:widget.peerId,name:widget.peerName,
-      statusText:_otherTyping?'Typing…':_cryptoReady?(_messenger.pilotActive?'Encrypted test pilot':'Encrypted conversation'):'Secure messaging pending',
-      isOnline:false),
+      statusText:_otherTyping?'Typing…':_peerOnline?'Online':(_peerPresence?.labelAt(DateTime.now())??(_cryptoReady?'Encrypted conversation':'Secure messaging pending')),
+      isOnline:_peerOnline),
     messages:_messages,
     conversationId:_thread?.id??'unavailable',
     currentUserId:_owner??'signed-out',

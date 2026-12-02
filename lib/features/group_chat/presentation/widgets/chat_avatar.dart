@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_typography.dart';
@@ -6,12 +7,14 @@ class ChatAvatar extends StatelessWidget {
   const ChatAvatar({
     required this.name,
     this.imagePath,
+    this.imageBytes,
     this.size = 32,
     super.key,
   });
 
   final String name;
   final String? imagePath;
+  final Uint8List? imageBytes;
   final double size;
 
   @override
@@ -20,7 +23,9 @@ class ChatAvatar extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
-        child: path == null || path.isEmpty
+        child: imageBytes!=null && imageBytes!.isNotEmpty
+            ? Image.memory(imageBytes!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_Fallback(name:name))
+            : path == null || path.isEmpty
             ? _Fallback(name: name)
             : Image.asset(
                 path,

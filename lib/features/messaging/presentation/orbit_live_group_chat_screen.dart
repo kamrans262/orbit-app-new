@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 
 import '../../auth/data/orbit_identity_client.dart';
 import '../../circles/data/orbit_circle_repository.dart';
+import '../../presence/presentation/orbit_presence_runtime.dart';
+import '../../friends/data/orbit_social_repository.dart';
+import '../../moments/data/orbit_moment_repository.dart';
 import '../../group_chat/domain/models/group_chat_models.dart';
 import '../../group_chat/presentation/screens/group_chat_screen.dart';
 import '../data/orbit_messaging_api.dart';
@@ -59,9 +62,40 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   int _epoch=0;
   DateTime? _lastOutboxRetry;
   OrbitRealtimeRefresh? _m25Refresh;
+  final _presence=OrbitPresenceRuntime.instance;
+  final _social=OrbitSocialRepository();
+  late final String _presenceSource='group-chat-${identityHashCode(this)}';
+  bool _avatarsLoading=false;
+  void _presenceChanged(){if(mounted)setState((){});}
+  int get _onlineCount=>_participants.where((p)=>p.id!=_owner && _presence.member(widget.circleId,p.id)?.state=='active_now').length;
+  void _evictAvatars(){for(final p in _participants){final b=p.avatarBytes;if(b!=null)unawaited(MemoryImage(b).evict());}}
+  Future<void> _loadAvatars(String owner,List<GroupParticipant> people,int epoch) async {
+    if(_avatarsLoading)return;
+    _avatarsLoading=true;
+    try{
+      final moments=OrbitMomentRepository(expectedOwner:owner);
+      final next=<GroupParticipant>[];
+      for(var i=0;i<people.length;i+=4){
+        if(!mounted||epoch!=_epoch)return;
+        next.addAll(await Future.wait(people.skip(i).take(4).map((p)async{
+          Uint8List? bytes;
+          try{
+            final String? id;
+            if(p.id==owner){final profile=await OrbitIdentityClient.instance.profile();id=profile['_offline_cached']==true?null:profile['avatar_media_id'] as String?;}
+            else {final person=await _social.preview(p.id);id=person.id==p.id?person.avatarMediaId:null;}
+            if(id!=null)bytes=await moments.authorAvatar(id);
+          }catch(_){}
+          return GroupParticipant(id:p.id,name:p.name,avatarPath:p.avatarPath,avatarBytes:bytes);
+        })));
+      }
+      if(!mounted||epoch!=_epoch||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner){for(final p in next){if(p.avatarBytes!=null)unawaited(MemoryImage(p.avatarBytes!).evict());}return;}
+      if(mounted&&epoch==_epoch)setState((){_evictAvatars();_participants=next;});
+    }finally{_avatarsLoading=false;}
+  }
   @override
   void initState(){
     super.initState();
+    _presence.addListener(_presenceChanged);
     _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_load,fallback:false,minimumInterval:const Duration(seconds:5))..start();
 
     WidgetsBinding.instance.addObserver(this);
@@ -86,6 +120,9 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   @override
   void dispose(){
     _m25Refresh?.dispose();
+    _presence.removeListener(_presenceChanged);
+    _presence.unwatch(widget.circleId,source:_presenceSource);
+    _evictAvatars();
 
     _epoch++;
     _videoManifests.clear();
@@ -196,16 +233,18 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       if(!ready)_olderMessages=const [];
       setState((){
         _thread=conversation;_owner=owner;
-        _participants=people;_messages=next;_cryptoReady=ready;
+        _evictAvatars();_participants=people;_messages=next;_cryptoReady=ready;
         _loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure Circle messaging is unavailable.');
       });
+      unawaited(_presence.watch(widget.circleId,source:_presenceSource));
+      unawaited(_loadAvatars(owner,people,epoch));
       _typingRuntime?.request();
     }on OrbitMessagingSecurityException{
       if(!mounted||epoch!=_epoch)return;
       _typingRuntime?.clear();
       setState((){
-        _thread=null;_participants=const [];_messages=const [];
+        _presence.unwatch(widget.circleId,source:_presenceSource);_evictAvatars();_thread=null;_participants=const [];_messages=const [];
         _videoManifests.clear();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
@@ -215,7 +254,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     }catch(_){
       if(!mounted||epoch!=_epoch)return;
       setState((){
-        _thread=null;_participants=const [];_messages=const [];
+        _presence.unwatch(widget.circleId,source:_presenceSource);_evictAvatars();_thread=null;_participants=const [];_messages=const [];
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
         _error='Circle messaging is unavailable. Verify membership, '
@@ -465,6 +504,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
           'Encrypted queue has no stable retry ID.',503);
         throw OrbitQueuedMessageException(outcome.clientId!);
       }
+      if(!outcome.accepted)throw OrbitMessagingSecurityException('Encrypted attachment was not acknowledged.',503);
       _refreshAfterConfirmedSend();
     }finally{
       if(kind=='voice'){
@@ -499,7 +539,8 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     title:_messenger.pilotActive?'${widget.circleName} · Test':widget.circleName,participants:_participants,
     memberCount:_participants.length,
     messages:_messages,currentUserId:_owner??'signed-out',
-    isOnline:false,
+    isOnline:_onlineCount>0,
+    presenceLabel:_onlineCount>0?'$_onlineCount online':'Status unknown',
     viewState:_loading?GroupChatViewState.loading:
       _error!=null?GroupChatViewState.error:GroupChatViewState.loaded,
     errorMessage:_error??'Circle chat unavailable.',

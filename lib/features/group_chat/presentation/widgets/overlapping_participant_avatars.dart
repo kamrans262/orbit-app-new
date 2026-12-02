@@ -92,7 +92,10 @@ class _ParticipantAvatar extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: ClipOval(
-        child: path == null || path.isEmpty
+        child: participant.avatarBytes!=null && participant.avatarBytes!.isNotEmpty
+            ? Image.memory(participant.avatarBytes!,fit:BoxFit.cover,
+                errorBuilder:(_,__,___)=>_AvatarFallback(name:participant.name))
+            : path == null || path.isEmpty
             ? _AvatarFallback(name: participant.name)
             : Image.asset(
                 path,
