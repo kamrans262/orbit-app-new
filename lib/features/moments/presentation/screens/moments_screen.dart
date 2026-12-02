@@ -308,7 +308,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
   }
 
   bool get _shouldShowNoMomentsPopup =>
-      !_cameraOpening && widget.pendingCard == null &&
+      !widget.managedTabs && !_cameraOpening && widget.pendingCard == null &&
       (widget.viewState == MomentsViewState.empty ||
       (!widget.privateMode && widget.viewState == MomentsViewState.populated &&
           widget.feedItems.isEmpty));

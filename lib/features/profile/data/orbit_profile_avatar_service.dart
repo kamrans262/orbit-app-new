@@ -19,20 +19,37 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   final _pending=<String,Future<Uint8List>>{};
   final _personReferences=<String,({String? id,DateTime verified})>{};
   final _personPending=<String,Future<String?>>{};
-  bool _observing=false,_syncing=false;
+  bool _observing=false,_syncing=false,_syncQueued=false;
   String? _owner;
-  DateTime? _lastSync;
+  DateTime? _lastSync,_retryNotBefore;
+  Future<OrbitMediaTrustedDevice>? _deviceRead;
+  Future<OrbitMediaTrustedDevice> _trustedDevice() async {
+    final pending=_deviceRead;
+    if(pending!=null)return pending;
+    final job=_identity.trustedMediaDevice();
+    _deviceRead=job;
+    try{return await job;}finally{if(identical(_deviceRead,job))_deviceRead=null;}
+  }
   int _generation=0;
   bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||
       WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   void _observe(){if(!_observing){_observing=true;WidgetsBinding.instance.addObserver(this);}}
-  void clear(){
+  void clear({bool lifecycle=false}){
     ++_generation;
     for(final entry in _cache.values){unawaited(MemoryImage(entry.bytes).evict());}
-    _cache.clear();_pending.clear();_personReferences.clear();_personPending.clear();_lastSync=null;
+    _cache.clear();_pending.clear();_personReferences.clear();_personPending.clear();_deviceRead=null;
+    if(!lifecycle){_lastSync=null;_retryNotBefore=null;_syncQueued=false;}
   }
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state){if(state!=AppLifecycleState.resumed)clear();}
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.detached){
+      clear(lifecycle:true);
+    }else if(state==AppLifecycleState.resumed&&_owner!=null){
+      // A permission sheet or Android background transition must not cause
+      // a failed sharing attempt to permanently suppress reconciliation.
+      if(_syncing)_syncQueued=true;else unawaited(syncOwn());
+    }
+  }
   Future<String> _account(String? expectedOwner) async{
     _observe();
     final owner=await _identity.currentLocalSocialOwner();
@@ -43,7 +60,8 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
     return owner;
   }
   Future<void> _check(String owner,int generation) async{
-    if(!_foreground||generation!=_generation||await _identity.currentLocalSocialOwner()!=owner){
+    final current=await _identity.currentLocalSocialOwner();
+    if(!_foreground||generation!=_generation||current!=owner){
       throw StateError('Profile avatar authorization changed.');
     }
   }
@@ -125,7 +143,7 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   Future<Uint8List> load(String mediaId,{String? expectedOwner}) async{
     if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(mediaId))throw const FormatException('Invalid avatar reference');
     final owner=await _account(expectedOwner),generation=_generation;
-    final device=await _identity.trustedMediaDevice();
+    final device=await _trustedDevice();
     await _check(owner,generation);
     final key='$owner|${device.id}|$mediaId';
     final cached=_cache[key];
@@ -165,38 +183,62 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   /// Rewrap existing avatar keys on an authorized owner device, never reupload
   /// plaintext. Laravel rechecks accepted friendship and trusted devices.
   Future<void> syncOwn({bool force=false}) async{
-    if(_syncing||!_foreground)return;
+    if(!_foreground)return;
+    if(_syncing){if(force)_syncQueued=true;return;}
     _syncing=true;
+    String phase='account';
+    int? startedGeneration;
     try{
       final owner=await _account(null),generation=_generation;
+      startedGeneration=generation;
       final now=DateTime.now();
+      if(_retryNotBefore!=null&&now.isBefore(_retryNotBefore!))return;
       if(!force&&_lastSync!=null&&now.difference(_lastSync!)<const Duration(seconds:30))return;
       _lastSync=now;
+      phase='profile';
       final profile=await _identity.profile();
       final mediaId=profile['avatar_media_id'];
       if(profile['_offline_cached']==true||mediaId is! String||mediaId.length!=36)return;
-      final device=await _identity.trustedMediaDevice();
+      phase='trusted_device';
+      final device=await _trustedDevice();
+      await _check(owner,generation);
       final scope='/media/'+Uri.encodeComponent(mediaId);
+      phase='recipient_discovery';
       final first=await _media.control('GET',scope+'/avatar-recipients');
       final rows=first['devices'];
-      if(rows is! List||rows.isEmpty)return;
+      if(rows is! List)throw const FormatException('Invalid avatar recipients.');
+      if(rows.isEmpty){_retryNotBefore=null;return;}
+      phase='owner_envelope';
       final envelope=await _media.control('GET',scope+'/key-envelope?device_id='+Uri.encodeComponent(device.id)+'&variant=original');
       final wrapped=envelope['wrapped_key_ciphertext'];
-      if(wrapped is! String)return;
+      if(wrapped is! String)throw const FormatException('Owner envelope missing.');
+      phase='owner_key_unwrap';
       final key=await _crypto.unwrapKey(wrapped,privateKey:device.privateKey,publicKey:device.publicKey);
       try{
-        if(key.owner!=owner||key.purpose!='avatar'||key.variant!='original')return;
+        if(key.owner!=owner||key.purpose!='avatar'||key.variant!='original')throw const FormatException('Avatar key context mismatch.');
         final sealed=OrbitSealedMedia(file:File(''),key:key.key,
           noncePrefix:Uint8List.fromList(key.prefix),plainBytes:key.length,bytes:0,
           sha256:'',ownerId:owner,transferId:key.transfer,purpose:'avatar',variant:'original');
+        phase='friend_grants';
         await shareWithFriends(mediaId:mediaId,sealed:sealed,media:_media,crypto:_crypto,
           guard:()=>_check(owner,generation),firstBatch:first);
+        _retryNotBefore=null;
       }finally{key.key.fillRange(0,key.key.length,0);}
     }catch(error){
-      // Log only the failure class/status, never key material or account IDs.
-      final status=error is OrbitIdentityException?error.statusCode:null;
-      debugPrint('Orbit avatar friend sharing failed: ${error.runtimeType} HTTP ${status??"n/a"}');
-      _lastSync=null;
-    }finally{_syncing=false;}
+      // Lifecycle cancellation is not a sharing failure. All real failures
+      // have a safe stage/status and a bounded backoff, never a retry storm.
+      if(!_foreground||(startedGeneration!=null&&startedGeneration!=_generation)){
+        _lastSync=null;
+      }else{
+        final status=error is OrbitIdentityException?error.statusCode:null;
+        final delay=error is OrbitIdentityException&&error.statusCode==429
+          ?error.retryAfter??const Duration(minutes:1):const Duration(seconds:45);
+        _retryNotBefore=DateTime.now().add(delay);
+        debugPrint('Orbit avatar friend sharing failed at $phase: ${error.runtimeType} HTTP ${status??"n/a"}');
+      }
+    }finally{
+      _syncing=false;
+      if(_syncQueued){_syncQueued=false;if(_foreground)unawaited(syncOwn(force:true));}
+    }
   }
 }

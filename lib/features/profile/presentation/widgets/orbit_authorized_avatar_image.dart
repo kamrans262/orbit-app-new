@@ -38,7 +38,7 @@ class _OrbitAuthorizedAvatarImageState extends State<OrbitAuthorizedAvatarImage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){unawaited(_load());}
-    else{++_generation;_loading=false;_checked=null;if(mounted)setState(()=>_bytes=null);}
+    else if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.detached){++_generation;_loading=false;_checked=null;if(mounted)setState(()=>_bytes=null);}
   }
   @override
   void dispose(){++_generation;WidgetsBinding.instance.removeObserver(this);super.dispose();}

@@ -109,16 +109,19 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   int? _notificationUnread;
   bool _refreshingUnread=false;
   int _epoch=0;
-  OrbitRealtimeRefresh? _realtimeRefresh;
+  OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
 
   @override
   void initState(){
     super.initState();
     if(OrbitRealtimeRollout.selected){
       OrbitRealtimeRuntime.instance.start();
-      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','notifications','sos','ping','check_in','activity'},
+      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','check_in','activity'},
+        visible:()=>mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed,
+        refresh:_reload)..start();
+      _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
         visible:()=>OrbitRealtimeRefresh.current(this),refresh:() async {
-          await Future.wait([_reload(),_refreshPings(),_refreshSos(),_refreshNotificationUnread()]);
+          await Future.wait([_refreshPings(),_refreshSos(),_refreshNotificationUnread()]);
         })..start();
     }
     WidgetsBinding.instance.addObserver(this);
@@ -344,7 +347,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   @override
   void dispose(){
-    _realtimeRefresh?.dispose();
+    _realtimeRefresh?.dispose();_inboxRefresh?.dispose();
     ++_epoch;
     _revalidation?.cancel();
     if (OrbitPresenceRollout.enabled) {

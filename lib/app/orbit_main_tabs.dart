@@ -9,7 +9,8 @@ import '../features/moments/presentation/orbit_moment_camera_launcher.dart';
 /// A single authenticated navigation owner. Existing tabs are mounted lazily
 /// and retained until this account's protected route is disposed.
 class OrbitMainTabs extends StatefulWidget {
-  const OrbitMainTabs({super.key});
+  const OrbitMainTabs({this.tabBuilder,super.key});
+  final Widget Function(int index,ValueChanged<int> select)? tabBuilder;
   @override
   State<OrbitMainTabs> createState()=>_OrbitMainTabsState();
 }
@@ -22,6 +23,8 @@ class _OrbitMainTabsState extends State<OrbitMainTabs>{
   }
   void _camera()=>OrbitMomentCameraLauncher.openLive(context);
   Widget _tab(int index){
+    final builder=widget.tabBuilder;
+    if(builder!=null)return builder(index,_select);
     switch(index){
       case 0:return OrbitLiveHomeScreen(onTabSelected:_select);
       case 1:return OrbitScreen.live(onTabSelected:_select,onAddPressed:_camera,managedTabs:true);
