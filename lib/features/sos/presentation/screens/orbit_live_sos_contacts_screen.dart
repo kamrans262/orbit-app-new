@@ -13,7 +13,8 @@ import '../../data/orbit_sos_repository.dart';
 /// Reuses approved Orbit list, buttons and Circle selection sheet.
 /// Contact assignment requires the other person's explicit acceptance.
 class OrbitLiveSosContactsScreen extends StatefulWidget {
-  const OrbitLiveSosContactsScreen({this.repository,this.social,super.key});
+  const OrbitLiveSosContactsScreen({this.repository,this.social,this.initialContactId,super.key});
+  final String? initialContactId;
   final OrbitSosRepository? repository;
   final OrbitSocialRepository? social;
   @override
@@ -28,7 +29,13 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
   bool _loading=true,_busy=false;
   int _epoch=0;
   @override
-  void initState(){super.initState();unawaited(_load());}
+  void initState(){super.initState();unawaited(_load().then((_){
+    if(!mounted||widget.initialContactId==null)return;
+    for(final contact in _contacts){
+      if(contact.id!=widget.initialContactId||contact.state!='requested'||contact.recipientId!=_owner)continue;
+      unawaited(_manageContact(contact,_friendNames[contact.ownerId]??'Orbit contact',false));break;
+    }
+  }));}
   @override
   void dispose(){++_epoch;super.dispose();}
   Future<void> _load() async {
@@ -72,11 +79,14 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
       content:Text('Connect to Orbit to verify available friends.')));return;}
     if(!mounted)return;
+    final existing=_contacts.where((c)=>c.state=='accepted'||c.state=='requested')
+        .map((c)=>c.ownerId==_owner?c.recipientId:c.ownerId).toSet();
+    people.removeWhere((person)=>existing.contains(person.id));
     final person=await showOrbitCircleSheet<OrbitPerson>(
       context:context,title:'Choose trusted contact',
       builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,children:[
         if(people.isEmpty)const Padding(padding:EdgeInsets.all(14),
-          child:Text('No verified friends are available.')),
+          child:Text('No additional friends are available.')),
         for(final friend in people)OrbitCircleSheetAction(title:friend.name,
           icon:Icons.person_outline_rounded,
           onTap:()=>Navigator.of(sheet).pop(friend)),
@@ -128,8 +138,7 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
         context:context,
         builder:(dialog)=>OrbitPopupModal(
           title:'Remove trusted contact?',
-          description:'This removes the SOS contact association. '
-              'The person will no longer be an eligible trusted responder.',
+          description:'This removes the mutual trusted contact connection for both of you.',
           primaryAction:OrbitPopupDestructiveButton(
             label:'Remove',
             onPressed:()=>Navigator.of(dialog).pop(true),
@@ -153,7 +162,7 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
 
   String _contactStatus(OrbitSosContact contact,bool outgoing) =>
     switch(contact.state){
-      'accepted'=>'Accepted trusted SOS contact',
+      'accepted'=>'Mutual trusted SOS contact',
       'requested'=>outgoing
         ?'Request awaiting acceptance'
         :'Your consent is required',
@@ -174,7 +183,7 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
             const AppScreenHeader(title:'Emergency Contacts',prominent:true),
             const SizedBox(height:18),
             Text(
-              'A friend becomes a trusted SOS contact only after accepting.',
+              'Once a friend accepts, you become trusted SOS contacts for each other.',
               style:AppTypography.bodyMuted,
             ),
             const SizedBox(height:16),

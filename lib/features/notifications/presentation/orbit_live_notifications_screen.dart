@@ -27,6 +27,7 @@ import '../../plans/presentation/screens/orbit_live_plan_detail_screen.dart';
 import '../data/orbit_notification_repository.dart';
 import '../../sos/data/orbit_sos_repository.dart';
 import '../../sos/presentation/screens/orbit_live_sos_incident_screen.dart';
+import '../../sos/presentation/screens/orbit_live_sos_contacts_screen.dart';
 import '../../circles/data/orbit_circle_repository.dart';
 import '../../circles/presentation/screens/orbit_live_circle_detail_screen.dart';
 
@@ -192,6 +193,10 @@ class _OrbitLiveNotificationsScreenState
         await Navigator.of(context).push<void>(MaterialPageRoute(
           builder:(_)=>OrbitLiveMomentViewer(
             moment:moment,repository:_moments,author:author)));
+      }else if(item.category=='sos'&&['sos.contact_requested','sos.contact_accepted'].contains(item.type)){
+        await _repo.markRead(item.id);
+        if(!await authorized())return;
+        await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>OrbitLiveSosContactsScreen(repository:_sos,initialContactId:item.targetId)));
       }else if(item.category=='sos'){
         await _sos.incident(item.targetId);
         await _repo.markRead(item.id);
@@ -318,23 +323,26 @@ class _OrbitLiveNotificationsScreenState
         child:ListView.separated(
           shrinkWrap:true,
           itemCount:members.length,
-          separatorBuilder:(_,_)=>const Divider(height:1),
+          separatorBuilder:(_,_)=>const SizedBox(height:10),
           itemBuilder:(_,index){
             final item=members[index];
             return Semantics(
               button:true,enabled:true,
               label:"${item.category=='security'?'Account security. ':''}${item.title}. ${item.read?'Read. ':'Unread. '}${item.body}",
               onTap:()=>Navigator.of(sheet).pop(item),
-              child:ExcludeSemantics(child:ListTile(
-              leading:Icon(_icon(item.category),
-                color:AppColors.primaryEnd),
+              child:ExcludeSemantics(child:Material(
+              color:AppColors.white,borderRadius:BorderRadius.circular(18),clipBehavior:Clip.antiAlias,
+              child:ListTile(
+              contentPadding:const EdgeInsets.symmetric(vertical:8,horizontal:12),
+              leading:CircleAvatar(backgroundColor:_categoryColor(item.category).withValues(alpha:0.10),
+                child:Icon(_icon(item.category),color:_categoryColor(item.category))),
               title:Text(item.title,style:AppTypography.body),
               subtitle:Text(item.body,style:AppTypography.bodyMuted),
               trailing:Icon(item.read?Icons.check_rounded:
                   Icons.circle,size:item.read?18:8,
                   color:AppColors.primaryEnd),
               onTap:()=>Navigator.of(sheet).pop(item),
-            )),
+            ))),
             );
           },
         ),

@@ -10,7 +10,7 @@ import '../../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../../core/widgets/app_circular_icon_button.dart';
 import '../../../moments/presentation/orbit_moment_camera_launcher.dart';
 import '../../../ping/presentation/navigation/orbit_ping_navigation.dart';
-import '../../../sos/presentation/screens/sos_alert_screen.dart';
+import '../../../sos/presentation/screens/orbit_live_sos_screen.dart';
 import 'orbit_write_post_screen.dart';
 
 abstract final class OrbitCreateKeys {
@@ -88,7 +88,7 @@ abstract final class OrbitCreateSheet {
         return;
       case _CreateAction.sos:
         await navigator.push<void>(
-          AppFadeSlidePageRoute<void>(builder: (_) => SosAlertScreen.demo()),
+          AppFadeSlidePageRoute<void>(builder: (_) => const OrbitLiveSosScreen()),
         );
         return;
     }
