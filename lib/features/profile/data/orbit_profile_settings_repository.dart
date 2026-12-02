@@ -40,6 +40,7 @@ class OrbitProfileSettingsRepository {
           deviceId:device.id,privateKey:device.privateKey,
           publicKey:device.publicKey,
           maxPlainBytes:OrbitMediaFormat.imageLimit);
+        if(identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn());
       } catch (_) {
         // No public URL fallback. A missing envelope / disabled media
         // cannot reveal or fabricate an owner's profile image.
@@ -57,7 +58,7 @@ class OrbitProfileSettingsRepository {
 
   /// Existing M6 AES-GCM transport. The server sees only ciphertext and an
   /// opaque reference. The source image's EXIF/GPS is stripped first.
-  /// This first integration uses owner-only keys, NOT an open social avatar.
+  /// Profile photos are encrypted for the owner and all accepted friends' trusted devices.
   Future<String> uploadAvatar(Uint8List photo) async {
     if(photo.isEmpty||photo.length>OrbitMediaFormat.imageLimit) {
       throw const FormatException('Invalid profile photo size.');
@@ -92,6 +93,14 @@ class OrbitProfileSettingsRepository {
         ],
       );
       if(grants.isEmpty)throw StateError('Private avatar grant not confirmed.');
+      // Do not publish a new owner-only photo. Prepare the Friends audience
+      // using the same content key while it is still available in memory.
+      try {
+        await OrbitProfileAvatarService.shareWithFriends(mediaId:receipt.mediaId,
+          sealed:sealed,media:_media,crypto:_crypto,forUpload:true,guard:()async{
+            if(await _identity.currentLocalSocialOwner()!=owner)throw StateError('Profile account changed.');
+          });
+      } finally {sealed.key.fillRange(0,sealed.key.length,0);}
       return receipt.mediaId;
     } finally {
       if(await file.exists())await file.delete();

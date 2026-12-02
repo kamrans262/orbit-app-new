@@ -75,10 +75,50 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
     _personPending[cacheKey]=job;
     try{return await job;}finally{if(identical(_personPending[cacheKey],job))_personPending.remove(cacheKey);}
   }
-  Future<void> _grant(String scope,String audience,List<String> recipients,List<Map<String,Object?>> envelopes) async{
-    final data=await _media.control('POST',scope+'/grants',idempotencyKey:const Uuid().v4(),
-      body:{'audience_kind':audience,'target_ids':recipients,'key_envelopes':envelopes,'profile_avatar_sync':true});
-    if(data['grant_ids'] is! List||(data['grant_ids'] as List).isEmpty)throw StateError('Avatar grant not confirmed.');
+  /// Both new uploads and legacy photo repair use the same Friends audience.
+  /// The owner envelope is retained separately for the profile save contract.
+  static Future<void> shareWithFriends({
+    required String mediaId,required OrbitSealedMedia sealed,
+    required OrbitMediaRepository media,required OrbitMediaCrypto crypto,
+    required Future<void> Function() guard,bool forUpload=false,
+    Map<String,dynamic>? firstBatch,
+  }) async {
+    if(sealed.purpose!='avatar'||sealed.variant!='original')throw StateError('Invalid profile photo key.');
+    final scope='/media/'+Uri.encodeComponent(mediaId);
+    final recipientsPath=scope+'/avatar-recipients'+(forUpload?'?for_upload=1':'');
+    Future<void> grant(String audience,List<String> recipients,List<Map<String,Object?>> envelopes)async{
+      await guard();
+      final data=await media.control('POST',scope+'/grants',idempotencyKey:const Uuid().v4(),
+        body:{'audience_kind':audience,'target_ids':recipients,'key_envelopes':envelopes,
+          if(!forUpload)'profile_avatar_sync':true});
+      if(data['grant_ids'] is! List||(data['grant_ids'] as List).isEmpty)throw StateError('Avatar grant not confirmed.');
+    }
+    var batch=firstBatch??await media.control('GET',recipientsPath);
+    for(var page=0;page<5;page++){
+      await guard();
+      final raw=batch['devices'];
+      if(raw is! List)throw const FormatException('Invalid avatar recipients.');
+      if(raw.isEmpty){
+        if(batch['has_more']==true)throw StateError('Avatar recipient keys incomplete.');
+        return;
+      }
+      final byUser=<String,List<Map<String,Object?>>>{};
+      for(final row in raw){
+        if(row is! Map||row['user_id'] is! String||row['device_id'] is! String||row['public_key'] is! String)throw const FormatException('Invalid avatar recipient.');
+        final publicKey=base64Decode(row['public_key'] as String);
+        if(publicKey.length!=32)throw const FormatException('Invalid avatar device key.');
+        final user=row['user_id'] as String;
+        (byUser[user]??=[]).add({'device_id':row['device_id'] as String,
+          'variant':'original','key_version':'v1','algorithm':OrbitMediaFormat.envelopeAlgorithm,
+          'wrapped_key_ciphertext':await crypto.wrapKey(sealed,publicKey)});
+      }
+      final own=byUser.remove(sealed.ownerId);
+      if(own!=null&&own.isNotEmpty)await grant('only_me',const [],own);
+      if(byUser.isNotEmpty)await grant('selected_friends',byUser.keys.toList(),byUser.values.expand((e)=>e).toList());
+      if(batch['has_more']!=true)return;
+      batch=await media.control('GET',recipientsPath);
+    }
+    throw StateError('Avatar recipient batch limit reached.');
   }
 
   /// Call only with a current server-projected avatar reference.
@@ -149,36 +189,14 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
         final sealed=OrbitSealedMedia(file:File(''),key:key.key,
           noncePrefix:Uint8List.fromList(key.prefix),plainBytes:key.length,bytes:0,
           sha256:'',ownerId:owner,transferId:key.transfer,purpose:'avatar',variant:'original');
-        var batch=first;
-        for(var page=0;page<5;page++){
-          await _check(owner,generation);
-          final raw=batch['devices'];
-          if(raw is! List||raw.isEmpty)break;
-          final byUser=<String,List<Map<String,Object?>>>{};
-          for(final row in raw){
-            if(row is! Map||row['user_id'] is! String||row['device_id'] is! String||row['public_key'] is! String)continue;
-            final publicKey=base64Decode(row['public_key'] as String);
-            if(publicKey.length!=32)continue;
-            final user=row['user_id'] as String;
-            (byUser[user]??=[]).add({'device_id':row['device_id'] as String,
-              'variant':'original','key_version':'v1','algorithm':OrbitMediaFormat.envelopeAlgorithm,
-              'wrapped_key_ciphertext':await _crypto.wrapKey(sealed,publicKey)});
-          }
-          await _check(owner,generation);
-          final own=byUser.remove(owner);
-          if(own!=null&&own.isNotEmpty){
-            await _grant(scope,'only_me',const [],own);
-          }
-          if(byUser.isNotEmpty){
-            await _check(owner,generation);
-            await _grant(scope,'selected_friends',byUser.keys.toList(),byUser.values.expand((e)=>e).toList());
-          }
-          if(batch['has_more']!=true)break;
-          batch=await _media.control('GET',scope+'/avatar-recipients');
-        }
+        await shareWithFriends(mediaId:mediaId,sealed:sealed,media:_media,crypto:_crypto,
+          guard:()=>_check(owner,generation),firstBatch:first);
       }finally{key.key.fillRange(0,key.key.length,0);}
-    }catch(_){
-      // Missing original key, revoked permission, or offline transport fails closed.
+    }catch(error){
+      // Log only the failure class/status, never key material or account IDs.
+      final status=error is OrbitIdentityException?error.statusCode:null;
+      debugPrint('Orbit avatar friend sharing failed: ${error.runtimeType} HTTP ${status??"n/a"}');
+      _lastSync=null;
     }finally{_syncing=false;}
   }
 }
