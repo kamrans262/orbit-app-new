@@ -60,13 +60,14 @@ class OrbitScreen extends StatefulWidget {
     this.mapAssetPath = 'assets/orbit_map.png',
     this.liveMode = false,
     this.managedTabs=false,
+    this.focusUserId,
     super.key,
   });
 
   /// Uses the original Orbits draggable sheet and navigation; no demo people.
   factory OrbitScreen.live({ValueChanged<int>? onTabSelected,
-    VoidCallback? onAddPressed,bool managedTabs=false})=>OrbitScreen(
-    people:const [],gifts:const [],liveMode:true,managedTabs:managedTabs,
+    VoidCallback? onAddPressed,bool managedTabs=false,String? focusUserId})=>OrbitScreen(
+    people:const [],gifts:const [],liveMode:true,managedTabs:managedTabs,focusUserId:focusUserId,
     onCheckInPressed:(){},onPersonSelected:(_){},
     onCameraPressed:(){},onSendPressed:(_,__){},
     onGiftPressed:(_){},onTabSelected:onTabSelected??(_){},
@@ -144,6 +145,7 @@ class OrbitScreen extends StatefulWidget {
   final String mapAssetPath;
   final bool liveMode;
   final bool managedTabs;
+  final String? focusUserId;
   final VoidCallback onCheckInPressed;
   final ValueChanged<OrbitPersonData> onPersonSelected;
   final VoidCallback onCameraPressed;
@@ -219,6 +221,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
               children: <Widget>[
                 if(widget.liveMode)
                   OrbitLocationLiveMap(
+                    focusUserId:widget.focusUserId,
                     onMarkersChanged:_receiveAuthorizedMarkers,
                     onAvatarsChanged:_receiveAuthorizedAvatars,
                     onPersonPressed:(id)=>unawaited(_openLivePerson(id)),

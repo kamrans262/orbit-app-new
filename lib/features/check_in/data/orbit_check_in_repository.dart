@@ -3,6 +3,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 import '../../auth/data/orbit_identity_client.dart';
 import '../../config/data/orbit_operational_hints.dart';
+import '../../location/data/orbit_location_repository.dart';
+import '../../location/data/orbit_location_permission_service.dart';
+
+const orbitCheckInCurrentLocationRef='current_shared_location';
 
 class OrbitCheckInScope {
   const OrbitCheckInScope(this.type,[this.id]);
@@ -18,9 +22,10 @@ class OrbitCheckInRecord {
   const OrbitCheckInRecord({required this.id,required this.creatorId,
     required this.creatorName,required this.type,required this.status,
     required this.revision,required this.createdAt,this.text,this.expiresAt,
-    this.audience=const []});
+    this.audience=const [],this.hasSharedLocation=false});
   final String id,creatorId,creatorName,type,status;
   final int revision;
+  final bool hasSharedLocation;
   final String? text;
   final DateTime createdAt;
   final DateTime? expiresAt;
@@ -34,6 +39,7 @@ class OrbitCheckInRecord {
       type:v['type'] as String,status:v['status'] as String,
       revision:(v['audience_revision'] as num).toInt(),
       text:v['text'] as String?,
+      hasSharedLocation:v['place_ref']==orbitCheckInCurrentLocationRef,
       createdAt:DateTime.parse(v['created_at'] as String),
       expiresAt:DateTime.tryParse(v['expires_at'] as String? ?? ''),
       audience:raw is List ? raw.map((x)=>OrbitCheckInScope.fromJson(
@@ -52,17 +58,20 @@ class OrbitCheckInPage {
 }
 class OrbitPendingCheckIn {
   const OrbitPendingCheckIn({required this.clientId,required this.type,
-    required this.audience,this.text,this.expiresAt});
+    required this.audience,this.text,this.expiresAt,this.attachLocation=false});
   final String clientId,type;
   final String? text,expiresAt;
+  final bool attachLocation;
   final List<OrbitCheckInScope> audience;
   Map<String,Object?> toJson()=>{'client_id':clientId,'type':type,
     if(text!=null)'text':text,'audience':audience.map((a)=>a.toJson()).toList(),
-    if(expiresAt!=null)'expires_at':expiresAt};
+    if(expiresAt!=null)'expires_at':expiresAt,
+    if(attachLocation)'place_ref':orbitCheckInCurrentLocationRef};
   factory OrbitPendingCheckIn.fromJson(Map<String,dynamic> v)=>
     OrbitPendingCheckIn(clientId:v['client_id'] as String,
       type:v['type'] as String,text:v['text'] as String?,
       expiresAt:v['expires_at'] as String?,
+      attachLocation:v['place_ref']==orbitCheckInCurrentLocationRef,
       audience:(v['audience'] as List).map((x)=>OrbitCheckInScope.fromJson(
         Map<String,dynamic>.from(x as Map))).toList());
 }
@@ -93,6 +102,44 @@ class OrbitCheckInRepository {
   String _id(String value)=>Uri.encodeComponent(value);
   Future<bool> available() async =>
     (await _request('GET','/check-ins/capabilities'))['available']==true;
+  Future<bool> locationReferenceSupported() async =>
+    (await _request('GET','/check-ins/capabilities'))['location_reference_supported']==true;
+
+  /// Refresh only an already consented M10 share. The Check-In itself
+  /// carries no GPS data; current coordinates stay within the location API.
+  Future<void> prepareLocationReference({
+    OrbitLocationRepository? location,
+    OrbitLocationPermissionService gps=const OrbitLocationPermissionService(),
+  }) async {
+    final owner=await _owner();
+    final locations=location??OrbitLocationRepository(identity:_identity);
+    final cap=await locations.capabilities();
+    final shares=await locations.shares();
+    if(!cap.global.canShare||!shares.any((s)=>s.active)){
+      throw OrbitIdentityException('Start location sharing with your chosen people in Orbit first.',422);
+    }
+    if(!await gps.granted(request:true)){
+      throw OrbitIdentityException('Allow device location access to attach your shared location.',422);
+    }
+    final p=await gps.current();
+    if(await _owner()!=owner||!await gps.granted()){
+      throw OrbitIdentityException('Location permission changed. Review your Check-In again.',403);
+    }
+    if(!p.latitude.isFinite||!p.longitude.isFinite||!p.accuracy.isFinite||
+      p.accuracy<0||p.accuracy>500){
+      throw OrbitIdentityException('Current location is unavailable. Try again outdoors or check GPS.',422);
+    }
+    try {
+      if(!await locations.sample(latitude:p.latitude,longitude:p.longitude,
+          accuracy:p.accuracy,observedAt:p.timestamp,heading:p.heading,speed:p.speed)){
+        throw OrbitIdentityException('Location sharing is no longer active.',422);
+      }
+    } on OrbitIdentityException catch(e){
+      // A concurrently accepted newer M10 sample may already be available.
+      // The Check-In publish endpoint verifies freshness and consent again.
+      if(e.statusCode!=409)rethrow;
+    }
+  }
   Future<Map<String,dynamic>> privacy()=>_identity.privacyPreferences();
   Future<OrbitCheckInPage> page(String kind,{String? cursor,int limit=20}) async {
     if(kind!='mine'&&kind!='feed')throw ArgumentError('Invalid Check-In list');
@@ -163,7 +210,7 @@ class OrbitCheckInRepository {
   bool _retryable(Object e)=>e is OrbitIdentityException &&
     (e.statusCode==null||e.statusCode==408||e.statusCode==502||e.statusCode==504);
   Future<OrbitCheckInSendState> send({required String type,
-    required List<OrbitCheckInScope> audience,String? text,DateTime? expires}) async {
+    required List<OrbitCheckInScope> audience,String? text,DateTime? expires,bool attachLocation=false}) async {
     final owner=await _owner();
     if(!const {'home','work','driving','gym','travel','coffee','eating',
       'chill','sleep','custom'}.contains(type))throw ArgumentError('Invalid activity');
@@ -176,7 +223,7 @@ class OrbitCheckInRepository {
     if(rows.length>=25)throw OrbitIdentityException('Retry pending Check-Ins first.',429);
     final intent=OrbitPendingCheckIn(clientId:const Uuid().v4(),type:type,
       audience:audience,text:type=='custom'?text!.trim():null,
-      expiresAt:expires?.toUtc().toIso8601String());
+      expiresAt:expires?.toUtc().toIso8601String(),attachLocation:attachLocation);
     rows.add(intent);
     await _write(owner,rows);
     try{

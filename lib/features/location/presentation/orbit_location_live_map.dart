@@ -45,7 +45,8 @@ abstract final class OrbitMapProvider {
 /// Markers are ONLY the M10 server's viewer-authorized projection, never demos.
 class OrbitLocationLiveMap extends StatefulWidget {
   const OrbitLocationLiveMap({super.key,this.repository,this.permissions,
-    this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged});
+    this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged,this.focusUserId});
+  final String? focusUserId;
   final OrbitLocationRepository? repository;
   final OrbitLocationPermissionService? permissions;
   final ValueChanged<List<OrbitLocationMarker>>? onMarkersChanged;
@@ -238,8 +239,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     try{
       if(!_didZoom){
         _didZoom=true;
+        final target=markers.firstWhere((m)=>m.userId==widget.focusUserId,
+          orElse:()=>markers.first);
         await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
-          gl.LatLng(markers.first.latitude,markers.first.longitude),12));
+          gl.LatLng(target.latitude,target.longitude),12));
       }
       final points=await Future.wait(markers.map((p)=>
         map.getScreenCoordinate(gl.LatLng(p.latitude,p.longitude))));
@@ -537,7 +540,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
             unawaited(_syncAnnotations());
             // Browse a neutral world view if GPS is denied. Only use
             // already-granted local GPS when there are no authorized pins.
-            if((_snapshot?.markers.isEmpty??true))
+            if(widget.focusUserId==null&&(_snapshot?.markers.isEmpty??true))
               unawaited(_centerOnMyDevice(requestPermission:false));
           },
           onCameraMoveStarted:(){
