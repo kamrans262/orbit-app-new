@@ -79,7 +79,7 @@ jobs:
       - name: Existing M7, M8 and M12 approved UI regression
         run: |
           flutter test test/features/moments/presentation/moments_screen_test.dart
-          flutter test test/features/check_in/presentation/check_in_screen_test.dart
+          flutter test test/features/check_in/presentation/check_in_screen_test.dart test/app/orbit_check_in_navigation_test.dart
           flutter test test/features/home/presentation/m8_home_sections_test.dart
           flutter test test/features/home/presentation/home_screen_test.dart
       - name: Preserve M14, M17 contracts
