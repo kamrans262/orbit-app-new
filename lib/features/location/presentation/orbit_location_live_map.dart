@@ -80,6 +80,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   DateTime? _lastSent;
   String? _accountOwner;
   int _epoch=0;
+  int _centerSerial=0;
   String? _message;
 
   @override
@@ -137,6 +138,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       unawaited(_clearAnnotations());
       _purgeAvatars();
       _map=null;_styleReady=false;_didZoom=false;
+      ++_centerSerial;_centeringOnDevice=false;
       if(mounted){widget.onMarkersChanged?.call(const []);setState(() {});}
     } else {
       if(mounted)setState(()=>_foreground=true);
@@ -146,7 +148,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   }
 
   bool get _active => _cap?.global.canShare==true && _shares.any((s)=>s.active);
-  Future<void> _refresh({bool silent=false}) async{
+  Future<void> _refresh({bool silent=false,bool reportFailure=false}) async{
     if(!OrbitM10Rollout.enabled||_loading||!_foreground)return;
     _loading=true;
     final serial=++_epoch;
@@ -168,7 +170,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       final snapshot=await _repo.map();
       if(!mounted||serial!=_epoch||!_foreground)return;
       setState((){
-        _cap=cap;_shares=shares;_snapshot=snapshot;_message=null;
+        _cap=cap;_shares=shares;_snapshot=snapshot;
       });
       widget.onMarkersChanged?.call(snapshot.markers);
       // Never carry one viewer's photo or media id into the next authorized snapshot.
@@ -193,9 +195,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _dropRealtime();
       setState((){
         _cap=null;_shares=const [];_snapshot=null;
-        _message=e is OrbitIdentityException && e.statusCode==404
-          ? 'Location is not enabled on the server.'
-          : 'Map access could not be verified. Reconnect and retry.';
+        // Report only explicit refresh failures; the basemap is independent.
+        if(reportFailure)_message=e is OrbitIdentityException && e.statusCode==404
+          ? 'Location sharing is not enabled on the server.'
+          : 'Shared locations could not be refreshed. Please retry.';
       });
       widget.onMarkersChanged?.call(const []);
       _purgeAvatars();
@@ -418,16 +421,17 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   Future<void> _centerOnMyDevice({bool requestPermission=true}) async {
     final map=_map;
     if(!mounted||!_foreground||map==null||_centeringOnDevice)return;
-    final epoch=_epoch;
+    final serial=++_centerSerial;
+    bool current()=>mounted&&_foreground&&map==_map&&serial==_centerSerial;
     setState(()=>_centeringOnDevice=true);
     try{
       if(!await _gps.granted(request:requestPermission)) {
-        if(requestPermission&&mounted&&epoch==_epoch)setState(()=>_message=
+        if(requestPermission&&current())setState(()=>_message=
           'Allow device location to center the map. This does not share your location.');
         return;
       }
       final position=await _gps.current();
-      if(!mounted||!_foreground||map!=_map||(requestPermission&&epoch!=_epoch))return;
+      if(!current())return;
       if(!requestPermission&&(_snapshot?.markers.isNotEmpty??false))return;
       if(!position.latitude.isFinite||!position.longitude.isFinite||
          position.latitude < -90||position.latitude > 90||
@@ -438,13 +442,12 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _didZoom=true;
       await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
         gl.LatLng(position.latitude,position.longitude),14));
-      if(requestPermission&&mounted&&epoch==_epoch)setState(()=>_message=
-        'Map centered on your device. Your location has not been shared.');
+      if(requestPermission&&current())setState(()=>_message=null);
     }catch(_){
-      if(requestPermission&&mounted&&epoch==_epoch)setState(()=>_message=
+      if(requestPermission&&current())setState(()=>_message=
         'Could not locate your device. Check GPS and try again.');
     }finally{
-      if(mounted)setState(()=>_centeringOnDevice=false);
+      if(current())setState(()=>_centeringOnDevice=false);
     }
   }
 
@@ -452,7 +455,11 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     if(!mounted)return;
     var cap=_cap;
     if(cap==null){await _refresh();cap=_cap;}
-    if(!mounted||cap==null)return;
+    if(!mounted)return;
+    if(cap==null){
+      setState(()=>_message='Location sharing is unavailable. Please reconnect and retry.');
+      return;
+    }
     if(!cap.global.canShare){
       setState(()=>_message='Set location visibility and turn off Ghost Mode in Privacy Settings first.');
       return;
@@ -503,13 +510,11 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   @override
   Widget build(BuildContext context){
     final configured=_providerConfigured==true;
-    final markers=_snapshot?.markers??const <OrbitLocationMarker>[];
+    // Empty/pending private data belongs to the existing people panel,
+    // not a permanent banner over the default public basemap.
     final subtitle= _providerConfigured==null?'Preparing map…'
       :!configured?'Map provider configuration is required.'
-      :_message??(!OrbitM10Rollout.enabled?'Location sharing is disabled. Browse the map.'
-      :_cap==null?'Checking shared locations…'
-      :markers.isEmpty?'No locations shared with you yet.'
-      :'Last confirmed locations · not live');
+      :_message;
     return Stack(children:[
       Positioned.fill(child:!_foreground
         ?const ColoredBox(color:AppColors.background)
@@ -569,7 +574,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
                       color:Colors.white,fontWeight:FontWeight.w700))))))),
         )),
       Positioned(left:15,right:15,top:42,child:Row(children:[
-        Expanded(child:DecoratedBox(decoration:BoxDecoration(color:AppColors.white,
+        if(subtitle==null)const Spacer()
+        else Expanded(child:DecoratedBox(decoration:BoxDecoration(color:AppColors.white,
           borderRadius:BorderRadius.circular(30)),
           child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
             child:Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,
@@ -580,7 +586,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           iconGradient:AppColors.primaryGradient,semanticLabel:'Refresh authorized map',
           onPressed:(){
             unawaited(_checkProvider());
-            unawaited(_refresh());
+            unawaited(_refresh(reportFailure:true));
           }),
         const SizedBox(width:8),
         AppCircularIconButton(icon:Icons.privacy_tip_outlined,
