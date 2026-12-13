@@ -36,6 +36,7 @@ import '../../../profile/presentation/widgets/profile_moment_tile.dart';
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../../messaging/data/orbit_messaging_api.dart';
 import '../../../messaging/data/orbit_messaging_coordinator.dart';
+import '../../../messaging/data/orbit_messaging_models.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 
 abstract final class OrbitKeys {
@@ -73,10 +74,29 @@ class OrbitScreen extends StatefulWidget {
     super.key,
   });
 
+  static const List<OrbitGiftData> approvedGifts=<OrbitGiftData>[
+        OrbitGiftData(id: 'shoe', emoji: '\u{1F45F}', label: 'Shoe'),
+        OrbitGiftData(id: 'money', emoji: '\u{1F4B8}', label: 'Flying money'),
+        OrbitGiftData(id: 'hand', emoji: '\u{1F91F}', label: 'Hand gesture'),
+        OrbitGiftData(id: 'donut', emoji: '\u{1F369}', label: 'Donut'),
+        OrbitGiftData(id: 'dog', emoji: '\u{1F436}', label: 'Dog'),
+        OrbitGiftData(id: 'pizza', emoji: '\u{1F355}', label: 'Pizza'),
+        OrbitGiftData(id: 'pineapple', emoji: '\u{1F34D}', label: 'Pineapple'),
+        OrbitGiftData(
+          id: 'sunglasses',
+          emoji: '\u{1F60E}',
+          label: 'Sunglasses face',
+        ),
+        OrbitGiftData(id: 'smile', emoji: '\u{1F60A}', label: 'Smiling face'),
+        OrbitGiftData(id: 'party', emoji: '\u{1F389}', label: 'Party popper'),
+        OrbitGiftData(id: 'cat', emoji: '\u{1F431}', label: 'Cat'),
+        OrbitGiftData(id: 'leaves', emoji: '\u{1F343}', label: 'Leaves'),
+       ];
+
   /// Uses the original Orbits draggable sheet and navigation; no demo people.
   factory OrbitScreen.live({ValueChanged<int>? onTabSelected,
     VoidCallback? onAddPressed,bool managedTabs=false,String? focusUserId})=>OrbitScreen(
-    people:const [],gifts:const [],liveMode:true,managedTabs:managedTabs,focusUserId:focusUserId,
+    people:const [],gifts:approvedGifts,liveMode:true,managedTabs:managedTabs,focusUserId:focusUserId,
     onCheckInPressed:(){},onPersonSelected:(_){},
     onCameraPressed:(){},onSendPressed:(_,__){},
     onGiftPressed:(_){},onTabSelected:onTabSelected??(_){},
@@ -121,24 +141,7 @@ class OrbitScreen extends StatefulWidget {
           isNew: true,
         ),
       ],
-      gifts: const <OrbitGiftData>[
-        OrbitGiftData(id: 'shoe', emoji: '\u{1F45F}', label: 'Shoe'),
-        OrbitGiftData(id: 'money', emoji: '\u{1F4B8}', label: 'Flying money'),
-        OrbitGiftData(id: 'hand', emoji: '\u{1F91F}', label: 'Hand gesture'),
-        OrbitGiftData(id: 'donut', emoji: '\u{1F369}', label: 'Donut'),
-        OrbitGiftData(id: 'dog', emoji: '\u{1F436}', label: 'Dog'),
-        OrbitGiftData(id: 'pizza', emoji: '\u{1F355}', label: 'Pizza'),
-        OrbitGiftData(id: 'pineapple', emoji: '\u{1F34D}', label: 'Pineapple'),
-        OrbitGiftData(
-          id: 'sunglasses',
-          emoji: '\u{1F60E}',
-          label: 'Sunglasses face',
-        ),
-        OrbitGiftData(id: 'smile', emoji: '\u{1F60A}', label: 'Smiling face'),
-        OrbitGiftData(id: 'party', emoji: '\u{1F389}', label: 'Party popper'),
-        OrbitGiftData(id: 'cat', emoji: '\u{1F431}', label: 'Cat'),
-        OrbitGiftData(id: 'leaves', emoji: '\u{1F343}', label: 'Leaves'),
-      ],
+      gifts: approvedGifts,
       onCheckInPressed: () {},
       onPersonSelected: (person) {},
       onCameraPressed: () {},
@@ -312,7 +315,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
                         onProfilePressed:widget.liveMode?(){final id=_selectedPerson?.id;if(id!=null)unawaited(_openLivePerson(id));}:null,
                         onMomentPressed:widget.liveMode?()=>unawaited(_openLatestMoment()):null,
                         onSendPressed: _sendMessage,
-                        onGiftPressed: widget.onGiftPressed,
+                        onGiftPressed: widget.liveMode?_sendGift:widget.onGiftPressed,
                       );
                     },
                   ),
@@ -598,15 +601,21 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _sendLive(OrbitPersonData person,String text) async{
+  void _sendGift(OrbitGiftData gift){
+    final person=_selectedPerson;
+    if(person!=null)unawaited(_sendLive(person,gift.emoji,clearDraft:false));
+  }
+
+  Future<void> _sendLive(OrbitPersonData person,String text,{bool clearDraft=true}) async{
     if(_sending||!_friends.containsKey(person.id))return;
+    FocusManager.instance.primaryFocus?.unfocus();
     _sending=true;
     try{
       final owner=_owner;
       if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       final verified=await _social.preview(person.id);
       if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(verified.relationship!='friend'||verified.canMessage==false)throw StateError('Messaging not allowed');
+      if(verified.relationship!='friend'||verified.canMessage==false)throw OrbitMessagingSecurityException('Messaging permission denied. Check friendship and messaging privacy settings.',403);
       if(text.isNotEmpty){
         final api=OrbitMessagingApi();
         final coordinator=OrbitMessagingCoordinator(api:api);
@@ -614,12 +623,21 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         final result=await coordinator.sendText(thread,text);
         if(!result.accepted&&!result.queued)throw StateError('Message not confirmed');
         if(!mounted)return;
-        if(_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
+        if(clearDraft&&_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
         if(result.queued)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Encrypted message queued offline.')));
       }
       if(mounted)await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name);
-    }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not send securely. Your message is still available to retry.')));
+    }on OrbitQueuedMessageException catch(error){
+      // The ciphertext already exists in the durable queue. Do not re-send
+      // the same draft as a new message if review is required.
+      if(!mounted)return;
+      if(clearDraft&&_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        error.failureReason??'Encrypted message is queued. Open Chat to review its delivery status.')));
+      await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name);
+    }catch(error){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        orbitMessagingSendError(error,fallback:'Could not send securely. Your message is still available to retry.'))));
     }finally{_sending=false;}
   }
 
@@ -865,8 +883,13 @@ class _OrbitBottomPanel extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
+          // Only one vertical ListView may attach to the draggable sheet
+          // controller. The new panel slides from the appropriate side;
+          // keeping the outgoing scrollable mounted causes a double attachment.
+          layoutBuilder:(current,previous)=>current??const SizedBox.shrink(),
           transitionBuilder:(child,animation)=>SlideTransition(
-            position:Tween<Offset>(begin:const Offset(1,0),end:Offset.zero).animate(animation),child:child),
+            position:Tween<Offset>(begin:child.key==const ValueKey<String>('collapsed')
+              ?const Offset(-1,0):const Offset(1,0),end:Offset.zero).animate(animation),child:child),
           child: expanded && selectedPerson != null
               ? _ExpandedPanelContent(
                   key: ValueKey<String>('expanded-${selectedPerson!.id}'),
@@ -962,14 +985,7 @@ class _CollapsedPanelContent extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 const gap = 8.0;
-                final visibleCount = math.min(people.length, 4);
-                final distributedWidth = visibleCount == 0
-                    ? 82.0
-                    : (constraints.maxWidth - (gap * (visibleCount - 1))) /
-                          visibleCount;
-                final itemWidth = people.length <= 4
-                    ? math.max(82.0, distributedWidth)
-                    : 82.0;
+                const itemWidth = 82.0;
 
                 return ListView.separated(
                   scrollDirection: Axis.horizontal,

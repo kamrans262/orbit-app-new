@@ -79,7 +79,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   Timer? _refreshTimer;
   OrbitRealtimeRefresh? _firebaseRefresh;
   bool _styleReady=false,_loading=false,_sending=false,_foreground=true,_didZoom=false;
-  bool _centeringOnDevice=false,_gpsFixPending=false;
+  bool _centeringOnDevice=false,_gpsFixPending=false,_initialCenterAttempted=false,_userMovedCamera=false;
+  gl.CameraPosition? _lastCamera;
   bool? _providerConfigured;
   DateTime? _lastSent;
   String? _accountOwner;
@@ -150,7 +151,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _cap=null;_snapshot=null;_shares=const [];
       unawaited(_clearAnnotations());
       _purgeAvatars();
-      _map=null;_styleReady=false;_didZoom=false;
+      _map=null;_styleReady=false;
       ++_centerSerial;_centeringOnDevice=false;
       if(mounted){widget.onMarkersChanged?.call(const []);setState(() {});}
     } else {
@@ -249,12 +250,16 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       return;
     }
     try{
-      if(!_didZoom){
-        _didZoom=true;
-        final target=markers.firstWhere((m)=>m.userId==widget.focusUserId,
-          orElse:()=>markers.first);
-        await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
-          gl.LatLng(target.latitude,target.longitude),12));
+      // Normal Orbit never jumps to the first friend's position.
+      // Only an explicitly requested, still-authorized focus may move it.
+      final focus=widget.focusUserId;
+      if(!_didZoom&&!_userMovedCamera&&focus!=null){
+        final target=markers.where((m)=>m.userId==focus).firstOrNull;
+        if(target!=null){
+          _didZoom=true;
+          await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
+            gl.LatLng(target.latitude,target.longitude),12));
+        }
       }
       final points=await Future.wait(markers.map((p)=>
         map.getScreenCoordinate(gl.LatLng(p.latitude,p.longitude))));
@@ -447,7 +452,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       }
       final position=await _gps.current();
       if(!current())return;
-      if(!requestPermission&&(_snapshot?.markers.isNotEmpty??false))return;
+      if(!requestPermission&&_userMovedCamera)return;
       if(!position.latitude.isFinite||!position.longitude.isFinite||
          position.latitude < -90||position.latitude > 90||
          position.longitude < -180||position.longitude > 180) {
@@ -536,9 +541,11 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         // Do not gate public map tiles on private data, permission, Ghost
         // Mode, consent, active shares, server capabilities or rollout.
         :configured
-        ?gl.GoogleMap(
+        ?Listener(
+          onPointerMove:(_){_userMovedCamera=true;},
+          child:gl.GoogleMap(
           key:const Key('orbit_map'),
-          initialCameraPosition:const gl.CameraPosition(
+          initialCameraPosition:_lastCamera??const gl.CameraPosition(
             target:gl.LatLng(20,0),zoom:2),
           mapType:gl.MapType.normal,
           myLocationEnabled:false,
@@ -550,17 +557,20 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
             _onMapCreated(controller);
             if(mounted)setState(()=>_styleReady=true);
             unawaited(_syncAnnotations());
-            // Browse a neutral world view if GPS is denied. Only use
-            // already-granted local GPS when there are no authorized pins.
-            if(widget.focusUserId==null&&(_snapshot?.markers.isEmpty??true))
+            // The local fix takes priority irrespective of shared markers.
+            // Never request GPS consent merely to browse the map.
+            if(widget.focusUserId==null&&!_initialCenterAttempted){
+              _initialCenterAttempted=true;
               unawaited(_centerOnMyDevice(requestPermission:false));
+            }
           },
           onCameraMoveStarted:(){
             ++_projectSerial;
             if(mounted)setState(()=>_pinGroups=const []);
           },
+          onCameraMove:(position)=>_lastCamera=position,
           onCameraIdle:()=>unawaited(_syncAnnotations()),
-        )
+        ))
         // Map tiles do not grant access to private member locations.
         :const ColoredBox(color:AppColors.background)),
       // Render the original Orbit avatar component at authorized coordinates.

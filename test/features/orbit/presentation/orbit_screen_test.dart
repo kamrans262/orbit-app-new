@@ -36,6 +36,11 @@ void main() {
     );
   }
 
+  test('live and demo share the original twelve gift icons',(){
+    expect(OrbitScreen.live().gifts.map((g)=>g.id).toList(),OrbitScreen.demo().gifts.map((g)=>g.id).toList());
+    expect(OrbitScreen.live().gifts.length,12);
+  });
+
   testWidgets('collapsed person names share one baseline', (tester) async {
     await setPhoneSize(tester, const Size(390, 844));
     await tester.pumpWidget(buildDemo());

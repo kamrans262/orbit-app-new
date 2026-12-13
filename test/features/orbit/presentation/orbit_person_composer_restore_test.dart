@@ -32,6 +32,8 @@ void main() {
     expect(find.ancestor(of:find.byKey(OrbitKeys.expandedHeader),matching:find.byType(SlideTransition)),findsWidgets);
     expect(find.text('Suzie'), findsWidgets);
     expect(find.widgetWithText(TextField, 'Message Suzie'), findsOneWidget);
+    expect(find.byKey(OrbitKeys.giftGrid),findsOneWidget);
+    expect(find.text('👟'),findsOneWidget);
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Message Suzie'),
