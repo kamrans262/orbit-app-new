@@ -83,6 +83,18 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   int _epoch=0;
   int _centerSerial=0;
   String? _message;
+  bool? _tabActive;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
+    if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted)return;
+      // Map positions are time-limited; revalidate without clearing the map.
+      _firebaseRefresh?.becameVisible();
+      unawaited(_refresh(silent:true));
+    });
+  }
 
   @override
   void initState(){
@@ -141,7 +153,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     } else {
       if(mounted)setState(()=>_foreground=true);
       unawaited(_checkProvider());
-      unawaited(_refresh());
+      if(OrbitRealtimeRefresh.current(this))unawaited(_refresh(silent:true));
     }
   }
 

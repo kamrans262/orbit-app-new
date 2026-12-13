@@ -99,6 +99,18 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
   int _loadEpoch=0;
 
   OrbitRealtimeRefresh? _m25Refresh;
+  bool? _tabActive;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
+    if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted)return;
+      // Private feed freshness is rechecked without a full-screen spinner.
+      _m25Refresh?.becameVisible();
+      unawaited(_load(background:true));
+    });
+  }
   @override
   void initState(){
     super.initState();

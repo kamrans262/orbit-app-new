@@ -180,6 +180,33 @@ void main(){
     expect(calls,2);await changes.close();
   });
 
+  testWidgets('hidden tab retains pending invalidation until visible without running refresh',(tester) async{
+    final changes=StreamController<Set<String>>.broadcast();
+    var visible=false,calls=0;
+    final binding=OrbitRealtimeRefresh(modules:const {'moments'},visible:()=>visible,
+      refresh:()async{calls++;},enabled:true,changes:changes.stream,
+      minimumInterval:Duration.zero)..start();
+    changes.add({'moments'});
+    await tester.pump();await tester.pump(const Duration(seconds:2));
+    expect(calls,0);
+    visible=true;binding.becameVisible();
+    await tester.pump(const Duration(seconds:1));expect(calls,1);
+    binding.becameVisible();await tester.pump(const Duration(seconds:1));expect(calls,1);
+    binding.dispose();await changes.close();
+  });
+
+  testWidgets('current route excludes retained inactive TickerMode tabs',(tester)async{
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final key=GlobalKey<State<StatefulBuilder>>();
+    Widget app(bool active)=>MaterialApp(home:TickerMode(enabled:active,
+      child:StatefulBuilder(key:key,builder:(context,setState)=>const SizedBox())));
+    await tester.pumpWidget(app(false));
+    expect(OrbitRealtimeRefresh.routeCurrent(key.currentState!),isTrue);
+    expect(OrbitRealtimeRefresh.current(key.currentState!),isFalse);
+    await tester.pumpWidget(app(true));
+    expect(OrbitRealtimeRefresh.current(key.currentState!),isTrue);
+  });
+
   testWidgets('periodic poll shares the event lane and respects cooldown',(tester) async{
     final changes=StreamController<Set<String>>.broadcast();
     var calls=0;

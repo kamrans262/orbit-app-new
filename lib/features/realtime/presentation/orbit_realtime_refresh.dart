@@ -22,13 +22,12 @@ class OrbitRealtimeRefresh {
   final Duration Function() _interval;
   StreamSubscription<Set<String>>? _sub;
   Timer? _debounce,_poll,_cooldown;
-  bool _running=false,_pending=false,_disposed=false;
+  bool _running=false,_pending=false,_disposed=false,_hiddenDirty=false;
   void start(){
     if(!_enabled||_disposed||_sub!=null)return;
     _sub=_changes.listen((changed){
-      if(changed.intersection(modules).isNotEmpty&&visible()){
-        request();
-      }
+      if(changed.intersection(modules).isEmpty)return;
+      if(visible()){request();}else{_hiddenDirty=true;}
     });
     if(fallback)_schedule();
   }
@@ -45,6 +44,13 @@ class OrbitRealtimeRefresh {
     if(_running||_cooldown!=null||_debounce!=null)return;
     request();
   }
+  /// Called when a retained tab becomes active. Catch up only if an event
+  /// was received while hidden; do not discard the mounted view or scroll.
+  void becameVisible(){
+    if(_disposed||!visible()||!_hiddenDirty)return;
+    _hiddenDirty=false;
+    request();
+  }
   void request(){
     if(_disposed||!visible())return;
     _pending=true;
@@ -52,7 +58,7 @@ class OrbitRealtimeRefresh {
     _debounce=Timer(debounce,(){_debounce=null;unawaited(_run());});
   }
   Future<void> _run() async{
-    if(_disposed||!visible()){_pending=false;return;}
+    if(_disposed||!visible()){_hiddenDirty=_hiddenDirty||_pending;_pending=false;return;}
     _running=true;_pending=false;
     if(minimumInterval>Duration.zero){
       _cooldown=Timer(minimumInterval,(){_cooldown=null;if(_pending)request();});
@@ -70,8 +76,9 @@ class OrbitRealtimeRefresh {
 
   // IndexedStack retains tabs on the same ModalRoute. TickerMode is the
   // selected-tab gate; mounted + isCurrent alone also matches hidden tabs.
-  static bool current(State state)=>state.mounted&&
+  static bool routeCurrent(State state)=>state.mounted&&
     WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&
-    ModalRoute.of(state.context)?.isCurrent==true&&
+    ModalRoute.of(state.context)?.isCurrent==true;
+  static bool current(State state)=>routeCurrent(state)&&
     TickerMode.getNotifier(state.context).value;
 }

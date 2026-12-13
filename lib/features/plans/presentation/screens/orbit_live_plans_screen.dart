@@ -39,8 +39,18 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
 ++_epoch;_items.clear();WidgetsBinding.instance.removeObserver(this);super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
+    if(state==AppLifecycleState.resumed)unawaited(_verifyOwner());
     // Preserve the selected Plans tab and list on minimize.
+  }
+  Future<void> _verifyOwner() async {
+    final before=_owner;
+    final current=await _identity.currentLocalSocialOwner();
+    if(!mounted||before!=_owner)return;
+    if(current!=before){
+      ++_epoch;
+      setState((){_items.clear();_cursor=null;_owner=null;_error=null;});
+      await _load();
+    }else if(before==null&&!_loading){await _load();}
   }
   Future<void> _load({bool pull=false}) async {
     final serial=++_epoch;

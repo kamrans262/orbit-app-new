@@ -119,6 +119,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   bool _refreshingUnread=false;
   int _epoch=0;
   OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
+  bool? _tabActive;
+  @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
+    if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted)_realtimeRefresh?.becameVisible();
+    });
+  }
 
   @override
   void initState(){
@@ -129,7 +138,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         visible:()=>OrbitRealtimeRefresh.current(this),
         refresh:_reload,minimumInterval:const Duration(seconds:25))..start();
       _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
-        visible:()=>OrbitRealtimeRefresh.current(this),refresh:() async {
+        // Safety and unread badges remain session-wide even on other tabs.
+        visible:()=>OrbitRealtimeRefresh.routeCurrent(this),refresh:() async {
           await Future.wait([_refreshPings(),_refreshSos(),_refreshNotificationUnread()]);
         })..start();
     }
@@ -138,7 +148,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       OrbitPresenceRuntime.instance.addListener(_presenceChanged);
     }
     _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
-      if(OrbitRealtimeRefresh.current(this))_realtimeRefresh?.request();
+      if(OrbitRealtimeRefresh.current(this)){
+        final binding=_realtimeRefresh;
+        if(binding!=null){binding.request();}else{unawaited(_reload());}
+      }
     });
     if(OrbitM7Rollout.enabled) {
       unawaited(OrbitMomentPushRuntime.instance.configure());

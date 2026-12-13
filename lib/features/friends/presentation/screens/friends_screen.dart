@@ -218,7 +218,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
                               TextButton(onPressed: widget.onRetry, child: const AppGradientActionLabel('Try again')),
                             ]))
                         : visibleFriends.isEmpty
-                            ? const _FriendsEmptyState()
+                            ? (widget.onRefresh==null?const _FriendsEmptyState():
+                              LayoutBuilder(builder:(context,constraints)=>RefreshIndicator(
+                                color:AppColors.primaryEnd,onRefresh:widget.onRefresh!,
+                                child:SingleChildScrollView(physics:const AlwaysScrollableScrollPhysics(),
+                                  child:SizedBox(height:constraints.maxHeight,child:const _FriendsEmptyState())))))
                             : RefreshIndicator(
                         color: AppColors.primaryEnd,
                         onRefresh: widget.onRefresh ?? () async {},
