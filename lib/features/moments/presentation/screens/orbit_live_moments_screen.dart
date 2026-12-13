@@ -103,13 +103,13 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
   void initState(){
     super.initState();
     _m25Refresh=OrbitRealtimeRefresh(modules:const {'moments','activity','check_in','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(background:true),fallback:false,
-      minimumInterval:const Duration(seconds:10))..start();
+      minimumInterval:const Duration(seconds:25))..start();
 
     WidgetsBinding.instance.addObserver(this);
     _authorizationRefresh=Timer.periodic(const Duration(seconds:25),(_){
       if(!mounted || _busy ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
-          ModalRoute.of(context)?.isCurrent!=true||_viewerOpening)return;
+          !OrbitRealtimeRefresh.current(this)||_viewerOpening)return;
       final realtime=OrbitRealtimeRuntime.instance;
       if(OrbitRealtimeRollout.selected&&realtime.connected&&realtime.allows('moments'))return;
       if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{unawaited(_load(background:true));}
@@ -245,7 +245,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(mounted)setState(_clearSponsored);
     }else if(state==AppLifecycleState.resumed && _backgroundCleared) {
       _backgroundCleared=false;
-      if(mounted&&ModalRoute.of(context)?.isCurrent==true)unawaited(_load());
+      if(OrbitRealtimeRefresh.current(this))unawaited(_load(background:true));
     }
   }
 
@@ -299,7 +299,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
   Future<void> _load({bool incremental=false,bool retryDrafts=false,bool background=false}) async {
     if(!mounted)return;
     if(background){
-      if(_viewerOpening||_backgroundCleared||ModalRoute.of(context)?.isCurrent!=true)return;
+      if(_viewerOpening||_backgroundCleared||!OrbitRealtimeRefresh.current(this))return;
       final retryAt=_retryNotBefore;
       if(retryAt!=null&&DateTime.now().isBefore(retryAt))return;
       final last=_lastSuccessfulLoad;

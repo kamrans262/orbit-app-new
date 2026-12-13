@@ -126,8 +126,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(OrbitRealtimeRollout.selected){
       OrbitRealtimeRuntime.instance.start();
       _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','check_in','activity'},
-        visible:()=>mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed,
-        refresh:_reload)..start();
+        visible:()=>OrbitRealtimeRefresh.current(this),
+        refresh:_reload,minimumInterval:const Duration(seconds:25))..start();
       _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
         visible:()=>OrbitRealtimeRefresh.current(this),refresh:() async {
           await Future.wait([_refreshPings(),_refreshSos(),_refreshNotificationUnread()]);
@@ -138,7 +138,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       OrbitPresenceRuntime.instance.addListener(_presenceChanged);
     }
     _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
-      if(mounted)unawaited(_reload());
+      if(OrbitRealtimeRefresh.current(this))_realtimeRefresh?.request();
     });
     if(OrbitM7Rollout.enabled) {
       unawaited(OrbitMomentPushRuntime.instance.configure());
@@ -348,7 +348,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
       unawaited(OrbitNotificationPushRuntime.instance.configure());
       unawaited(_refreshNotificationUnread());
-      unawaited(_reload());
+      if(OrbitRealtimeRefresh.current(this))unawaited(_reload());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if(mounted)unawaited(_refreshPings());
         if(mounted)unawaited(_refreshSos());
@@ -619,7 +619,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
     }finally{
       _loading=false;
-      if(_reloadQueued){_reloadQueued=false;if(mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)unawaited(_reload());}
+      if(_reloadQueued){_reloadQueued=false;if(OrbitRealtimeRefresh.current(this))unawaited(_reload());}
       if(mounted && _owner.isNotEmpty){
         unawaited(_refreshSponsored());
       }

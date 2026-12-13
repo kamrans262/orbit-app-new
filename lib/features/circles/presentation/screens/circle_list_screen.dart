@@ -46,6 +46,7 @@ class CircleListScreen extends StatefulWidget {
     this.onInvitationsPressed,
     this.onArchivedPressed,
     this.onRetry,
+    this.onRefresh,
     this.onBack,
     this.viewState = CircleListViewState.loaded,
     this.errorMessage = 'Unable to load your circles. Please try again.',
@@ -105,6 +106,7 @@ class CircleListScreen extends StatefulWidget {
   final VoidCallback? onInvitationsPressed;
   final VoidCallback? onArchivedPressed;
   final VoidCallback? onRetry;
+  final Future<void> Function()? onRefresh;
   final VoidCallback? onBack;
   final CircleListViewState viewState;
   final String errorMessage;
@@ -169,7 +171,11 @@ class _CircleListScreenState extends State<CircleListScreen> {
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: CustomScrollView(
+              child: RefreshIndicator(color:AppColors.primaryEnd,
+                onRefresh:widget.onRefresh??() async {},
+                notificationPredicate:(n)=>widget.onRefresh!=null&&n.depth==0,
+                child: CustomScrollView(
+                physics:widget.onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
                 key: CircleListKeys.scroll,
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
@@ -249,7 +255,7 @@ class _CircleListScreenState extends State<CircleListScreen> {
                       ),
                     ),
                 ],
-              ),
+              )),
             ),
           ],
         ),

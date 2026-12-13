@@ -109,11 +109,11 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
   }
   Future<void> _open(String id) async {
     await Navigator.of(context).pushNamed(AppRoutes.planDetail,arguments:id);
-    if(mounted)unawaited(_load());
+    if(mounted)unawaited(_load(pull:true));
   }
   Future<void> _create() async {
     await Navigator.of(context).pushNamed(AppRoutes.planCreate);
-    if(mounted)unawaited(_load());
+    if(mounted)unawaited(_load(pull:true));
   }
   String _schedule(OrbitPlan p) {
     final d=p.startsAt.toLocal();

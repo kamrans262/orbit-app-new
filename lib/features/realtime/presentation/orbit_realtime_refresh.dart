@@ -52,7 +52,7 @@ class OrbitRealtimeRefresh {
     _debounce=Timer(debounce,(){_debounce=null;unawaited(_run());});
   }
   Future<void> _run() async{
-    if(_disposed||!visible())return;
+    if(_disposed||!visible()){_pending=false;return;}
     _running=true;_pending=false;
     if(minimumInterval>Duration.zero){
       _cooldown=Timer(minimumInterval,(){_cooldown=null;if(_pending)request();});
@@ -68,7 +68,10 @@ class OrbitRealtimeRefresh {
     _debounce?.cancel();_poll?.cancel();_cooldown?.cancel();unawaited(_sub?.cancel());
   }
 
+  // IndexedStack retains tabs on the same ModalRoute. TickerMode is the
+  // selected-tab gate; mounted + isCurrent alone also matches hidden tabs.
   static bool current(State state)=>state.mounted&&
     WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&
-    ModalRoute.of(state.context)?.isCurrent==true;
+    ModalRoute.of(state.context)?.isCurrent==true&&
+    TickerMode.getNotifier(state.context).value;
 }

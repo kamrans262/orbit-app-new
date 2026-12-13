@@ -61,7 +61,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
   @override
   void initState() {
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'circles','social'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(silent:true),fallback:false)..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'circles','social'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(silent:true),fallback:false,minimumInterval:const Duration(seconds:25))..start();
 
     WidgetsBinding.instance.addObserver(this);
     if (widget.changeSource == null) {
@@ -70,7 +70,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
     _invalidationSubscription=(widget.changeSource ??
         OrbitM5FirebaseChangeSource.instance).invalidations.listen((event) {
       // Treat event as untrusted hint only. Read Circle ACL anew from backend.
-      if(mounted && !_busy && !_revalidating) _load(silent:true);
+      if(OrbitRealtimeRefresh.current(this) && !_busy && !_revalidating) _load(silent:true);
     });
     _membershipRefresh=Timer.periodic(const Duration(seconds:25),(_){
       if(!mounted || _busy || _revalidating ||
@@ -103,7 +103,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _load(silent:true);
+    if (state == AppLifecycleState.resumed && OrbitRealtimeRefresh.current(this)) _load(silent:true);
   }
 
   bool _networkError(Object e) =>
@@ -140,6 +140,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         _favorites=favorites??_favorites;
         _hasArchivedCircles=hasArchivedCircles;
         _circles = items;
+        _error = null;
         _offline = false;
         _busy = false;
       });
@@ -391,6 +392,7 @@ class _OrbitLiveCirclesScreenState extends State<OrbitLiveCirclesScreen>
         : _error != null ? CircleListViewState.error : CircleListViewState.loaded,
       errorMessage: _error ?? 'Circles are unavailable.',
       onRetry: _load,
+      onRefresh: _load,
       onBack: () => Navigator.of(context).maybePop(),
       // Server does not support favorites; do not fabricate persistent favorite.
       enableFavoriteControls: !_offline&&_favorites!=null&&!_savingFavorite,

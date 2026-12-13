@@ -92,15 +92,12 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     if(OrbitM10Rollout.enabled) {
       _firebaseRefresh=OrbitRealtimeRefresh(modules:const {'location','circles','social'},
         visible:()=>OrbitRealtimeRefresh.current(this)&&_foreground,
-        refresh:()=>_refresh(silent:true),invalidate:(){
-          ++_epoch;
-          if(mounted)setState(()=>_snapshot=null);
-          widget.onMarkersChanged?.call(const []);
-          _purgeAvatars();unawaited(_clearAnnotations());
-        })..start();
+        // Keep the last authorized projection during a bounded HTTPS read.
+        // A denial, expired grant or failed verification still clears it.
+        refresh:()=>_refresh(silent:true),minimumInterval:const Duration(seconds:10))..start();
       unawaited(_refresh());
       _refreshTimer=Timer.periodic(const Duration(seconds:20),(_){
-        if(_foreground&&mounted&&ModalRoute.of(context)?.isCurrent==true) {
+        if(_foreground&&OrbitRealtimeRefresh.current(this)) {
           if(OrbitRealtimeRollout.selected){_firebaseRefresh?.poll();}else{
           unawaited(_refresh(silent:true));
           }

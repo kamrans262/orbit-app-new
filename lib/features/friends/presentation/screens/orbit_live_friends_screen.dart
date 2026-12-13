@@ -28,7 +28,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
   final List<OrbitPerson> _people = [];
   final _favoriteRepo=OrbitFavoritesRepository();
   Set<String>? _favorites;
-  bool _savingFavorite=false;
+  bool _savingFavorite=false, _checkingRevision=false;
   Timer? _revisionTimer;
   bool _busy = false, _hasMore = false, _offline = false;
   String? _error;
@@ -38,13 +38,14 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
   @override
   void initState() {
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(reset:true),fallback:false)..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:_checkRevision,fallback:false,minimumInterval:const Duration(seconds:10))..start();
 
     WidgetsBinding.instance.addObserver(this);
     _load(reset: true);
     _revisionTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       // A stale offline view must not remain stuck after connectivity returns.
       // Refresh via authenticated server read; never replay offline mutations.
+      if(!OrbitRealtimeRefresh.current(this))return;
       if (_offline) {
         _load(reset: true);
       } else {
@@ -134,7 +135,9 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
   }
 
   Future<void> _checkRevision() async {
-    if (_busy || _offline || !mounted) return;
+    if (_busy || _checkingRevision || !OrbitRealtimeRefresh.current(this)) return;
+    if(_offline){await _load(reset:true);return;}
+    _checkingRevision=true;
     try {
       final revision = await _repo.currentRevision();
       if (!mounted || _busy) return;
@@ -154,7 +157,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       }
     } catch (_) {
       // Foreground retry still validates current server authorization.
-    }
+    } finally {_checkingRevision=false;}
   }
 
   Future<void> _go(Widget screen) async {
@@ -184,7 +187,8 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       isFavorite:!_offline&&_favorites?.contains('person:${p.id}')==true,
       onFavoriteTap:_offline||_busy||_savingFavorite||_favorites==null?null:(p)=>unawaited(_saveFavorite(p)),
     )).toList(growable: false),
-    isLoading: _busy, errorMessage: _error,
+    isLoading: _busy && _people.isEmpty, errorMessage: _error,
+    onRefresh: () => _load(reset:true),
     onRetry: () => _load(reset: true),
     hasMore: !_offline && _hasMore,
     onLoadMore: _offline ? null : () => _load(),

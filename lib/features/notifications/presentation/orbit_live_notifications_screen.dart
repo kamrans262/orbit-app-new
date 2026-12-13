@@ -74,8 +74,19 @@ class _OrbitLiveNotificationsScreenState
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed && _owner==null)unawaited(_load());
+    if(state==AppLifecycleState.resumed)unawaited(_verifyOwner());
     // Retain the mounted notification list. Refresh remains user initiated.
+  }
+
+  Future<void> _verifyOwner() async {
+    final before=_owner;
+    final current=await _identity.currentLocalSocialOwner();
+    if(!mounted||_owner!=before)return;
+    if(current!=before){
+      ++_epoch;
+      setState((){_items.clear();_cursor=null;_owner=null;_error=null;});
+      await _load();
+    }else if(before==null&&!_loading){await _load();}
   }
 
   Future<void> _load({bool pull=false}) async {

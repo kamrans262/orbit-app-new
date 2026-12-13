@@ -41,7 +41,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   @override
   void initState(){
     super.initState();
-    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(silent:true),fallback:false)..start();
+    _m25Refresh=OrbitRealtimeRefresh(modules:const {'messaging','social','circles'},visible:()=>OrbitRealtimeRefresh.current(this),refresh:()=>_load(silent:true),fallback:false,minimumInterval:const Duration(seconds:10))..start();
 
     WidgetsBinding.instance.addObserver(this);
     _load();
@@ -58,7 +58,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed)unawaited(_load(silent:true));
+    if(state==AppLifecycleState.resumed&&OrbitRealtimeRefresh.current(this))unawaited(_load(silent:true));
   }
   @override
   void dispose(){

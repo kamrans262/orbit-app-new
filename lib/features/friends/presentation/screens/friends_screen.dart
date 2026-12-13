@@ -30,6 +30,7 @@ class FriendsScreen extends StatefulWidget {
     this.isLoading = false,
     this.errorMessage,
     this.onRetry,
+    this.onRefresh,
     this.hasMore = false,
     this.onLoadMore,
     this.liveMode = false,
@@ -77,6 +78,7 @@ class FriendsScreen extends StatefulWidget {
   final bool isLoading;
   final String? errorMessage;
   final VoidCallback? onRetry;
+  final Future<void> Function()? onRefresh;
   final bool hasMore;
   final VoidCallback? onLoadMore;
   final bool liveMode;
@@ -217,7 +219,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
                             ]))
                         : visibleFriends.isEmpty
                             ? const _FriendsEmptyState()
-                            : ListView.separated(
+                            : RefreshIndicator(
+                        color: AppColors.primaryEnd,
+                        onRefresh: widget.onRefresh ?? () async {},
+                        notificationPredicate: (n)=>widget.onRefresh!=null && n.depth==0,
+                        child: ListView.separated(
+                        physics: widget.onRefresh==null?null:const AlwaysScrollableScrollPhysics(),
                         key: FriendsKeys.scroll,
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
@@ -266,7 +273,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                             ),
                           );
                         },
-                      ),
+                      )),
               ),
             ],
           ),
