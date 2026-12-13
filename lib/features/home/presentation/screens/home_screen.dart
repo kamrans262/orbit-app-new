@@ -32,6 +32,7 @@ abstract final class HomeKeys {
   static const greeting = Key('home_greeting');
   static const findFriendsButton = Key('home_find_friends_button');
   static const notificationButton = Key('home_notification_button');
+  static const chatButton = Key('home_chat_button');
   static const quickActionsList = Key('home_quick_actions_list');
   static const recentMomentsList = Key('home_recent_moments_list');
   static const circlesList = Key('home_m8_circles_list');
@@ -47,6 +48,7 @@ class HomeScreen extends StatefulWidget {
     required this.favoritePeople,
     required this.recentMoments,
     required this.onNotificationPressed,
+    this.onChatPressed,
     required this.onQuickActionPressed,
     required this.onPlanPressed,
     required this.onPromoPressed,
@@ -242,6 +244,7 @@ class HomeScreen extends StatefulWidget {
   final List<FavoritePersonData> favoritePeople;
   final List<MomentData> recentMoments;
   final VoidCallback onNotificationPressed;
+  final VoidCallback? onChatPressed;
   final ValueChanged<QuickActionData> onQuickActionPressed;
   final ValueChanged<UpcomingPlanData> onPlanPressed;
   final VoidCallback onPromoPressed;
@@ -652,6 +655,12 @@ class _HomeScreenState extends State<HomeScreen> {
               iconSize: 20,
               iconGradient: AppColors.primaryGradient,
             ),
+            if(widget.onChatPressed!=null)...[
+              const SizedBox(width:10),
+              AppCircularIconButton(key:HomeKeys.chatButton,semanticLabel:'Chat',
+                onPressed:widget.onChatPressed!,icon:Icons.chat_bubble_outline_rounded,
+                iconSize:20,iconGradient:AppColors.primaryGradient),
+            ],
             const SizedBox(width: 10),
             Stack(clipBehavior:Clip.none,children:[
               AppCircularIconButton(

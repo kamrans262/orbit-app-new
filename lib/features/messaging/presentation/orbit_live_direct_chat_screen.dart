@@ -28,6 +28,11 @@ import 'orbit_live_typing_runtime.dart';
 import '../../realtime/data/orbit_realtime_contract.dart';
 import 'orbit_private_chat_video_viewer.dart';
 import 'orbit_messaging_conversation_actions.dart';
+import '../../location/data/orbit_location_repository.dart';
+import '../../location/data/orbit_location_permission_service.dart';
+import '../../location/data/orbit_location_models.dart';
+import '../../location/presentation/orbit_location_live_map.dart';
+import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 
 /// The original direct-chat widget, not a competing screen. Never constructs
 /// demo Miami messages or shows a fabricated live-location card.
@@ -48,6 +53,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   final OrbitMessagingMediaBridge _media=OrbitMessagingMediaBridge();
   final Map<String,OrbitEncryptedChatMedia> _videoManifests={};
   bool _recoveringMedia=false;
+  bool _sharingLocation=false;
+  final _location=OrbitLocationRepository();
   bool _syncing=false,_syncAgain=false,_openingVideo=false;
   int _activeMediaSends=0;
   DateTime? _lastMediaRecovery;
@@ -112,7 +119,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         final next=ids.contains(widget.peerId);
         if(mounted&&_otherTyping!=next)setState(()=>_otherTyping=next);
       })..start();
-    _timer=Timer.periodic(const Duration(seconds:25),(_){
+    _timer=Timer.periodic(const Duration(seconds:8),(_){
       if(!mounted || ModalRoute.of(context)?.isCurrent!=true ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
       final realtime=OrbitRealtimeRuntime.instance;
@@ -317,7 +324,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     final newest=history.where((e)=>e.senderId==owner &&
       !e.id.startsWith('local-') &&
       (e.kind=='text'||e.kind=='reply')).toList().reversed.take(5);
-    for(final entry in offline?<OrbitLocalDecryptedMessage>[]:newest){
+    await Future.wait((offline?<OrbitLocalDecryptedMessage>[]:newest).map((entry) async {
       try{
         final r=await _api.receipts(thread.id,entry.id);
         final reads=(r['read_users'] as num?)?.toInt()??0;
@@ -326,7 +333,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
           delivered>0?DirectChatDeliveryStatus.delivered:
             DirectChatDeliveryStatus.sent;
       }catch(_){status[entry.id]=DirectChatDeliveryStatus.sent;}
-    }
+    }));
     final loaded=<DirectChatMessage>[];
     for(final entry in history){
       if(entry.kind=='reaction')continue;
@@ -572,6 +579,60 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     }finally{if(mediaSend)_activeMediaSends--;}
   }
 
+  Future<void> _shareLocation() async {
+    final thread=_thread,owner=_owner;
+    if(_sharingLocation||thread==null||owner==null||!_cryptoReady)return;
+    _sharingLocation=true;
+    OrbitLocationShare? created;
+    bool sampleAccepted=false;
+    void notice(String text){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));
+    }
+    try{
+      final cap=await _location.capabilities();
+      if(!mounted)return;
+      if(!cap.global.allowsAudience('person')){
+        notice('Turn off Ghost Mode, enable location sharing and choose Friends or Selected People in Privacy Settings.');
+        return;
+      }
+      final confirmed=await showOrbitCircleConfirmation(context:context,
+        title:'Share your location',
+        description:'Share your approximate location with ${widget.peerName} only, for up to one hour. Location is visible only while fresh and authorized. You can stop sharing in Orbit.',
+        confirmLabel:'Share location');
+      if(!confirmed||!mounted||!_foreground)return;
+      const gps=OrbitLocationPermissionService();
+      if(!await gps.granted(request:true)){
+        notice('Allow device location to share your location.');return;
+      }
+      final position=await gps.current();
+      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      created=await _location.create(audienceType:'person',audienceId:widget.peerId,
+        precision:'approximate',duration:'one_hour');
+      if(!mounted||!_foreground||await _api.owner!=owner)throw const FormatException('Location sharing interrupted.');
+      sampleAccepted=await _location.sample(latitude:position.latitude,longitude:position.longitude,
+        accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
+      if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
+      final result=await _messenger.sendText(thread,'orbit:location-share:v1');
+      if(result.queued){notice('Location shared; encrypted chat notification queued.');}
+      else if(result.accepted){notice('Location shared.');}
+      else{notice('Location shared, but chat notification was not confirmed.');}
+      if(mounted)unawaited(_load());
+    }catch(_){
+      if(created!=null&&!sampleAccepted){
+        try{if(await _api.owner==owner)await _location.revoke(created.id);}catch(_){}
+      }
+      notice(sampleAccepted?'Location shared, but chat notification was not confirmed.':'Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+    }finally{_sharingLocation=false;}
+  }
+
+  void _openSharedLocation(DirectChatMessage message){
+    // The chat body never contains coordinates. M10 performs current
+    // authorization, expiry and freshness checks before any marker appears.
+    Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+      builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Shared location')),
+        body:OrbitLocationLiveMap(focusUserId:message.isMine?null:widget.peerId))));
+  }
+
   Future<void> _react(String id,String? selected,Map<String,int> counts) async {
     final thread=_thread;
     if(thread==null||!_cryptoReady||id.startsWith('local-relay-'))throw OrbitIdentityException(
@@ -612,6 +673,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(mounted)unawaited(_load());
     },
     onSendMessage:_send,
+    onShareLocation:_shareLocation,
+    onOpenSharedLocation:_openSharedLocation,
     onReactionChanged:_react,
     liveMode:true,encryptedTransportReady:_cryptoReady,
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&

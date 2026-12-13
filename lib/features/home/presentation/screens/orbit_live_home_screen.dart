@@ -937,6 +937,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onPromoVisible:(elapsed)=>unawaited(_sponsorVisible(elapsed)),
     favoritePeople:_people.isEmpty?_suggestedById.values.map((p)=>FavoritePersonData(id:p.id,name:p.name,status:'Suggested friend',imagePath:'',isOnline:null,isFavorite:false)).toList():_peopleWithPresence,recentMoments:_recent,
     onNotificationPressed:()=>unawaited(_openNotifications()),
+    onChatPressed:()=>unawaited(OrbitMessagingNavigation.openList(context)),
     onQuickActionPressed:(action){
       if(action.id=='moment'){_openMoments();}
       else if(action.id=='plans'){unawaited(_openPlans());}

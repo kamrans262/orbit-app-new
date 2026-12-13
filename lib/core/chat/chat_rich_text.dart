@@ -1,108 +1,63 @@
 import 'package:flutter/material.dart';
-
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../app/theme/app_typography.dart';
 
-/// Rich chat text that keeps the app typeface for normal text while delegating
-/// emoji glyphs to the platform/system emoji fonts.
-class ChatRichText extends StatelessWidget {
-  const ChatRichText(
-    this.text, {
-    required this.style,
-    this.textAlign = TextAlign.start,
-    this.maxLines,
-    this.overflow = TextOverflow.clip,
-    super.key,
-  });
+/// Uses the same licensed offline artwork as the Orbit gift grid. Payloads
+/// remain ordinary Unicode, so existing encrypted history needs no migration.
+class OrbitEmojiArtwork extends StatelessWidget {
+  const OrbitEmojiArtwork(this.emoji,{required this.size,super.key});
+  final String emoji;
+  final double size;
+  static const codes=<int>{
+    0x1f45f,0x1f4b8,0x1f91f,0x1f369,0x1f436,0x1f355,0x1f34d,0x1f60e,
+    0x1f60a,0x1f389,0x1f431,0x1f343,0x1f600,0x1f601,0x1f602,0x1f970,
+    0x1f60d,0x1f618,0x1f929,0x1f973,0x1f62e,0x1f622,0x1f62d,0x1f621,
+    0x1f914,0x1f64c,0x1f44f,0x1f44d,0x1f44e,0x1f64f,0x2764,0x1f495,
+    0x1f49c,0x1f4af,0x1f382,0x1f525,0x2728,0x1f31f,0x1f308,0x2615,
+    0x1f338,0x1f33b,0x1f4aa,0x1f91d,0x1f44b,0x1f48c,0x1faf6,0x1f634,
+    0x1f30a,0x1f3d6,0x1f919,
+  };
+  static int? assetCode(String value){
+    final runes=value.runes.where((r)=>r!=0xfe0f).toList();
+    return runes.length==1&&codes.contains(runes.first)?runes.first:null;
+  }
+  @override
+  Widget build(BuildContext context){
+    final code=assetCode(emoji);
+    return code==null?Text(emoji,style:TextStyle(inherit:false,fontSize:size,
+      height:1,fontFamily:AppTypography.emojiFontFamily(context),
+      fontFamilyFallback:AppTypography.emojiFontFallback))
+      :SvgPicture.asset('assets/gifts/${code.toRadixString(16)}.svg',
+        width:size,height:size,semanticsLabel:emoji);
+  }
+}
 
+class ChatRichText extends StatelessWidget {
+  const ChatRichText(this.text,{required this.style,this.textAlign=TextAlign.start,
+    this.maxLines,this.overflow=TextOverflow.clip,super.key});
   final String text;
   final TextStyle style;
   final TextAlign textAlign;
   final int? maxLines;
   final TextOverflow overflow;
-
-  static const List<String> emojiFontFallback = AppTypography.emojiFontFallback;
-
-  // Longest tokens first so variants such as ❤️ and 🏖️ are consumed as one
-  // visual glyph rather than leaving a variation selector behind.
-  static const List<String> _emojiTokens = <String>[
-    '\u{2764}\u{FE0F}', // ❤️
-    '\u{1F3D6}\u{FE0F}', // 🏖️
-    '\u{1F30A}', // 🌊
-    '\u{2615}', // ☕
-    '\u{1F389}', // 🎉
-    '\u{1F44D}', // 👍
-    '\u{1F44E}', // 👎
-    '\u{1F602}', // 😂
-    '\u{1F62E}', // 😮
-    '\u{1F622}', // 😢
-    '\u{1F601}', // 😁
-    '\u{1F919}', // 🤙
-    '\u{1F525}', // 🔥
-  ];
-
+  static const List<String> emojiFontFallback=AppTypography.emojiFontFallback;
+  static final _emoji=RegExp(
+    r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}](?:\uFE0F)?(?:[\u{1F3FB}-\u{1F3FF}])?(?:\u200D[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}](?:\uFE0F)?(?:[\u{1F3FB}-\u{1F3FF}])?)*',
+    unicode:true);
   @override
-  Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(
-        children: _buildSpans(text, context),
-        style: style.copyWith(
-          fontFamilyFallback: style.fontFamilyFallback ?? emojiFontFallback,
-        ),
-      ),
-      textAlign: textAlign,
-      maxLines: maxLines,
-      overflow: overflow,
-    );
-  }
-
-  List<InlineSpan> _buildSpans(String source, BuildContext context) {
-    if (source.isEmpty) return const <InlineSpan>[];
-
-    final spans = <InlineSpan>[];
-    var cursor = 0;
-    while (cursor < source.length) {
-      var nextIndex = -1;
-      String? nextEmoji;
-
-      for (final emoji in _emojiTokens) {
-        final index = source.indexOf(emoji, cursor);
-        if (index >= 0 && (nextIndex < 0 || index < nextIndex)) {
-          nextIndex = index;
-          nextEmoji = emoji;
-        }
-      }
-
-      if (nextIndex < 0 || nextEmoji == null) {
-        spans.add(TextSpan(text: source.substring(cursor)));
-        break;
-      }
-
-      if (nextIndex > cursor) {
-        spans.add(TextSpan(text: source.substring(cursor, nextIndex)));
-      }
-
-      spans.add(_emojiSpan(nextEmoji, context));
-      cursor = nextIndex + nextEmoji.length;
+  Widget build(BuildContext context){
+    final spans=<InlineSpan>[];
+    var cursor=0;
+    for(final match in _emoji.allMatches(text)){
+      if(match.start>cursor)spans.add(TextSpan(text:text.substring(cursor,match.start)));
+      final glyph=match.group(0)!;
+      spans.add(WidgetSpan(alignment:PlaceholderAlignment.middle,
+        child:OrbitEmojiArtwork(glyph,size:(style.fontSize??14)*1.2)));
+      cursor=match.end;
     }
-
-    return spans;
-  }
-
-  InlineSpan _emojiSpan(String emoji, BuildContext context) {
-    final fontSize = style.fontSize ?? 14;
-    return WidgetSpan(
-      alignment: PlaceholderAlignment.baseline,
-      baseline: TextBaseline.alphabetic,
-      child: Text(
-        emoji,
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontSize: fontSize,
-          height: 1,
-          fontFamily: AppTypography.emojiFontFamily(context),
-          fontFamilyFallback: emojiFontFallback,
-        ),
-      ),
-    );
+    if(cursor<text.length)spans.add(TextSpan(text:text.substring(cursor)));
+    return Text.rich(TextSpan(children:spans,style:style.copyWith(
+      fontFamilyFallback:style.fontFamilyFallback??emojiFontFallback)),
+      textAlign:textAlign,maxLines:maxLines,overflow:overflow);
   }
 }

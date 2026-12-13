@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../core/chat/chat_rich_text.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../data/orbit_messaging_stickers.dart';
@@ -58,10 +59,7 @@ class _OrbitExpressionChoicesState extends State<_OrbitExpressionChoices> {
                 key:Key('orbit_emoji_$index'),
                 onTap:()=>widget.onChosen(glyph),
                 borderRadius:BorderRadius.circular(14),
-                child:Center(child:Text(glyph,
-                  style:TextStyle(fontSize:28,height:1,
-                    fontFamily:AppTypography.emojiFontFamily(context),
-                    fontFamilyFallback:AppTypography.emojiFontFallback)))));
+                child:Center(child:OrbitEmojiArtwork(glyph,size:28))));
           }
           final id=OrbitChatSticker.ids.elementAt(index);
           return Semantics(label:'Sticker ${OrbitStickerArtwork.label(id)}',

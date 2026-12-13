@@ -67,6 +67,8 @@ class DirectChatScreen extends StatefulWidget {
     this.onLoadOlder,
     this.onReactionChanged,
     this.onViewMap,
+    this.onShareLocation,
+    this.onOpenSharedLocation,
     this.onMorePressed,
     this.onOpenVideo,
     this.onTypingChanged,
@@ -211,6 +213,8 @@ class DirectChatScreen extends StatefulWidget {
   final DirectLoadOlderCallback? onLoadOlder;
   final DirectReactionCallback? onReactionChanged;
   final VoidCallback? onViewMap;
+  final Future<void> Function()? onShareLocation;
+  final ValueChanged<DirectChatMessage>? onOpenSharedLocation;
   final VoidCallback? onMorePressed;
   final ValueChanged<String>? onOpenVideo;
   final ValueChanged<bool>? onTypingChanged;
@@ -244,7 +248,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     _messages = List<DirectChatMessage>.of(widget.messages);
     _messageController.addListener(_typingDidChange);
     _scrollController.addListener(_handleOlderLoad);
-    if(_messages.isNotEmpty)_scrollToLatest();
+    if(widget.liveMode||_messages.any((m)=>m.id.startsWith('initial-'))){
+      if(_messages.isNotEmpty)_scrollToLatest();
+    }
   }
 
   @override
@@ -591,20 +597,27 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final isSticker=OrbitChatSticker.tryParse(selected)!=null;
     final message=_newMine(type:DirectChatMessageType.sentText,
       text:selected);
+    if(!widget.liveMode){
+      await widget.onSendMessage?.call(message);
+      if(mounted){setState(()=>_messages.add(message));_scrollToLatest();}
+      return;
+    }
+    setState(()=>_messages.add(message));
+    _scrollToLatest();
     try{
-      if(widget.liveMode){
-        await widget.onSendMessage!(message);
-      }else{
-        await widget.onSendMessage?.call(message);
-      }
+      await widget.onSendMessage!(message);
       if(!mounted)return;
-      setState(()=>_messages.add(message));
-      _scrollToLatest();
+      final i=_messages.indexWhere((m)=>m.id==message.id);
+      if(i>=0)setState(()=>_messages[i]=message.copyWith(deliveryStatus:DirectChatDeliveryStatus.sent));
     }on OrbitQueuedMessageException catch(queued){
+      if(!mounted)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
       _showQueuedAttachment(isSticker?'sticker':'emoji',queued.clientId,
         needsReview:queued.needsReview);
-    }catch(_){
-      if(mounted)_showError('Encrypted expression was not confirmed.');
+    }catch(error){
+      if(!mounted)return;
+      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      _showError(orbitMessagingSendError(error,fallback:'Encrypted expression was not confirmed.'));
     }
   }
 
@@ -667,7 +680,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Future<void> _shareLocation() async {
     if(widget.liveMode){
-      _showError('Chat location sharing is unavailable. Use Orbit location sharing instead.');
+      final share=widget.onShareLocation;
+      if(share!=null&&widget.encryptedTransportReady){
+        FocusScope.of(context).unfocus();
+        await share();
+      }else{_showError('Secure location sharing is unavailable.');}
       return;
     }
     FocusScope.of(context).unfocus();
@@ -1111,6 +1128,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   Widget _buildMessageBubble(DirectChatMessage message) {
+    if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
+      return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
+        child:OutlinedButton.icon(
+          onPressed:()=>widget.onOpenSharedLocation!(message),
+          icon:const Icon(Icons.location_on_outlined,color:Color(0xFF7C3AED)),
+          label:const Text('Shared location · View map')));
+    }
     final sticker=OrbitChatSticker.tryParse(message.text);
     if(sticker!=null){
       return Padding(
