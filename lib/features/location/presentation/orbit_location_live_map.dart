@@ -152,6 +152,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       unawaited(_clearAnnotations());
       _purgeAvatars();
       _map=null;_styleReady=false;
+      // A focused friend's camera is not retained across authorization loss.
+      if(widget.focusUserId!=null){_lastCamera=null;_didZoom=false;_userMovedCamera=false;}
       ++_centerSerial;_centeringOnDevice=false;
       if(mounted){widget.onMarkersChanged?.call(const []);setState(() {});}
     } else {
@@ -171,7 +173,17 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
       if(owner==null||owner.isEmpty)throw const FormatException('Sign in to view Orbits.');
       if(_accountOwner!=owner){
+        final switched=_accountOwner!=null;
         _accountOwner=owner;
+        if(switched){
+          ++_centerSerial;_centeringOnDevice=false;
+          _lastCamera=null;_didZoom=false;_userMovedCamera=false;_initialCenterAttempted=false;
+          final map=_map;
+          if(map!=null){
+            await map.moveCamera(gl.CameraUpdate.newCameraPosition(const gl.CameraPosition(target:gl.LatLng(20,0),zoom:2)));
+            if(widget.focusUserId==null){_initialCenterAttempted=true;unawaited(_centerOnMyDevice(requestPermission:false));}
+          }
+        }
         _locations?.cancel();_locations=null;_lastSent=null;
         _snapshot=null;_shares=const [];_cap=null;
         widget.onMarkersChanged?.call(const []);

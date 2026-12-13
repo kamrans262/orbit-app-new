@@ -6,6 +6,24 @@ import 'package:orbit_ui/features/orbit/presentation/screens/orbit_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('two friends keep the original compact left-aligned spacing',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final demo=OrbitScreen.demo();
+    await tester.pumpWidget(MaterialApp(home:OrbitScreen(
+      people:demo.people.take(2).toList(),gifts:demo.gifts,
+      onCheckInPressed:(){},onPersonSelected:(_){},onCameraPressed:(){},
+      onSendPressed:(_,__){},onGiftPressed:(_){},onTabSelected:(_){},onAddPressed:(){})));
+    await tester.pumpAndSettle();
+    final a=tester.getRect(find.byKey(OrbitKeys.person('suzie')));
+    final b=tester.getRect(find.byKey(OrbitKeys.person('daisy')));
+    expect(a.width,82);
+    expect(b.left-a.right,8);
+    expect(b.center.dx-a.center.dx,90);
+    expect(OrbitScreen.live().gifts.length,12);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('person tap stays on Orbit composer and Send opens Direct Chat', (
     tester,
   ) async {
