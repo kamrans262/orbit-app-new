@@ -135,7 +135,8 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
             Expanded(child: ProfileScreen(
           isLiveAccount: true,
           profile: profile,
-          liveMomentsBuilder:(_)=>OrbitLiveProfileMoments(profileId:profile.id),
+          liveMomentsBuilder:(_)=>OrbitLiveProfileMoments(key:ValueKey('moments-${profile.id}'),profileId:profile.id),
+          livePlacesBuilder:(_)=>OrbitLiveProfileMoments(key:ValueKey('places-${profile.id}'),profileId:profile.id,placesOnly:true),
           onTabSelected: widget.onTabSelected,
           onAddPressed: widget.onAddPressed,
           onRetry: _reload,

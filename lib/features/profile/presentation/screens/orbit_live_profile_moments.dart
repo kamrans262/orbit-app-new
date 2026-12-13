@@ -12,15 +12,17 @@ import '../../../moments/data/orbit_moment_repository.dart';
 import '../../../moments/presentation/screens/orbit_live_moment_viewer.dart';
 import '../../domain/models/profile_models.dart';
 import '../widgets/profile_moment_tile.dart';
+import '../widgets/profile_overview_sections.dart';
 
 /// Uses the approved Profile Moment tile and masonry grid. Nothing is public:
 /// each original and thumbnail requires M3/M5/M6/M7 authorization.
 class OrbitLiveProfileMoments extends StatefulWidget {
   const OrbitLiveProfileMoments({
-    this.profileId,this.circleId,this.repository,super.key,
+    this.profileId,this.circleId,this.repository,this.placesOnly=false,super.key,
   }) : assert((profileId==null)!=(circleId==null),
     'Select exactly one private Moment context.');
   final String? profileId,circleId;
+  final bool placesOnly;
   final OrbitMomentRepository? repository;
 
   @override
@@ -32,6 +34,8 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
   late final OrbitMomentRepository _repo=widget.repository??OrbitMomentRepository();
   final List<OrbitLiveMoment> _authorized=[];
   final Map<String,Uint8List> _images={};
+  final Map<String,String> _places={};
+  bool _fetching=false,_reloadQueued=false;
   bool _loading=true;
   String? _error;
   int _epoch=0;
@@ -45,9 +49,9 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
 
     WidgetsBinding.instance.addObserver(this);
     _authorizationTimer=Timer.periodic(const Duration(seconds:25),(_){
-      if(!mounted || _loading ||
+      if(!mounted || _fetching ||
         WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
-        ModalRoute.of(context)?.isCurrent!=true)return;
+        !OrbitRealtimeRefresh.current(this))return;
       unawaited(_reload());
     });
     unawaited(_reload());
@@ -56,7 +60,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
   @override
   void didUpdateWidget(covariant OrbitLiveProfileMoments old){
     super.didUpdateWidget(old);
-    if(old.profileId!=widget.profileId||old.circleId!=widget.circleId){
+    if(old.profileId!=widget.profileId||old.circleId!=widget.circleId||old.placesOnly!=widget.placesOnly){
       ++_epoch;
       _discardMedia();
       unawaited(_reload());
@@ -67,7 +71,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
     for(final bytes in _images.values){
       unawaited(MemoryImage(bytes).evict());
     }
-    _images.clear();
+    _images.clear();_places.clear();
     _authorized.clear();
   }
 
@@ -99,12 +103,11 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
 
   Future<void> _reload() async {
     if(!mounted)return;
+    if(_fetching){_reloadQueued=true;return;}
+    _fetching=true;
     final epoch=++_epoch;
-    setState((){
-      _discardMedia(); // Never render stale content during ACL revalidation.
-      _loading=true;_error=null;
-    });
     final pics=<String,Uint8List>{};
+    final places=<String,String>{};
     try{
       final feed=await _repo.feed(
         profileId:widget.profileId,circleId:widget.circleId,maxItems:40);
@@ -112,6 +115,11 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       for(final moment in feed){
         if(!mounted || epoch!=_epoch)break;
         try{
+          if(widget.placesOnly){
+            final label=await _repo.place(moment);
+            if(label==null||label.trim().isEmpty)continue;
+            places[moment.id]=label;
+          }
           final thumb=await _repo.photo(moment);
           // Permission could change while the download/decrypt was running.
           if(!await _repo.remainsAuthorized(moment)){
@@ -130,17 +138,20 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       }
       if(!mounted || epoch!=_epoch)return;
       setState((){
-        _authorized..clear()..addAll(shown);
-        _images..clear()..addAll(pics);
-        _loading=false;
+        _discardMedia();
+        _authorized.addAll(shown);
+        _images.addAll(pics);_places.addAll(places);
+        _loading=false;_error=null;
       });
     }catch(_){
       if(mounted && epoch==_epoch)setState((){
         _discardMedia();
-        _error='Moments are unavailable. Check your connection.';
+        _error=widget.placesOnly?'Places are unavailable. Check your connection.':'Moments are unavailable. Check your connection.';
         _loading=false;
       });
     }finally{
+      _fetching=false;
+      if(_reloadQueued){_reloadQueued=false;if(mounted&&OrbitRealtimeRefresh.current(this))unawaited(_reload());}
       if(!mounted||epoch!=_epoch){
         for(final bytes in pics.values)unawaited(MemoryImage(bytes).evict());
       }
@@ -176,6 +187,14 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       TextButton(onPressed:()=>unawaited(_reload()),
         child:const AppGradientActionLabel('Try again')),
     ]);
+    if(widget.placesOnly&&_authorized.isNotEmpty)return ProfileOverviewSections(
+      profile:ProfileData(id:widget.profileId??'',name:'',bio:'',circleCount:0,friendCount:0,momentCount:0,moments:const []),
+      placesOnly:true,livePlaces:[for(final m in _authorized)if(_places.containsKey(m.id))
+        (name:_places[m.id]!,when:MaterialLocalizations.of(context).formatMediumDate(m.publishedAt.toLocal()),
+          bytes:_images[m.id],open:()=>unawaited(_open(m)))],
+      onMomentPressed:(_){},onSeeAllMoments:(){},onSeeFriends:(){},onOpenOrbit:(){},onSeeAllPlaces:(){});
+    if(_authorized.isEmpty&&widget.placesOnly)return const Padding(padding:EdgeInsets.all(22),
+      child:Text('No shared places yet',textAlign:TextAlign.center,style:AppTypography.bodyMuted));
     if(_authorized.isEmpty)return const Padding(
       padding:EdgeInsets.all(22),
       child:Text('No Moments yet',textAlign:TextAlign.center,

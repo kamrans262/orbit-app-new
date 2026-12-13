@@ -49,6 +49,7 @@ class ProfileScreen extends StatefulWidget {
     this.onSettingsClosed,
     this.momentDetailBuilder,
     this.liveMomentsBuilder,
+    this.livePlacesBuilder,
     this.onMomentPressed,
     this.friendView = false,
     this.onFriendBack,
@@ -140,6 +141,7 @@ class ProfileScreen extends StatefulWidget {
   momentDetailBuilder;
   final ValueChanged<ProfileMomentData>? onMomentPressed;
   final WidgetBuilder? liveMomentsBuilder;
+  final WidgetBuilder? livePlacesBuilder;
   /// Reuses the existing Profile header and gradient tab design for a person,
   /// without treating them as the signed-in account or revealing private stats.
   final bool friendView;
@@ -363,6 +365,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ];
       case ProfileViewState.populated:
         if (_selectedProfileTab == 2) return _gallerySlivers();
+        if(_selectedProfileTab==1&&widget.livePlacesBuilder!=null)return [
+          SliverToBoxAdapter(child:widget.livePlacesBuilder!(context))];
         // Until Places/Friends/Moments APIs exist, never show example places,
         // maps or 'friends nearby' on the signed-in user's profile.
         if (widget.isLiveAccount) {
@@ -396,7 +400,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Widget> _friendContentSlivers() {
     final builder = _selectedProfileTab == 0
         ? widget.friendQuickActionsBuilder
-        : null;
+        : _selectedProfileTab==1?widget.livePlacesBuilder:widget.liveMomentsBuilder;
     return <Widget>[
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),

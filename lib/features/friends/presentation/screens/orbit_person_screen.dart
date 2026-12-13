@@ -6,6 +6,7 @@ import '../../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../profile/domain/models/profile_models.dart';
 import '../../../profile/presentation/screens/profile_screen.dart';
+import '../../../profile/presentation/screens/orbit_live_profile_moments.dart';
 import '../../../profile/presentation/widgets/settings_list_item.dart';
 import '../../../profile/presentation/screens/report_user_screen.dart';
 import '../../../../core/widgets/app_action_row.dart';
@@ -323,6 +324,8 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
     ),
     onFriendBack: () => Navigator.of(context).maybePop(),
     friendQuickActionsBuilder: _quickActions,
+    livePlacesBuilder: _error==null?(_)=>OrbitLiveProfileMoments(key:ValueKey('places-${_person.id}'),profileId:_person.id,placesOnly:true):null,
+    liveMomentsBuilder: _error==null?(_)=>OrbitLiveProfileMoments(key:ValueKey('moments-${_person.id}'),profileId:_person.id):null,
     onTabSelected: (_) {}, onAddPressed: () {}, onRetry: _refresh,
   );
 }

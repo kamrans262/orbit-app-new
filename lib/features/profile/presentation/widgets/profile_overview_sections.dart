@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -16,6 +17,7 @@ class ProfileOverviewSections extends StatelessWidget {
     required this.onOpenOrbit,
     required this.onSeeAllPlaces,
     this.placesOnly = false,
+    this.livePlaces,
     super.key,
   });
 
@@ -26,6 +28,7 @@ class ProfileOverviewSections extends StatelessWidget {
   final VoidCallback onOpenOrbit;
   final VoidCallback onSeeAllPlaces;
   final bool placesOnly;
+  final List<({String name,String when,Uint8List? bytes,VoidCallback open})>? livePlaces;
 
   static const Color _ink = AppColors.textPrimary;
   static const Color _grey = AppColors.textMuted;
@@ -52,8 +55,7 @@ class ProfileOverviewSections extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _buildOrbitCard(context),
-          const SizedBox(height: 9),
+          if(livePlaces==null)...[_buildOrbitCard(context),const SizedBox(height:9)],
           _buildRecentlyBeenCard(context),
           if (!placesOnly) ...<Widget>[
             const SizedBox(height: 9),
@@ -197,6 +199,24 @@ class ProfileOverviewSections extends StatelessWidget {
   }
 
   Widget _buildRecentlyBeenCard(BuildContext context) {
+    final actual=livePlaces;
+    if(actual!=null)return _Card(child:Column(children:[
+      const _SectionHeader(icon:Icons.location_on_rounded,title:'Recently Been'),
+      const SizedBox(height:8),
+      for(final place in actual)
+        Padding(padding:const EdgeInsets.only(bottom:5),
+          child:Material(color:const Color(0xFFF7F6FD),borderRadius:BorderRadius.circular(18),
+            child:InkWell(borderRadius:BorderRadius.circular(18),onTap:place.open,
+              child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+                ClipOval(child:ProfileMediaImage(bytes:place.bytes,width:30,height:30)),
+                const SizedBox(width:8),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(place.name,style:const TextStyle(fontFamily:AppTypography.fontFamily,fontWeight:FontWeight.w500,fontSize:12,color:_ink)),
+                  Text(place.when,style:_small),
+                ])),
+                const Icon(Icons.chevron_right_rounded,color:_grey,size:18),
+              ]))))),
+    ]));
     const places = <_DemoPlace>[
       _DemoPlace('Downtown', 'Today', 'assets/gallery4.jpg'),
       _DemoPlace('Santa Monica', 'This week', 'assets/gallery1.jpg'),
