@@ -10,6 +10,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../moments/presentation/screens/moments_screen.dart';
 import '../../../profile/presentation/navigation/profile_navigation.dart';
+import '../../../profile/presentation/screens/orbit_preferences_screens.dart';
 import '../../domain/models/orbit_models.dart';
 import '../widgets/orbit_gift_grid.dart';
 import '../widgets/orbit_map_marker.dart';
@@ -266,8 +267,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
             _collapsedFraction = (220 / constraints.maxHeight)
                 .clamp(0.27, 0.42)
                 .toDouble();
-            _expandedTargetFraction = (470 / constraints.maxHeight)
-                .clamp(0.54, 0.78)
+            _expandedTargetFraction = ((_selectedPerson?.momentBytes!=null?520:350) / constraints.maxHeight)
+                .clamp(0.43, 0.72)
                 .toDouble();
             _maxExpandedFraction = math
                 .max(_expandedTargetFraction + 0.10, 0.82)
@@ -590,7 +591,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     widget.onPersonSelected(person);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_sheetController.isAttached) {
+      if (!mounted || !_sheetController.isAttached) {
         return;
       }
       _sheetController.animateTo(
@@ -615,7 +616,20 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       final verified=await _social.preview(person.id);
       if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(verified.relationship!='friend'||verified.canMessage==false)throw OrbitMessagingSecurityException('Messaging permission denied. Check friendship and messaging privacy settings.',403);
+      if(verified.relationship!='friend'){
+        throw OrbitMessagingSecurityException('Friendship is no longer confirmed. Refresh your Friends list.',403);
+      }
+      if(verified.canMessage==false){
+        if(!mounted)return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:const Text('Direct messages require permission on both accounts. Check Who can message me in Privacy Settings.'),
+          action:SnackBarAction(label:'Settings',onPressed:(){
+            if(mounted)Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+              builder:(_)=>const OrbitPrivacyPreferencesScreen()));
+          }),
+        ));
+        return;
+      }
       if(text.isNotEmpty){
         final api=OrbitMessagingApi();
         final coordinator=OrbitMessagingCoordinator(api:api);

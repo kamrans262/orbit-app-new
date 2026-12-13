@@ -138,6 +138,7 @@ flutter:
     - assets/gallery2.jpg
     - assets/gallery1.jpg
     - assets/icons/
+    - assets/gifts/
     - assets/moment_card.jpg
     - assets/orbit_map.png
     - assets/nav_home.svg

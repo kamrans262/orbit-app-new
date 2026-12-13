@@ -158,6 +158,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       if(mounted){widget.onMarkersChanged?.call(const []);setState(() {});}
     } else {
       if(mounted)setState(()=>_foreground=true);
+      if(widget.focusUserId==null&&!_userMovedCamera)_initialCenterAttempted=false;
       unawaited(_checkProvider());
       if(OrbitRealtimeRefresh.current(this))unawaited(_refresh(silent:true));
     }
@@ -571,7 +572,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
             unawaited(_syncAnnotations());
             // The local fix takes priority irrespective of shared markers.
             // Never request GPS consent merely to browse the map.
-            if(widget.focusUserId==null&&!_initialCenterAttempted){
+            if(widget.focusUserId==null&&!_userMovedCamera&&(!_initialCenterAttempted||_lastCamera==null)){
               _initialCenterAttempted=true;
               unawaited(_centerOnMyDevice(requestPermission:false));
             }

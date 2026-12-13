@@ -244,6 +244,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     _messages = List<DirectChatMessage>.of(widget.messages);
     _messageController.addListener(_typingDidChange);
     _scrollController.addListener(_handleOlderLoad);
+    if(_messages.isNotEmpty)_scrollToLatest();
   }
 
   @override

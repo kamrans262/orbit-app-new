@@ -51,7 +51,7 @@ void main() {
     expect(find.text('Suzie'), findsWidgets);
     expect(find.widgetWithText(TextField, 'Message Suzie'), findsOneWidget);
     expect(find.byKey(OrbitKeys.giftGrid),findsOneWidget);
-    expect(find.text('👟'),findsOneWidget);
+    expect(find.byKey(const ValueKey('orbit-gift-shoe')),findsOneWidget);
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Message Suzie'),
@@ -59,7 +59,7 @@ void main() {
     );
     await tester.tap(find.bySemanticsLabel('Send message'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
 
     expect(find.byType(DirectChatScreen), findsOneWidget);
     expect(find.text('On my way'), findsWidgets);
