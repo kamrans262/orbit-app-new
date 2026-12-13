@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/core/widgets/app_secondary_button.dart';
-import 'package:orbit_ui/features/circles/presentation/widgets/circle_setting_toggle.dart';
 import 'package:orbit_ui/features/check_in/presentation/navigation/orbit_check_in_navigation.dart';
 import 'package:orbit_ui/features/check_in/domain/models/check_in_models.dart';
 import 'package:orbit_ui/features/check_in/data/orbit_check_in_repository.dart';
@@ -20,23 +19,21 @@ void main() {
     expect(OrbitPendingCheckIn.fromJson(attached.toJson()).attachLocation,isTrue);
   });
 
-  testWidgets('review uses existing secondary button and explicit location opt-in',(tester)async{
+  testWidgets('review publishes activity only and retains existing secondary cancel button',(tester)async{
     bool? result;
     final submission=CheckInSubmission(activityId:'home',activityName:'Home',
       sentAt:DateTime.now(),interactionType:CheckInInteractionType.tap);
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>
       TextButton(child:const Text('Open review'),onPressed:()async{
         result=await OrbitCheckInNavigation.showCheckInReview(context,
-          submission:submission,audienceLabel:'All Friends',supportsLocation:true);
+          submission:submission,audienceLabel:'All Friends');
       })))));
     await tester.tap(find.text('Open review'));
     await tester.pumpAndSettle();
     expect(find.byType(AppSecondaryButton),findsOneWidget);
-    final toggle=find.byType(CircleSettingToggle);
-    expect(tester.widget<CircleSettingToggle>(toggle).value,isFalse);
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(tester.widget<CircleSettingToggle>(toggle).value,isTrue);
+    expect(find.text('Audience: All Friends'),findsOneWidget);
+    expect(find.textContaining('location',findRichText:true),findsNothing);
+    expect(find.textContaining('GPS'),findsNothing);
     await tester.tap(find.text('Publish Check-In'));
     await tester.pumpAndSettle();
     expect(result,isTrue);

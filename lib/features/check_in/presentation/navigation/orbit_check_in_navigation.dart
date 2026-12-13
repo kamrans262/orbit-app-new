@@ -8,7 +8,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../../core/widgets/app_primary_button.dart';
 import '../../../../core/widgets/app_secondary_button.dart';
-import '../../../circles/presentation/widgets/circle_setting_toggle.dart';
 import '../../../orbit/presentation/screens/orbit_screen.dart';
 import '../../../circles/data/orbit_circle_repository.dart';
 import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
@@ -70,36 +69,29 @@ abstract final class OrbitCheckInNavigation {
     try{
       final scope=await chooseAudience(context,repo);
       if(scope==null||!context.mounted)return;
-      var supportsLocation=false;
-      try{supportsLocation=await repo.locationReferenceSupported();}catch(_){}
-      if(!context.mounted)return;
       final accepted=await showCheckInReview(context,
-        submission:submission,audienceLabel:scope.$1,supportsLocation:supportsLocation);
-      if(accepted==null||!context.mounted)return;
-      if(accepted){
-        await repo.prepareLocationReference();
-        if(!context.mounted)return;
-      }
+        submission:submission,audienceLabel:scope.$1);
+      if(accepted!=true||!context.mounted)return;
+      // Check-In is activity-only. Location sharing remains an independent
+      // explicit action in Orbit; no M10 capability, GPS or grant lookup.
       final result=await repo.send(type:submission.activityId,
-        text:submission.customText,audience:scope.$2,attachLocation:accepted);
+        text:submission.customText,audience:scope.$2);
       message(context,result==OrbitCheckInSendState.accepted
         ? 'Check-In published to your selected audience.'
         : 'Check-In saved securely. Retry when connected.');
     }catch(e){
       message(context,e is OrbitIdentityException?e.message:
-        'Could not complete the Check-In. Please check your connection and GPS and retry.');
+        'Could not complete the Check-In. Please check your connection and retry.');
     }
   }
 
-  /// null = change or cancel; false = activity only; true = attach M10 reference.
+  /// Publish the reviewed activity and audience only; cancel sends nothing.
   static Future<bool?> showCheckInReview(BuildContext context,{
     required CheckInSubmission submission,required String audienceLabel,
-    required bool supportsLocation,
   }){
-    var attach=false;
     return showOrbitCircleSheet<bool>(
         context:context,title:'Review Check-In',
-        builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>Column(mainAxisSize:MainAxisSize.min,
+        builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Text(submission.customText??submission.activityName,
             style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600)),
@@ -108,27 +100,13 @@ abstract final class OrbitCheckInNavigation {
             style:const TextStyle(color:AppColors.textMuted)),
           const SizedBox(height:8),
           const Text('Only currently authorized people can view this update.'),
-          const SizedBox(height:12),
-          Row(children:[
-            const Expanded(child:Text('Attach current shared location',
-              style:TextStyle(fontWeight:FontWeight.w600))),
-            CircleSettingToggle(value:attach,enabled:supportsLocation,
-              semanticLabel:'Attach current shared location',
-              onChanged:(value)=>update(()=>attach=value)),
-          ]),
-          Text(!supportsLocation
-            ? 'Reconnect to the updated server to attach a location.'
-            : attach
-              ? 'Updates your existing Orbit location share. Only recipients already allowed to see it can open your current location while sharing remains active.'
-              : 'Share activity only.',
-            style:const TextStyle(color:AppColors.textMuted)),
           const SizedBox(height:18),
           AppPrimaryButton(label:'Publish Check-In',
-            onPressed:()=>Navigator.of(sheet).pop(attach)),
+            onPressed:()=>Navigator.of(sheet).pop(true)),
           const SizedBox(height:8),
           AppSecondaryButton(label:'Change or cancel',
             onPressed:()=>Navigator.of(sheet).pop()),
-        ])),
+        ]),
       );
   }
 
