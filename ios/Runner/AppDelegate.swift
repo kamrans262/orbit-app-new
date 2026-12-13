@@ -46,6 +46,42 @@ import workmanager_apple
         else { result(FlutterMethodNotImplemented) }
       }
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OrbitPlaces") {
+      let channel=FlutterMethodChannel(name:"orbit/places",binaryMessenger:registrar.messenger())
+      channel.setMethodCallHandler { [weak self] call,result in
+        guard call.method=="autocomplete" else {result(FlutterMethodNotImplemented);return}
+        guard self?.mapsKeyConfigured==true,
+              let key=Bundle.main.object(forInfoDictionaryKey:"OrbitGoogleMapsApiKey") as? String,
+              let bundle=Bundle.main.bundleIdentifier,
+              let args=call.arguments as? [String:Any],
+              let raw=args["input"] as? String else {
+          result(FlutterError(code:"places_unavailable",message:"Place suggestions unavailable",details:nil));return
+        }
+        let query=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard (3...160).contains(query.count),
+              let url=URL(string:"https://places.googleapis.com/v1/places:autocomplete"),
+              let payload=try? JSONSerialization.data(withJSONObject:["input":query]) else {
+          result(FlutterError(code:"invalid",message:"Invalid place query",details:nil));return
+        }
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        request.httpMethod="POST"
+        request.httpBody=payload
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue(key,forHTTPHeaderField:"X-Goog-Api-Key")
+        request.setValue(bundle,forHTTPHeaderField:"X-Ios-Bundle-Identifier")
+        request.setValue("suggestions.placePrediction.text.text",forHTTPHeaderField:"X-Goog-FieldMask")
+        URLSession.shared.dataTask(with:request) { data,response,error in
+          DispatchQueue.main.async {
+            let status=(response as? HTTPURLResponse)?.statusCode ?? 0
+            guard error==nil,status==200,let data=data,
+                  let json=String(data:data,encoding:.utf8) else {
+              result(FlutterError(code:"places_http_\(status)",message:"Place suggestions unavailable",details:nil));return
+            }
+            result(json)
+          }
+        }.resume()
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OrbitCaptureInspection") {
       let channel = FlutterMethodChannel(name: "orbit/capture_inspection", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { call, result in

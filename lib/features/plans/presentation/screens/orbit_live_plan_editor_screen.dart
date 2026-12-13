@@ -16,6 +16,7 @@ import '../../../friends/data/orbit_social_repository.dart';
 import '../../data/orbit_plan_repository.dart';
 import '../../data/orbit_plan_pending_vault.dart';
 import '../../domain/orbit_plan_models.dart';
+import '../widgets/orbit_plan_place_field.dart';
 
 /// Uses the approved Orbit field/button vocabulary. Client id is retained
 /// across explicit retries of the same submission; no duplicate creation.
@@ -236,6 +237,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
       setState(()=>_error='Choose a future start, and an end after the start.');
       return;
     }
+    FocusManager.instance.primaryFocus?.unfocus();
     if(!_frozen && !await _review())return;
     if(!mounted)return;
     setState((){_saving=true;_frozen=true;_error=null;});
@@ -346,7 +348,9 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
               const SizedBox(height:14),
               _field('Title',_title,required:true,max:120),
               _field('Description',_description,max:4000,lines:3),
-              _field('Location / meeting place',_location,max:160),
+              Padding(padding:const EdgeInsets.only(bottom:14),
+                child:OrbitPlanPlaceField(key:ValueKey(_owner),controller:_location,
+                  enabled:!_saving&&!_frozen)),
               _selectionSurface(ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),
                 leading:const Icon(Icons.event_outlined,color:AppColors.primaryEnd),
                 title:Text('Starts',style:AppTypography.bodyMuted),

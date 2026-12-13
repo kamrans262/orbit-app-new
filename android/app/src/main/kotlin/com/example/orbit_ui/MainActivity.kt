@@ -31,6 +31,59 @@ class MainActivity : FlutterActivity() {
                 result.success(!key.isNullOrEmpty() && key!="NO_GOOGLE_MAPS_ANDROID_KEY_CONFIGURED" &&
                     !key.contains("\${"))
             }
+        // Fixed Google Places endpoint: never pass the bundled credential to Dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"orbit/places")
+            .setMethodCallHandler { call,result ->
+                if(call.method!="autocomplete"){result.notImplemented();return@setMethodCallHandler}
+                val query=call.argument<String>("input")?.trim()
+                if(query==null || query.length !in 3..160){
+                    result.error("invalid","Invalid place query",null);return@setMethodCallHandler
+                }
+                Thread {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val key=packageManager.getApplicationInfo(packageName,
+                            android.content.pm.PackageManager.GET_META_DATA)
+                            .metaData?.getString("com.google.android.geo.API_KEY")?.trim()
+                        require(!key.isNullOrBlank() && !key.startsWith("NO_GOOGLE_MAPS_") && !key.contains("\${"))
+                        @Suppress("DEPRECATION")
+                        val signatures=if(android.os.Build.VERSION.SDK_INT>=28)
+                            packageManager.getPackageInfo(packageName,
+                                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                                .signingInfo?.apkContentsSigners
+                        else packageManager.getPackageInfo(packageName,
+                            android.content.pm.PackageManager.GET_SIGNATURES).signatures
+                        val cert=signatures?.firstOrNull() ?: error("signing")
+                        val sha=java.security.MessageDigest.getInstance("SHA-1")
+                            .digest(cert.toByteArray()).joinToString(""){ "%02X".format(it.toInt() and 255) }
+                        val connection=java.net.URL("https://places.googleapis.com/v1/places:autocomplete")
+                            .openConnection() as javax.net.ssl.HttpsURLConnection
+                        try {
+                            connection.requestMethod="POST"
+                            connection.connectTimeout=8000
+                            connection.readTimeout=8000
+                            connection.instanceFollowRedirects=false
+                            connection.doOutput=true
+                            connection.setRequestProperty("Content-Type","application/json")
+                            connection.setRequestProperty("X-Goog-Api-Key",key)
+                            connection.setRequestProperty("X-Android-Package",packageName)
+                            connection.setRequestProperty("X-Android-Cert",sha)
+                            connection.setRequestProperty("X-Goog-FieldMask","suggestions.placePrediction.text.text")
+                            val payload=org.json.JSONObject().put("input",query).toString()
+                            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                            val status=connection.responseCode
+                            if(status!=200){
+                                runOnUiThread { result.error("places_http_$status","Place suggestions unavailable",null) }
+                            }else{
+                                val response=connection.inputStream.bufferedReader().use { it.readText() }
+                                runOnUiThread { result.success(response) }
+                            }
+                        }finally{connection.disconnect()}
+                    }catch(_:Exception){
+                        runOnUiThread { result.error("places_unavailable","Place suggestions unavailable",null) }
+                    }
+                }.start()
+            }
         relay = RelayDiscovery(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "orbit/relay_discovery"))
         billing = OrbitStoreBilling(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"orbit/billing"))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"orbit/capture_inspection").setMethodCallHandler { call,result ->
