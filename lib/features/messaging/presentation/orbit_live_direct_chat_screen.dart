@@ -612,6 +612,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       sampleAccepted=await _location.sample(latitude:position.latitude,longitude:position.longitude,
         accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
       if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
+      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
       final result=await _messenger.sendText(thread,'orbit:location-share:v1');
       if(result.queued){notice('Location shared; encrypted chat notification queued.');}
       else if(result.accepted){notice('Location shared.');}

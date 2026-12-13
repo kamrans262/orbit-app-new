@@ -294,12 +294,19 @@ class OrbitMessagingCoordinator {
       throw OrbitMessagingSecurityException('Unsupported conversation type.',422);
     }
     final resolved=<String,OrbitMessagingKeyDirectory>{};
+    // Both direct device-directory reads are independent and read-only.
+    // Keep cryptographic verification sequential and preserve all roster
+    // completeness checks and the server publication authorization.
+    final directDirectories=thread.kind=='direct'
+      ?Map<String,OrbitMessagingKeyDirectory>.fromIterables(users,
+        await Future.wait(users.map((id)=>api.discoverKeys(id,consumeOneTimePrekey:false))))
+      :null;
     for(final id in users){
       try {
         // Enumerating the recipient device roster is read-only. A reviewed
         // ratchet provider must claim a one-time prekey only when establishing
         // an actual new authenticated session; ordinary sends cannot burn it.
-        final result=await api.discoverKeys(
+        final result=directDirectories?[id]??await api.discoverKeys(
           id,consumeOneTimePrekey:false);
         if(result.devices.isEmpty || (result.trustedDeviceCount!=null && result.trustedDeviceCount!=result.devices.length))throw OrbitMessagingSecurityException(
             id==owner?'One of your trusted devices needs messaging key setup. Open Chat on that device or revoke an unused device.':'The recipient must open Chat on every trusted device to register encryption keys.',409);

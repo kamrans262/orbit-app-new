@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbit_ui/features/direct_chat/presentation/screens/direct_chat_screen.dart';
+import 'package:orbit_ui/core/chat/chat_rich_text.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:orbit_ui/features/direct_chat/domain/models/direct_chat_models.dart';
 
 void main() {
   Future<void> pumpAtSize(WidgetTester tester, Size size) async {
@@ -21,6 +24,28 @@ void main() {
     expect(find.text('View map'), findsOneWidget);
     expect(find.byKey(DirectChatScreenKeys.scroll), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('encrypted gift history and picker emoji use offline graphics',(tester)async{
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:ChatRichText(
+      'Hello \u{1F45F} \u{1F600} \u{2764}\u{FE0F}',style:TextStyle(fontSize:14)))));
+    await tester.pumpAndSettle();
+    expect(find.byType(OrbitEmojiArtwork),findsNWidgets(3));
+    expect(find.byType(SvgPicture),findsNWidgets(3));
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('live chat location opens reviewed callback, not demo coordinates',(tester)async{
+    var calls=0;
+    await tester.pumpWidget(MaterialApp(home:DirectChatScreen(
+      person:const DirectChatPerson(id:'friend',name:'Friend'),
+      messages:const [],liveMode:true,encryptedTransportReady:true,
+      onShareLocation:()async{calls++;})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.location_on_outlined).last);
+    await tester.pumpAndSettle();
+    expect(calls,1);
+    expect(tester.takeException(),isNull);
   });
 
   testWidgets('composer sends a dynamic text message', (tester) async {
