@@ -9,12 +9,14 @@ class OrbitPersonData {
     required this.markerY,
     this.isNew = false,
     this.imageBytes,
+    this.avatarMediaId,this.momentBytes,this.momentId,
   });
 
   final String id;
   final String name;
   final String? imagePath;
-  final Uint8List? imageBytes;
+  final Uint8List? imageBytes,momentBytes;
+  final String? avatarMediaId,momentId;
 
   /// Relative map position in the 0..1 range.
   final double markerX;

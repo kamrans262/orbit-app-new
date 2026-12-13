@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/models/orbit_models.dart';
+import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 
 class OrbitPersonAvatar extends StatelessWidget {
   const OrbitPersonAvatar({
@@ -37,7 +38,9 @@ class OrbitPersonAvatar extends StatelessWidget {
           SizedBox.square(
             dimension: size,
             child: ClipOval(
-              child: _OrbitAvatarImage(
+              child: person.imageBytes==null&&person.avatarMediaId!=null
+                ? OrbitAuthorizedAvatarImage(mediaId:person.avatarMediaId,fallback:_AvatarFallback(name:person.name))
+                : _OrbitAvatarImage(
                 imagePath: person.imagePath,
                 imageBytes: person.imageBytes,
                 name: person.name,

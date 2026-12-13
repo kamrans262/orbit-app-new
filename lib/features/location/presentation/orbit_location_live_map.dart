@@ -573,7 +573,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
                 person:OrbitPersonData(id:group.members.first.userId,
                   name:group.members.first.displayName??'Orbit member',
                   imagePath:null,markerX:0,markerY:0,
-                  imageBytes:_avatarBytes[group.members.first.userId]),
+                  imageBytes:_avatarBytes[group.members.first.userId],
+                  avatarMediaId:group.members.first.avatarMediaId),
                 onTap:()=>widget.onPersonPressed?.call(group.members.first.userId)))
             :Semantics(label:'Location cluster of '+group.members.length.toString()+
                 ' people',button:true,

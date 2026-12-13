@@ -28,6 +28,15 @@ import '../../../location/presentation/orbit_location_live_map.dart';
 import '../../../friends/data/orbit_social_repository.dart';
 import '../../../friends/presentation/screens/orbit_person_screen.dart';
 import '../../../moments/presentation/screens/orbit_live_moments_screen.dart';
+import '../../../moments/data/orbit_moment_repository.dart';
+import '../../../moments/presentation/screens/orbit_live_moment_viewer.dart';
+import '../../../moments/presentation/orbit_moment_camera_launcher.dart';
+import '../../../profile/domain/models/profile_models.dart';
+import '../../../profile/presentation/widgets/profile_moment_tile.dart';
+import '../../../auth/data/orbit_identity_client.dart';
+import '../../../messaging/data/orbit_messaging_api.dart';
+import '../../../messaging/data/orbit_messaging_coordinator.dart';
+import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 
 abstract final class OrbitKeys {
   static const map = Key('orbit_map');
@@ -158,7 +167,7 @@ class OrbitScreen extends StatefulWidget {
   State<OrbitScreen> createState() => _OrbitScreenState();
 }
 
-class _OrbitScreenState extends State<OrbitScreen> {
+class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
   final DraggableScrollableController _sheetController =
       DraggableScrollableController();
   final TextEditingController _messageController = TextEditingController();
@@ -168,6 +177,18 @@ class _OrbitScreenState extends State<OrbitScreen> {
   List<OrbitLocationMarker> _authorizedMarkers=const [];
   Map<String,Uint8List> _authorizedAvatars=const {};
   final Set<String> _authorizedIds={};
+  final _social=OrbitSocialRepository();
+  final _moments=OrbitMomentRepository();
+  final _friends=<String,OrbitPerson>{};
+  final _latest=<String,OrbitLiveMoment>{};
+  final _photos=<String,Uint8List>{};
+  Set<String> _seen={};
+  Timer? _peopleTimer;
+  OrbitRealtimeRefresh? _peopleRefresh;
+  bool _peopleLoading=false,_sending=false;
+  int _peopleEpoch=0;
+  String? _owner;
+  bool? _tabActive;
   bool _expandedContent = false;
   double _collapsedFraction = 0.30;
   double _expandedTargetFraction = 0.56;
@@ -176,6 +197,16 @@ class _OrbitScreenState extends State<OrbitScreen> {
   @override
   void initState() {
     super.initState();
+    if(widget.liveMode){
+      WidgetsBinding.instance.addObserver(this);
+      _peopleRefresh=OrbitRealtimeRefresh(modules:const {'social','circles','moments','check_in'},
+        visible:()=>OrbitRealtimeRefresh.current(this),refresh:_loadPeople,
+        minimumInterval:const Duration(seconds:25))..start();
+      _peopleTimer=Timer.periodic(const Duration(seconds:25),(_){
+        if(OrbitRealtimeRefresh.current(this))unawaited(_loadPeople());
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadPeople());});
+    }
     if(!widget.managedTabs)SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
       overlays: const <SystemUiOverlay>[SystemUiOverlay.bottom],
@@ -183,7 +214,31 @@ class _OrbitScreenState extends State<OrbitScreen> {
   }
 
   @override
+  void didChangeDependencies(){
+    super.didChangeDependencies();
+    final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
+    if(widget.liveMode&&active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted)unawaited(_loadPeople());
+    });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(!widget.liveMode)return;
+    if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden){
+      ++_peopleEpoch;
+      if(mounted)setState((){_clearMomentPhotos();_rebuildAuthorizedPeople();});
+    }else if(state==AppLifecycleState.resumed&&OrbitRealtimeRefresh.current(this)){
+      unawaited(_loadPeople());
+    }
+  }
+  void _clearMomentPhotos(){
+    for(final bytes in _photos.values){unawaited(MemoryImage(bytes).evict());}
+    _photos.clear();_latest.clear();_seen={};
+  }
+  @override
   void dispose() {
+    ++_peopleEpoch;_peopleTimer?.cancel();_peopleRefresh?.dispose();
+    WidgetsBinding.instance.removeObserver(this);_clearMomentPhotos();
     _sheetController.dispose();
     _messageController.dispose();
     if(!widget.managedTabs)SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -224,7 +279,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
                     focusUserId:widget.focusUserId,
                     onMarkersChanged:_receiveAuthorizedMarkers,
                     onAvatarsChanged:_receiveAuthorizedAvatars,
-                    onPersonPressed:(id)=>unawaited(_openLivePerson(id)),
+                    onPersonPressed:_tapMarker,
                   )
                 else ...<Widget>[
                   _OrbitMapBackground(assetPath: widget.mapAssetPath),
@@ -251,7 +306,9 @@ class _OrbitScreenState extends State<OrbitScreen> {
                         messageController: _messageController,
                         onPersonPressed: _selectPerson,
                         onCheckInPressed: _openCheckIn,
-                        onCameraPressed: widget.onCameraPressed,
+                        onCameraPressed: widget.liveMode?()=>OrbitMomentCameraLauncher.openLive(context):widget.onCameraPressed,
+                        onProfilePressed:widget.liveMode?(){final id=_selectedPerson?.id;if(id!=null)unawaited(_openLivePerson(id));}:null,
+                        onMomentPressed:widget.liveMode?()=>unawaited(_openLatestMoment()):null,
                         onSendPressed: _sendMessage,
                         onGiftPressed: widget.onGiftPressed,
                       );
@@ -275,7 +332,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
         (e)=>ids.contains(e.key)));
       _authorizedIds..clear()..addAll(ids);
       _rebuildAuthorizedPeople();
-      if(_selectedPerson!=null&&!ids.contains(_selectedPerson!.id)){
+      if(_selectedPerson!=null&&!ids.contains(_selectedPerson!.id)&&!_friends.containsKey(_selectedPerson!.id)){
         _selectedPerson=null;_expandedContent=false;
       }
     });
@@ -288,19 +345,107 @@ class _OrbitScreenState extends State<OrbitScreen> {
       _rebuildAuthorizedPeople();
     });
   }
+  Future<void> _loadPeople() async{
+    if(!mounted||_peopleLoading)return;
+    _peopleLoading=true;final epoch=++_peopleEpoch;
+    final photos=<String,Uint8List>{};
+    try{
+      final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      if(!mounted||epoch!=_peopleEpoch)return;
+      if(owner==null||(_owner!=null&&_owner!=owner)){
+        setState((){_friends.clear();_clearMomentPhotos();_selectedPerson=null;
+          _expandedContent=false;_messageController.clear();_rebuildAuthorizedPeople();});
+      }
+      _owner=owner;
+      if(owner==null)return;
+      final friends=<String,OrbitPerson>{};
+      for(var page=1;page<=10;page++){
+        final result=await _social.friends(page:page);
+        for(final p in result.items){friends[p.id]=p;}
+        if(!result.hasMore)break;
+      }
+      if(!mounted||epoch!=_peopleEpoch||
+          await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      final latest=<String,OrbitLiveMoment>{};
+      Set<String> seen={};
+      try{
+        final feed=await _moments.feed(rail:true,maxItems:40);
+        for(final m in feed){
+          if(!friends.containsKey(m.creatorId)||m.mediaKind!='image'||latest.containsKey(m.creatorId))continue;
+          if(await _moments.remainsAuthorized(m))latest[m.creatorId]=m;
+        }
+        seen=await _moments.seenMomentIds(latest.values.map((m)=>m.id));
+        for(final m in latest.values.take(12)){
+          if(!mounted||epoch!=_peopleEpoch)break;
+          try{
+            final old=_latest[m.creatorId];
+            final retained=old?.id==m.id&&old?.audienceRevision==m.audienceRevision
+              ?_photos[m.creatorId]:null;
+            final bytes=retained??await _moments.photo(m);
+            if(await _moments.remainsAuthorized(m))photos[m.creatorId]=bytes;
+          }catch(_){}
+        }
+      }catch(_){latest.clear();photos.clear();seen={};}
+      if(!mounted||epoch!=_peopleEpoch||
+          await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      setState((){
+        for(final e in _photos.entries){if(!identical(photos[e.key],e.value))unawaited(MemoryImage(e.value).evict());}
+        _friends..clear()..addAll(friends);
+        _latest..clear()..addAll(latest);
+        _photos..clear()..addAll(photos);
+        _seen=seen;_rebuildAuthorizedPeople();
+      });
+    }catch(_){
+      if(mounted&&epoch==_peopleEpoch)setState((){
+        _friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
+      });
+    }finally{
+      if(!mounted||epoch!=_peopleEpoch){
+        for(final bytes in photos.values){if(!_photos.containsValue(bytes))unawaited(MemoryImage(bytes).evict());}
+      }
+      _peopleLoading=false;
+    }
+  }
   void _rebuildAuthorizedPeople(){
-    _authorizedPeople=_authorizedMarkers.map((m)=>OrbitPersonData(
-      id:m.userId,name:m.displayName??'Orbit member',imagePath:null,
-      imageBytes:_authorizedAvatars[m.userId],markerX:0,markerY:0,
-    )).toList(growable:false);
+    final markers={for(final m in _authorizedMarkers)m.userId:m};
+    final ids={..._friends.keys,...markers.keys};
+    _authorizedPeople=ids.map((id){
+      final friend=_friends[id],m=markers[id],moment=_latest[id];
+      return OrbitPersonData(id:id,name:friend?.name??m?.displayName??'Orbit member',
+        imagePath:null,imageBytes:_authorizedAvatars[id],
+        avatarMediaId:friend?.avatarMediaId??m?.avatarMediaId,markerX:0,markerY:0,
+        momentBytes:_photos[id],momentId:moment?.id,
+        isNew:moment!=null&&!_seen.contains(moment.id));
+    }).toList(growable:false);
+    if(_selectedPerson!=null){
+      final next=_authorizedPeople.where((p)=>p.id==_selectedPerson!.id).firstOrNull;
+      _selectedPerson=next;
+      if(next==null){_expandedContent=false;_messageController.clear();}
+    }
+  }
+  void _tapMarker(String id){
+    final person=_authorizedPeople.where((p)=>p.id==id).firstOrNull;
+    if(person!=null)_selectPerson(person);
+  }
+  Future<void> _openLatestMoment() async{
+    final person=_selectedPerson;
+    final moment=_latest[person?.id];
+    if(moment==null||person==null)return;
+    try{
+      if(!await _moments.remainsAuthorized(moment)||!mounted)return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
+        OrbitLiveMomentViewer(moment:moment,repository:_moments,author:person.name)));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('This Moment is no longer available.')));
+    }finally{if(mounted)unawaited(_loadPeople());}
   }
 
   Future<void> _openLivePerson(String userId) async {
-    if(!widget.liveMode||!_authorizedIds.contains(userId))return;
+    if(!widget.liveMode||(!_authorizedIds.contains(userId)&&!_friends.containsKey(userId)))return;
     try{
       // Real identity is resolved only after an authorized M4 person preview.
       final person=await OrbitSocialRepository().preview(userId);
-      if(!mounted||!_authorizedIds.contains(userId))return;
+      if(!mounted||(!_authorizedIds.contains(userId)&&!_friends.containsKey(userId)))return;
       await Navigator.of(context).push<void>(AppFadeSlidePageRoute(
         builder:(_)=>OrbitPersonScreen(person:person)));
     }catch(_){
@@ -422,7 +567,14 @@ class _OrbitScreenState extends State<OrbitScreen> {
   }
 
   void _selectPerson(OrbitPersonData person) {
-    if(widget.liveMode){unawaited(_openLivePerson(person.id));return;}
+    if(widget.liveMode&&!_friends.containsKey(person.id)){unawaited(_openLivePerson(person.id));return;}
+    if(_expandedContent&&_selectedPerson?.id==person.id){
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(()=>_expandedContent=false);
+      if(_sheetController.isAttached)unawaited(_sheetController.animateTo(_collapsedFraction,
+        duration:const Duration(milliseconds:280),curve:Curves.easeOutCubic));
+      return;
+    }
     setState(() {
       _selectedPerson = person;
       _expandedContent = true;
@@ -442,6 +594,29 @@ class _OrbitScreenState extends State<OrbitScreen> {
     });
   }
 
+  Future<void> _sendLive(OrbitPersonData person,String text) async{
+    if(_sending||!_friends.containsKey(person.id))return;
+    _sending=true;
+    try{
+      final verified=await _social.preview(person.id);
+      if(!mounted)return;
+      if(verified.relationship!='friend'||verified.canMessage==false)throw StateError('Messaging not allowed');
+      if(text.isNotEmpty){
+        final api=OrbitMessagingApi();
+        final coordinator=OrbitMessagingCoordinator(api:api);
+        final thread=await api.direct(person.id);
+        final result=await coordinator.sendText(thread,text);
+        if(!result.accepted&&!result.queued)throw StateError('Message not confirmed');
+        if(!mounted)return;
+        if(_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
+        if(result.queued)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Encrypted message queued offline.')));
+      }
+      if(mounted)await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name);
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not send securely. Your message is still available to retry.')));
+    }finally{_sending=false;}
+  }
+
   void _sendMessage() {
     final person = _selectedPerson;
     if (person == null) {
@@ -450,10 +625,7 @@ class _OrbitScreenState extends State<OrbitScreen> {
 
     final initialMessage = _messageController.text.trim();
     if(widget.liveMode){
-      // Authenticated Orbits must never open a fictional demo conversation.
-      // Any typed draft remains unsent until verified encryption is ready.
-      unawaited(OrbitMessagingNavigation.openDirect(context,
-        peerId:person.id,peerName:person.name));
+      unawaited(_sendLive(person,initialMessage));
       return;
     }
     widget.onSendPressed(person, initialMessage);
@@ -650,8 +822,10 @@ class _OrbitBottomPanel extends StatelessWidget {
     required this.onCameraPressed,
     required this.onSendPressed,
     required this.onGiftPressed,
+    this.onProfilePressed,this.onMomentPressed,
   });
 
+  final VoidCallback? onProfilePressed,onMomentPressed;
   final ScrollController scrollController;
   final bool expanded;
   final bool showCheckIn;
@@ -685,6 +859,8 @@ class _OrbitBottomPanel extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
+          transitionBuilder:(child,animation)=>SlideTransition(
+            position:Tween<Offset>(begin:const Offset(1,0),end:Offset.zero).animate(animation),child:child),
           child: expanded && selectedPerson != null
               ? _ExpandedPanelContent(
                   key: ValueKey<String>('expanded-${selectedPerson!.id}'),
@@ -695,6 +871,7 @@ class _OrbitBottomPanel extends StatelessWidget {
                   onCameraPressed: onCameraPressed,
                   onSendPressed: onSendPressed,
                   onGiftPressed: onGiftPressed,
+                  onHeaderPressed:onProfilePressed,onMomentPressed:onMomentPressed,
                 )
               : _CollapsedPanelContent(
                   key: const ValueKey<String>('collapsed'),
@@ -896,9 +1073,11 @@ class _ExpandedPanelContent extends StatelessWidget {
     required this.onCameraPressed,
     required this.onSendPressed,
     required this.onGiftPressed,
+    this.onHeaderPressed,this.onMomentPressed,
     super.key,
   });
 
+  final VoidCallback? onHeaderPressed,onMomentPressed;
   final ScrollController scrollController;
   final OrbitPersonData person;
   final List<OrbitGiftData> gifts;
@@ -920,7 +1099,7 @@ class _ExpandedPanelContent extends StatelessWidget {
           key: OrbitKeys.expandedHeader,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            OrbitPersonAvatar(person: person),
+            GestureDetector(onTap:onHeaderPressed,child:OrbitPersonAvatar(person: person)),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -952,11 +1131,16 @@ class _ExpandedPanelContent extends StatelessWidget {
           onCameraPressed: onCameraPressed,
           onSendPressed: onSendPressed,
         ),
-        const SizedBox(height: 10),
-        KeyedSubtree(
-          key: OrbitKeys.giftGrid,
-          child: OrbitGiftGrid(items: gifts, onTap: onGiftPressed),
-        ),
+        if(person.momentBytes!=null&&onMomentPressed!=null)...[
+          const SizedBox(height:10),
+          Align(alignment:Alignment.centerLeft,child:SizedBox(width:110,
+            child:ProfileMomentTile(moment:ProfileMomentData(id:person.momentId??person.id,
+              imageBytes:person.momentBytes,aspectRatio:0.9),onTap:onMomentPressed!))),
+        ],
+        if(gifts.isNotEmpty)...[
+          const SizedBox(height:10),
+          KeyedSubtree(key: OrbitKeys.giftGrid,child: OrbitGiftGrid(items: gifts, onTap: onGiftPressed)),
+        ],
       ],
     );
   }
