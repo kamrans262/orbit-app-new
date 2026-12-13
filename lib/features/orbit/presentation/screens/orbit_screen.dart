@@ -277,6 +277,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
                 if(widget.liveMode)
                   OrbitLocationLiveMap(
                     focusUserId:widget.focusUserId,
+                    friendAvatarMediaIds:{for(final f in _friends.values)
+                      if(f.avatarMediaId!=null)f.id:f.avatarMediaId!},
                     onMarkersChanged:_receiveAuthorizedMarkers,
                     onAvatarsChanged:_receiveAuthorizedAvatars,
                     onPersonPressed:_tapMarker,
@@ -346,7 +348,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     });
   }
   Future<void> _loadPeople() async{
-    if(!mounted||_peopleLoading)return;
+    if(!mounted||_peopleLoading||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
     _peopleLoading=true;final epoch=++_peopleEpoch;
     final photos=<String,Uint8List>{};
     try{
@@ -354,6 +356,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       if(!mounted||epoch!=_peopleEpoch)return;
       if(owner==null||(_owner!=null&&_owner!=owner)){
         setState((){_friends.clear();_clearMomentPhotos();_selectedPerson=null;
+          _authorizedMarkers=const [];_authorizedIds.clear();_authorizedAvatars=const {};
           _expandedContent=false;_messageController.clear();_rebuildAuthorizedPeople();});
       }
       _owner=owner;
@@ -404,6 +407,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         for(final bytes in photos.values){if(!_photos.containsValue(bytes))unawaited(MemoryImage(bytes).evict());}
       }
       _peopleLoading=false;
+      if(mounted&&epoch!=_peopleEpoch&&OrbitRealtimeRefresh.current(this))unawaited(_loadPeople());
     }
   }
   void _rebuildAuthorizedPeople(){
@@ -598,8 +602,10 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     if(_sending||!_friends.containsKey(person.id))return;
     _sending=true;
     try{
+      final owner=_owner;
+      if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       final verified=await _social.preview(person.id);
-      if(!mounted)return;
+      if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       if(verified.relationship!='friend'||verified.canMessage==false)throw StateError('Messaging not allowed');
       if(text.isNotEmpty){
         final api=OrbitMessagingApi();

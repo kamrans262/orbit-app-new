@@ -80,5 +80,5 @@ class OrbitRealtimeRefresh {
     WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&
     ModalRoute.of(state.context)?.isCurrent==true;
   static bool current(State state)=>routeCurrent(state)&&
-    TickerMode.getNotifier(state.context).value;
+    TickerMode.getValuesNotifier(state.context).value.enabled;
 }

@@ -29,6 +29,7 @@ void main() {
 
     expect(find.byType(DirectChatScreen), findsNothing);
     expect(find.byKey(OrbitKeys.expandedHeader), findsOneWidget);
+    expect(find.ancestor(of:find.byKey(OrbitKeys.expandedHeader),matching:find.byType(SlideTransition)),findsWidgets);
     expect(find.text('Suzie'), findsWidgets);
     expect(find.widgetWithText(TextField, 'Message Suzie'), findsOneWidget);
 

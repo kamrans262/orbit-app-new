@@ -45,8 +45,11 @@ abstract final class OrbitMapProvider {
 /// Markers are ONLY the M10 server's viewer-authorized projection, never demos.
 class OrbitLocationLiveMap extends StatefulWidget {
   const OrbitLocationLiveMap({super.key,this.repository,this.permissions,
-    this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged,this.focusUserId});
+    this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged,this.focusUserId,
+    this.friendAvatarMediaIds=const {}});
   final String? focusUserId;
+  // Independently authorized friend profile photos; never create a photo grant.
+  final Map<String,String> friendAvatarMediaIds;
   final OrbitLocationRepository? repository;
   final OrbitLocationPermissionService? permissions;
   final ValueChanged<List<OrbitLocationMarker>>? onMarkersChanged;
@@ -570,11 +573,12 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
               message:(group.members.first.displayName??'Orbit member')+
                 ' · '+group.members.first.freshness,
               child:OrbitMapMarker(
+                key:ValueKey(group.members.first.userId),
                 person:OrbitPersonData(id:group.members.first.userId,
                   name:group.members.first.displayName??'Orbit member',
                   imagePath:null,markerX:0,markerY:0,
                   imageBytes:_avatarBytes[group.members.first.userId],
-                  avatarMediaId:group.members.first.avatarMediaId),
+                  avatarMediaId:group.members.first.avatarMediaId??widget.friendAvatarMediaIds[group.members.first.userId]),
                 onTap:()=>widget.onPersonPressed?.call(group.members.first.userId)))
             :Semantics(label:'Location cluster of '+group.members.length.toString()+
                 ' people',button:true,
