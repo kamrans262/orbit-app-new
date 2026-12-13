@@ -42,7 +42,7 @@ void main() {
       messages:const [],liveMode:true,encryptedTransportReady:true,
       onShareLocation:()async{calls++;})));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.location_on_outlined).last);
+    await tester.tap(find.byKey(const Key('direct_chat_location_button')));
     await tester.pumpAndSettle();
     expect(calls,1);
     expect(tester.takeException(),isNull);
