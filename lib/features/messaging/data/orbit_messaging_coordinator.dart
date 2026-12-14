@@ -309,7 +309,7 @@ class OrbitMessagingCoordinator {
         final result=directDirectories?[id]??await api.discoverKeys(
           id,consumeOneTimePrekey:false);
         if(result.devices.isEmpty || (result.trustedDeviceCount!=null && result.trustedDeviceCount!=result.devices.length))throw OrbitMessagingSecurityException(
-            id==owner?'One of your trusted devices needs encryption setup. Open Orbit on that device or revoke an unused device.':'The recipient has a trusted device awaiting encryption setup. Ask them to open Orbit and reconnect, or remove an unused device in Settings.',409);
+            id==owner?'Open Orbit on your other trusted device, or remove it in Settings.':'Ask the recipient to open Orbit on their trusted devices, or remove unused devices in Settings.',409);
         await cipher.verifyPeerIdentity(result);
         resolved[id]=result;
       }on OrbitIdentityException catch(error){
@@ -322,7 +322,7 @@ class OrbitMessagingCoordinator {
       }
     }
     if(resolved.length<2)throw OrbitMessagingSecurityException(
-      'No eligible encrypted recipients. Ask the other Circle member to allow Circle messaging.',409);
+      'Ask Circle members to enable messaging.',409);
     return resolved;
   }
 

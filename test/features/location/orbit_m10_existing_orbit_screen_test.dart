@@ -118,7 +118,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:OrbitScreen.live()));
     for(var i=0;i<5;i++)await tester.pump();
     expect(find.byType(GoogleMap),findsNothing);
-    expect(find.text('Map provider configuration is required.'),findsOneWidget);
+    expect(find.text('Map unavailable.'),findsOneWidget);
     expect(find.byType(OrbitMapMarker),findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });

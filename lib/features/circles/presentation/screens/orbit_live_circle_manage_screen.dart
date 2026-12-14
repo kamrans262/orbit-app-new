@@ -1,5 +1,6 @@
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/formatting/orbit_display_labels.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 
 import '../widgets/orbit_circle_confirmation.dart';
@@ -190,7 +191,7 @@ _version++;super.dispose();}
   }
 
   Future<void> _changeRole(OrbitCircleMember member,String role) async {
-    if(!await _confirm('Change role?', 'Set ${member.name} to ${role.toUpperCase()}?','Confirm'))return;
+    if(!await _confirm('Change role?', 'Set ${member.name} to ${OrbitDisplayLabels.status(role)}?','Confirm'))return;
     try {
       await _repo.changeRole(_circle.id,member.id,role);
       if(mounted)await _load();
@@ -237,14 +238,14 @@ _version++;super.dispose();}
             iconBackgroundColor: const Color(0xFFF2EAFE),
             leadingIconColor: AppColors.primaryEnd,
             title: member.username.isEmpty
-                ? member.role.toUpperCase()
-                : '@${member.username} • ${member.role.toUpperCase()}',
+                ? OrbitDisplayLabels.status(member.role)
+                : '@${member.username} • ${OrbitDisplayLabels.status(member.role)}',
           ),
           const SizedBox(height: 12),
           if (canChangeRole)
             for (final role in const ['admin', 'member', 'restricted']) ...[
               OrbitCircleSheetAction(
-                title: 'Set ${role.toUpperCase()}',
+                title: 'Set ${OrbitDisplayLabels.status(role)}',
                 icon: Icons.manage_accounts_outlined,
                 onTap: () => Navigator.of(sheet).pop('role:$role'),
               ),
@@ -309,7 +310,7 @@ _version++;super.dispose();}
         Text(_circle.name,style:const TextStyle(
           fontFamily:AppTypography.fontFamily,fontSize:20,fontWeight:FontWeight.w600)),
         const SizedBox(height:8),
-        Text('Your role: ${_circle.role.toUpperCase()}',
+        Text('Your role: ${OrbitDisplayLabels.status(_circle.role)}',
           style:const TextStyle(fontFamily:AppTypography.fontFamily,color:Color(0xFF64748B))),
         const SizedBox(height:16),
         _item(Icons.star_outline,

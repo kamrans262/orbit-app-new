@@ -2,6 +2,7 @@ import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../../core/formatting/orbit_display_labels.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 
 import '../../../../app/theme/app_colors.dart';
@@ -113,7 +114,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
                             title:Text(title,style:AppTypography.body,
                               maxLines:2,overflow:TextOverflow.ellipsis),
                             subtitle:Text(
-                              '${incident.status} · ${incident.deliveryDescription}',
+                              '${OrbitDisplayLabels.status(incident.status)} · ${incident.deliveryDescription}',
                               style:AppTypography.bodyMuted,
                               maxLines:3,overflow:TextOverflow.ellipsis),
                             trailing:const Icon(Icons.chevron_right_rounded),

@@ -49,7 +49,7 @@ void main(){
     await tester.enterText(find.byType(TextField),'Meeting point');
     await tester.pump(const Duration(milliseconds:400));
     await tester.pump();
-    expect(find.textContaining('enter a location manually'),findsOneWidget);
+    expect(find.textContaining('Enter a place manually'),findsOneWidget);
     expect(controller.text,'Meeting point');
   });
 }

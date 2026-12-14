@@ -62,7 +62,7 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
       final people=<String,String>{},circles=<String,String>{};
       for(var page=1;page<=20;page++){
         final result=await _social.friends(page:page);
-        for(final p in result.items)people[p.id]=p.name;
+        for(final p in result.items)people[p.id]=p.username.isEmpty?p.name:'${p.name} · @${p.username}';
         if(!result.hasMore)break;
       }
       try{
@@ -82,7 +82,7 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
     }catch(_){
       if(mounted)setState((){
         _friends={};_circles={};_busy=false;
-        _error='Could not load friends. Try again.';
+        _error='Could not load recipients. Try again.';
       });
     }
   }
@@ -91,25 +91,30 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
       ? const <String,String>{} : _type=='everyone'
       ? const {OrbitLocationPrivacy.everyoneAudienceId:'Everyone on Orbit'}
       : _type=='person'?_friends:_circles;
-  String _label(String id,String value)=>id==OrbitLocationPrivacy.everyoneAudienceId
-      ?value:value+' · '+id.substring(0,id.length<8?id.length:8);
+  String _label(String id){
+    if(id.isEmpty)return 'Choose a recipient';
+    final map=_eligible,name=map[id];
+    if(name==null)return 'Choose a recipient';
+    final matches=map.keys.where((key)=>map[key]==name).toList();
+    return matches.length<2?name:'$name (${matches.indexOf(id)+1})';
+  }
 
   Future<void> _submit() async {
     if(_creating||_busy||!_eligible.containsKey(_target)||!widget.capabilities.global.canShare)return;
-    final who=_eligible[_target]!;
+    final who=_label(_target);
     final durationDescription=switch(_duration){
-      'one_hour'=>'one hour',
-      'until_tonight'=>'until tonight (your device timezone)',
-      'until_leaving'=>'until you leave the selected radius',
-      'always'=>'until you stop manually, including future sessions',
-      _=>'until you stop manually'
+      'one_hour'=>'for one hour',
+      'until_tonight'=>'until tonight (local time)',
+      'until_leaving'=>'until leaving the 250 m area is detected',
+      'always'=>'until you stop, including future sessions',
+      _=>'until you stop'
     };
     OrbitLocationShare? created;
     final confirmed=await showOrbitCircleConfirmation(context:context,
       title:'Confirm location sharing',
       description:(_type=='everyone'
-        ?'All eligible Orbit users, including strangers, can see your approximate location for '+durationDescription+'. Do not share if you want your whereabouts private. '
-        :'Share your '+_precision+' location with '+who+' for '+durationDescription+'? ')+
+        ?'All eligible Orbit users, including strangers, can see your approximate location '+durationDescription+'. Do not share if you want your whereabouts private. '
+        :'Share your '+_precision+' location with '+who+' '+durationDescription+'? ')+
         (_sharePhoto?'Your profile photo will also be shared. ':'')+
         'You can stop sharing anytime. Updates run while Orbit is open.',
       confirmLabel:'Start sharing');
@@ -151,8 +156,7 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   @override
   Widget build(BuildContext context) {
     final map=_eligible;
-    final names=map.keys.map((id)=>_label(id,map[id]!)).toList();
-    final chosen=map.containsKey(_target)?_label(_target,map[_target]!):'Choose a recipient';
+    final chosen=map.containsKey(_target)?_target:'';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,
       children:[
         const Text('Your location is shared only after you confirm.',
@@ -175,10 +179,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
               if(_duration=='always'&&_type=='circle')_duration='manual';
             })),
           const SizedBox(height:14),
-          if(_type!='everyone')OrbitDropdownField(label:'Recipient',value:chosen,
-            items:['Choose a recipient',...names],onChanged:(value)=>setState((){
-              _target=map.keys.firstWhere((id)=>_label(id,map[id]!)==value,orElse:()=>'');
-            })),
+          if(_type!='everyone')OrbitDropdownField(label:'Recipient',value:chosen,itemLabel:_label,
+            items:['',...map.keys],onChanged:(value)=>setState(()=>_target=value)),
           const SizedBox(height:14),
           OrbitDropdownField(label:'Precision',value:_precision=='precise'?'Precise':'Approximate',
             items:['Approximate',if(_type!='everyone')'Precise'],onChanged:(v)=>
@@ -201,7 +203,7 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
             const SizedBox(height:14),
           ],
           if(_duration=='until_leaving')
-            const Text('Sharing stops when you leave the 250 m area.',
+            const Text('Stops when leaving the 250 m area is detected.',
               style:TextStyle(color:AppColors.textMuted)),
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:10),
             child:Text(_error!,style:const TextStyle(color:AppColors.textMuted))),

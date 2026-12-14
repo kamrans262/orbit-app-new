@@ -496,7 +496,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       return;
     }
     if(!cap.global.canShare){
-      setState(()=>_message='Set location visibility and turn off Ghost Mode in Privacy Settings first.');
+      setState(()=>_message='Check location privacy and turn off Ghost Mode.');
       return;
     }
     final success=await showOrbitLocationShareSheet(context:context,
@@ -547,7 +547,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     // Empty/pending private data belongs to the existing people panel,
     // not a permanent banner over the default public basemap.
     final subtitle= _providerConfigured==null?'Preparing map…'
-      :!configured?'Map provider configuration is required.'
+      :!configured?'Map unavailable.'
       :_message;
     return Stack(children:[
       Positioned.fill(child:!_foreground

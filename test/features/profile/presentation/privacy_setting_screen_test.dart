@@ -15,7 +15,7 @@ void main() {
   ) async {
     await _pumpPrivacy(tester);
 
-    expect(find.text('Privacy Setting'), findsOneWidget);
+    expect(find.text('Privacy Settings'), findsOneWidget);
     expect(find.text('Who can see location'), findsOneWidget);
     expect(find.text('My Circle'), findsWidgets);
     expect(find.text('Location Activity'), findsOneWidget);

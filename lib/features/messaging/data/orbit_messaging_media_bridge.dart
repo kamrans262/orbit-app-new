@@ -477,9 +477,15 @@ class OrbitMessagingMediaBridge {
     }catch(error){
       // Safe phase-specific error, with no keys, paths or response bodies.
       final status=error is OrbitIdentityException?error.statusCode:null;
-      throw OrbitMessagingSecurityException('Media $phase failed'+
-        (status==null?'.':' (HTTP $status).')+' '+
-        orbitMessagingSendError(error,fallback:'Retry the encrypted upload.'),status);
+      final message=switch(phase){
+        'authorization'=>'Check your sharing permissions.',
+        'recipient key lookup'=>'Ask the recipient to open Orbit.',
+        'private ciphertext upload'=>'Upload failed. Check your connection and retry.',
+        'owner access grant'=>'Could not save attachment. Try again.',
+        'recipient access grant'=>'Could not share attachment. Try again.',
+        _=>'Attachment not sent. Try again.',
+      };
+      throw OrbitMessagingSecurityException(message,status);
     }finally{
       _uploadsInFlight.remove(pendingIndex);
     }
@@ -559,8 +565,8 @@ class OrbitMessagingMediaBridge {
         if(await encrypted.exists())await encrypted.delete();
         if(error is OrbitIdentityException)rethrow;
         throw OrbitMessagingSecurityException(kind=='image'
-          ?'Photo preparation or local encryption failed. Re-select a supported image and retry.'
-          :'Local encrypted media preparation failed. Retry the attachment.');
+          ?'Could not prepare photo. Choose another image.'
+          :'Could not prepare attachment. Try again.');
       }
     }
     return _complete(conversation:conversation,owner:owner,sealed:sealed,
