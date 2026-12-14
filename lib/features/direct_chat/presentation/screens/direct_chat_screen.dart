@@ -67,6 +67,7 @@ class DirectChatScreen extends StatefulWidget {
     this.onLoadOlder,
     this.onReactionChanged,
     this.onViewMap,
+    this.initialDraft,
     this.onShareLocation,
     this.onOpenSharedLocation,
     this.onMorePressed,
@@ -213,6 +214,7 @@ class DirectChatScreen extends StatefulWidget {
   final DirectLoadOlderCallback? onLoadOlder;
   final DirectReactionCallback? onReactionChanged;
   final VoidCallback? onViewMap;
+  final String? initialDraft;
   final Future<void> Function()? onShareLocation;
   final ValueChanged<DirectChatMessage>? onOpenSharedLocation;
   final VoidCallback? onMorePressed;
@@ -236,6 +238,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   late List<DirectChatMessage> _messages;
   bool _loadingOlder = false;
   bool _sendingLiveText=false;
+  bool _initialDraftAttempted=false;
   Timer? _typingTimer;
   bool _typingActive=false;
 
@@ -248,6 +251,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     _messages = List<DirectChatMessage>.of(widget.messages);
     _messageController.addListener(_typingDidChange);
     _scrollController.addListener(_handleOlderLoad);
+    _tryInitialDraft();
     if(widget.liveMode||_messages.any((m)=>m.id.startsWith('initial-'))){
       if(_messages.isNotEmpty)_scrollToLatest();
     }
@@ -256,6 +260,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   @override
   void didUpdateWidget(covariant DirectChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _tryInitialDraft();
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients||_scrollController.position.extentAfter<100;
       final previousIds=_messages.map((m)=>m.id).toSet();
@@ -265,6 +270,19 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
       if(nearBottom&&hasNew)_scrollToLatest();
     }
+  }
+
+  void _tryInitialDraft(){
+    final text=widget.initialDraft?.trim();
+    if(_initialDraftAttempted||!widget.liveMode||!widget.encryptedTransportReady||
+      text==null||text.isEmpty)return;
+    _initialDraftAttempted=true;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||!widget.encryptedTransportReady||widget.initialDraft?.trim()!=text||
+          ModalRoute.of(context)?.isCurrent!=true||_messageController.text.isNotEmpty)return;
+      _messageController.text=text;
+      unawaited(_sendText());
+    });
   }
 
   void _typingDidChange(){

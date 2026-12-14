@@ -23,11 +23,13 @@ abstract final class OrbitMessagingNavigation {
   }
 
   static Future<void> openDirect(BuildContext context,{
-    required String peerId,required String peerName}) async {
+    required String peerId,required String peerName,String? initialDraft,String? initialOwner,
+    VoidCallback? onInitialSubmitted}) async {
     if(peerId.isEmpty)return;
     await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
       builder:(_)=>OrbitLiveDirectChatScreen(
-        peerId:peerId,peerName:peerName)));
+        peerId:peerId,peerName:peerName,initialDraft:initialDraft,
+        initialOwner:initialOwner,onInitialSubmitted:onInitialSubmitted)));
   }
 
   static Future<void> openCircle(BuildContext context,{

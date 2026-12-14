@@ -10,7 +10,6 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../moments/presentation/screens/moments_screen.dart';
 import '../../../profile/presentation/navigation/profile_navigation.dart';
-import '../../../profile/presentation/screens/orbit_preferences_screens.dart';
 import '../../domain/models/orbit_models.dart';
 import '../widgets/orbit_gift_grid.dart';
 import '../widgets/orbit_map_marker.dart';
@@ -35,9 +34,6 @@ import '../../../moments/presentation/orbit_moment_camera_launcher.dart';
 import '../../../profile/domain/models/profile_models.dart';
 import '../../../profile/presentation/widgets/profile_moment_tile.dart';
 import '../../../auth/data/orbit_identity_client.dart';
-import '../../../messaging/data/orbit_messaging_api.dart';
-import '../../../messaging/data/orbit_messaging_coordinator.dart';
-import '../../../messaging/data/orbit_messaging_models.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 
 abstract final class OrbitKeys {
@@ -613,45 +609,14 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     _sending=true;
     try{
       final owner=_owner;
-      if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      final verified=await _social.preview(person.id);
-      if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
-      if(verified.relationship!='friend'){
-        throw OrbitMessagingSecurityException('Friendship is no longer confirmed. Refresh your Friends list.',403);
-      }
-      if(verified.canMessage==false){
-        if(!mounted)return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content:const Text('Direct messages require permission on both accounts. Check Who can message me in Privacy Settings.'),
-          action:SnackBarAction(label:'Settings',onPressed:(){
-            if(mounted)Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
-              builder:(_)=>const OrbitPrivacyPreferencesScreen()));
-          }),
-        ));
-        return;
-      }
-      if(text.isNotEmpty){
-        final api=OrbitMessagingApi();
-        final coordinator=OrbitMessagingCoordinator(api:api);
-        final thread=await api.direct(person.id);
-        final result=await coordinator.sendText(thread,text);
-        if(!result.accepted&&!result.queued)throw StateError('Message not confirmed');
-        if(!mounted)return;
-        if(clearDraft&&_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
-        if(result.queued)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Encrypted message queued offline.')));
-      }
-      if(mounted)await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name);
-    }on OrbitQueuedMessageException catch(error){
-      // The ciphertext already exists in the durable queue. Do not re-send
-      // the same draft as a new message if review is required.
-      if(!mounted)return;
-      if(clearDraft&&_selectedPerson?.id==person.id&&_messageController.text.trim()==text)_messageController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
-        error.failureReason??'Encrypted message is queued. Open Chat to review its delivery status.')));
-      await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name);
-    }catch(error){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
-        orbitMessagingSendError(error,fallback:'Could not send securely. Your message is still available to retry.'))));
+      if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!mounted)return;
+      // Open immediately. The chat route verifies current server consent,
+      // device keys and thread access before attempting the initial send.
+      await OrbitMessagingNavigation.openDirect(context,peerId:person.id,peerName:person.name,
+        initialDraft:text,initialOwner:owner,onInitialSubmitted:(){
+          if(mounted&&_owner==owner&&clearDraft&&_selectedPerson?.id==person.id&&
+              _messageController.text.trim()==text)_messageController.clear();
+        });
     }finally{_sending=false;}
   }
 

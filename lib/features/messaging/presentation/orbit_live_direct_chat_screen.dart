@@ -38,8 +38,10 @@ import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 /// demo Miami messages or shows a fabricated live-location card.
 class OrbitLiveDirectChatScreen extends StatefulWidget {
   const OrbitLiveDirectChatScreen({required this.peerId,required this.peerName,
-    super.key,this.messaging,this.coordinator});
+    super.key,this.messaging,this.coordinator,this.initialDraft,this.initialOwner,this.onInitialSubmitted});
   final String peerId,peerName;
+  final String? initialDraft,initialOwner;
+  final VoidCallback? onInitialSubmitted;
   final OrbitMessagingApi? messaging;
   final OrbitMessagingCoordinator? coordinator;
   @override
@@ -54,6 +56,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   final Map<String,OrbitEncryptedChatMedia> _videoManifests={};
   bool _recoveringMedia=false;
   bool _sharingLocation=false;
+  bool _initialSubmitted=false;
   final _location=OrbitLocationRepository();
   bool _syncing=false,_syncAgain=false,_openingVideo=false;
   int _activeMediaSends=0;
@@ -562,6 +565,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         ?await _messenger.sendText(thread,message.text??'')
         :await _messenger.sendSticker(thread,sticker);
     }
+    if(result.queued||result.accepted)_confirmInitial(message,thread);
     if(result.queued){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content:Text('Encrypted message queued offline; not yet delivered.')));
@@ -577,7 +581,16 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     if(mounted)WidgetsBinding.instance.addPostFrameCallback((_){
       if(mounted)unawaited(_load());
     });
+    }on OrbitQueuedMessageException{
+      _confirmInitial(message,thread);
+      rethrow;
     }finally{if(mediaSend)_activeMediaSends--;}
+  }
+
+  void _confirmInitial(DirectChatMessage message,OrbitConversation thread){
+    if(_initialSubmitted||widget.initialOwner!=_owner||message.conversationId!=thread.id||
+      message.text!=widget.initialDraft||message.replyToId!=null)return;
+    _initialSubmitted=true;widget.onInitialSubmitted?.call();
   }
 
   Future<void> _shareLocation() async {
@@ -675,6 +688,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(mounted)unawaited(_load());
     },
     onSendMessage:_send,
+    initialDraft:widget.initialOwner==_owner&&_cryptoReady&&!_initialSubmitted?widget.initialDraft:null,
     onShareLocation:_shareLocation,
     onOpenSharedLocation:_openSharedLocation,
     onReactionChanged:_react,

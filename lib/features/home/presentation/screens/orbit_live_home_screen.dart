@@ -23,6 +23,8 @@ import '../../../ping/presentation/navigation/orbit_ping_navigation.dart';
 import '../../../check_in/presentation/navigation/orbit_check_in_navigation.dart';
 import '../../../check_in/data/orbit_check_in_repository.dart';
 import '../../../messaging/presentation/orbit_messaging_navigation.dart';
+import '../../../messaging/data/orbit_messaging_coordinator.dart';
+import '../../../messaging/data/orbit_messaging_api.dart';
 import '../../../moments/data/orbit_m7_rollout.dart';
 import '../../../moments/data/orbit_moment_push_runtime.dart';
 import '../../../moments/presentation/screens/orbit_live_moment_viewer.dart';
@@ -104,6 +106,20 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   final Map<String,String> _authors={};
   final Set<String> _presenceCircles=<String>{};
   String _name='',_owner='';
+  String? _messagingWarmOwner;
+  bool _warmingMessaging=false;
+  Future<void> _warmMessaging(String owner) async {
+    if(_warmingMessaging||_messagingWarmOwner==owner||!mounted)return;
+    _warmingMessaging=true;
+    try{
+      final api=OrbitMessagingApi();
+      if(await api.owner!=owner||!mounted||_owner!=owner)return;
+      if(await OrbitMessagingCoordinator(api:api).secureReady()&&mounted&&_owner==owner){
+        _messagingWarmOwner=owner;
+      }
+    }catch(_){/* Chat still performs its own current readiness checks. */}
+    finally{_warmingMessaging=false;}
+  }
   String? _notice;
   bool _showCircles=false,_loading=false,_reloadQueued=false;
   bool _showPeople=true,_showMoments=true;
@@ -425,6 +441,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
       }
       unawaited(OrbitProfileAvatarService.instance.syncOwn());
+      unawaited(_warmMessaging(owner));
       // Plans have independent authorization; do not wait for media decryption.
       unawaited(_refreshPlans());
       OrbitDashboardSnapshot? snapshot;
