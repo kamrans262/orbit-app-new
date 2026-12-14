@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -9,15 +10,18 @@ import 'chat_image_viewer.dart';
 class MultipleImageMessage extends StatelessWidget {
   const MultipleImageMessage({
     required this.sources,
+    this.albumBytes=const <Uint8List?>[],
     required this.timestamp,
     required this.isMine,
     super.key,
   });
 
   final List<String> sources;
+  final List<Uint8List?> albumBytes;
   final String timestamp;
   final bool isMine;
 
+  Uint8List? _bytes(int index)=>index<albumBytes.length?albumBytes[index]:null;
   @override
   Widget build(BuildContext context) {
     if (sources.isEmpty) return const SizedBox.shrink();
@@ -48,16 +52,16 @@ class MultipleImageMessage extends StatelessWidget {
                       child: Row(
                         children: <Widget>[
                           Expanded(
-                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[0]),child:ChatMediaImage(
-                              source: sources[0],
+                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[0],bytes:_bytes(0)),child:ChatMediaImage(
+                              source: sources[0],bytes:_bytes(0),
                               width: double.infinity,
                               height: double.infinity,
                             )),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[1]),child:ChatMediaImage(
-                              source: sources[1],
+                            child: GestureDetector(onTap:()=>openChatImage(context,source:sources[1],bytes:_bytes(1)),child:ChatMediaImage(
+                              source: sources[1],bytes:_bytes(1),
                               width: double.infinity,
                               height: double.infinity,
                             )),
@@ -66,7 +70,7 @@ class MultipleImageMessage extends StatelessWidget {
                       ),
                     );
                   }
-                  final visible = sources.take(4).toList(growable: false);
+                  final visible = sources.take(10).toList(growable: false);
                   return GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -77,8 +81,8 @@ class MultipleImageMessage extends StatelessWidget {
                           mainAxisSpacing: 4,
                           crossAxisSpacing: 4,
                         ),
-                    itemBuilder: (context, index) => GestureDetector(onTap:()=>openChatImage(context,source:visible[index]),child:ChatMediaImage(
-                      source: visible[index],
+                    itemBuilder: (context, index) => GestureDetector(onTap:()=>openChatImage(context,source:visible[index],bytes:_bytes(index)),child:ChatMediaImage(
+                      source: visible[index],bytes:_bytes(index),
                       width: double.infinity,
                       height: double.infinity,
                     )),

@@ -57,6 +57,7 @@ class DirectChatMessage {
     this.videoMediaId,
     this.videoDuration,
     this.images = const <String>[],
+    this.albumBytes=const <Uint8List?>[],
     this.latitude,
     this.longitude,
     this.locationName,
@@ -87,6 +88,7 @@ class DirectChatMessage {
   final String? videoMediaId;
   final Duration? videoDuration;
   final List<String> images;
+  final List<Uint8List?> albumBytes;
   final double? latitude;
   final double? longitude;
   final String? locationName;
@@ -127,6 +129,7 @@ class DirectChatMessage {
       videoMediaId:videoMediaId,
       videoDuration:videoDuration,
       images: images,
+      albumBytes:albumBytes,
       latitude: latitude,
       longitude: longitude,
       locationName: locationName,

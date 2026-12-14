@@ -345,6 +345,26 @@ class OrbitMessagingCoordinator {
       data:Uint8List.fromList(utf8.encode(media.encode())),
       stableClientId:media.contentKey?.transfer);
 
+  Future<OrbitMessagingSendResult> sendAlbum(OrbitConversation thread,
+      String albumId,List<OrbitEncryptedChatMedia> photos) async {
+    final album=OrbitEncryptedChatAlbum(photos);
+    await requireSecure(forSend:true);
+    if(await vault.containsQueuedClientId(albumId)){
+      return OrbitMessagingSendResult(accepted:false,queued:true,clientId:albumId);
+    }
+    if(await api.wasPublished(thread.id,albumId)){
+      return const OrbitMessagingSendResult(accepted:true,queued:false);
+    }
+    return sendEncrypted(thread,kind:'image',
+      data:Uint8List.fromList(utf8.encode(album.encode())),stableClientId:albumId);
+  }
+
+  Future<bool> albumAlreadyQueuedOrPublished(OrbitConversation thread,String albumId) async{
+    await requireSecure();
+    if(await vault.containsQueuedClientId(albumId))return true;
+    return api.wasPublished(thread.id,albumId);
+  }
+
   /// Idempotent media recovery: first honor a previously persisted
   /// ciphertext outbox item, then check only this trusted sender device's
   /// own server-side publication receipt. Fail closed on unavailable HTTP.

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
+import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -65,10 +66,14 @@ class OrbitEncryptedChatMedia {
   const OrbitEncryptedChatMedia({
     required this.mediaId,required this.kind,
     required this.mime,required this.durationMs,this.contentKey,
+    this.albumId,this.albumIndex,this.albumCount,
   });
   final String mediaId,kind,mime;
   final int? durationMs;
   final OrbitChatMediaContentKey? contentKey;
+  // Local secure upload checkpoint only; the outer album carries order.
+  final String? albumId;
+  final int? albumIndex,albumCount;
 
   String encode()=>jsonEncode({
     'v':contentKey==null?1:2,
@@ -101,6 +106,49 @@ class OrbitEncryptedChatMedia {
         durationMs:(value['duration_ms'] as num?)?.toInt(),
         contentKey:contentKey);
     }catch(_){return null;}
+  }
+}
+
+/// One encrypted chat message references every individually encrypted photo.
+class OrbitEncryptedChatAlbum {
+  OrbitEncryptedChatAlbum(List<OrbitEncryptedChatMedia> photos)
+      : parts=List.unmodifiable(photos){
+    if(parts.length<2||parts.length>10||
+        parts.any((p)=>p.kind!='image'||p.mime!='image/jpeg'||p.contentKey==null)||
+        parts.map((p)=>p.mediaId).toSet().length!=parts.length||
+        parts.map((p)=>p.contentKey!.transfer).toSet().length!=parts.length||
+        parts.map((p)=>p.contentKey!.owner).toSet().length!=1){
+      throw const FormatException('Invalid encrypted photo album.');
+    }
+  }
+  final List<OrbitEncryptedChatMedia> parts;
+  String encode()=>jsonEncode({'v':1,'type':'orbit_m13_album',
+    'photos':parts.map((p)=>jsonDecode(p.encode())).toList(growable:false)});
+  static OrbitEncryptedChatAlbum? tryParse(String text){
+    try{
+      final body=jsonDecode(text);
+      if(body is! Map||body['v']!=1||body['type']!='orbit_m13_album'||
+          body['photos'] is! List)return null;
+      final rows=body['photos'] as List;
+      if(rows.length<2||rows.length>10)return null;
+      final photos=<OrbitEncryptedChatMedia>[];
+      for(final row in rows){
+        final photo=OrbitEncryptedChatMedia.tryParse(jsonEncode(row));
+        if(photo==null)return null;
+        photos.add(photo);
+      }
+      return OrbitEncryptedChatAlbum(photos);
+    }catch(_){return null;}
+  }
+  static List<OrbitEncryptedChatMedia>? completeParts(List<OrbitEncryptedChatMedia> parts){
+    if(parts.isEmpty)return null;
+    final first=parts.first;
+    final count=first.albumCount;
+    if(first.albumId==null||count==null||count<2||count>10||
+        parts.length!=count||parts.any((p)=>p.albumId!=first.albumId||
+          p.albumCount!=count||p.albumIndex==null||p.albumIndex!<0||p.albumIndex!>=count)||
+        parts.map((p)=>p.albumIndex).toSet().length!=count)return null;
+    return [...parts]..sort((a,b)=>a.albumIndex!.compareTo(b.albumIndex!));
   }
 }
 
@@ -171,10 +219,10 @@ class OrbitMessagingMediaBridge {
 
   String _pendingIndex(String owner,String conversation,String kind,
       String source,int bytes,int modifiedMs,int? durationMs,
-      String sourceSha256) =>
+      String sourceSha256,{String? albumId,int? albumIndex}) =>
     _pendingPrefix+hashes.sha256.convert(utf8.encode(
       '$owner|$conversation|$kind|$source|$bytes|$modifiedMs|'
-      '$durationMs|$sourceSha256')).toString();
+      '$durationMs|$sourceSha256'+(albumId==null?'':'|$albumId|$albumIndex'))).toString();
 
   /// The ciphertext stays inside the application's private support directory.
   /// Its content key and resume metadata stay in OS secure storage. This is
@@ -218,10 +266,14 @@ class OrbitMessagingMediaBridge {
   }
 
   Future<void> _savePending(String index,OrbitSealedMedia sealed,
-      String conversation,int epoch,String kind,int? durationMs) async {
+      String conversation,int epoch,String kind,int? durationMs,
+      {String? albumId,int? albumIndex,int? albumCount}) async {
     await _pendingStorage.write(key:index,value:jsonEncode({
       'owner':sealed.ownerId,'conversation':conversation,'epoch':epoch,
       'kind':kind,'duration_ms':durationMs,
+      if(albumId!=null)'album_id':albumId,
+      if(albumIndex!=null)'album_index':albumIndex,
+      if(albumCount!=null)'album_count':albumCount,
       'transfer':sealed.transferId,'key_b64':base64Encode(sealed.key),
       'nonce_b64':base64Encode(sealed.noncePrefix),
       'bytes':sealed.bytes,'plain_bytes':sealed.plainBytes,
@@ -335,6 +387,7 @@ class OrbitMessagingMediaBridge {
     if(!_uploadsInFlight.add(pendingIndex)){
       throw StateError('Encrypted upload is already finishing.');
     }
+    var phase='authorization';
     try{
       final capabilities=await _api.capabilities();
       if(!capabilities.canSendMessages){
@@ -367,10 +420,13 @@ class OrbitMessagingMediaBridge {
         return OrbitEncryptedChatMedia(
           mediaId:readyId,kind:kind,mime:mime,
           durationMs:durationMs,
-          contentKey:OrbitChatMediaContentKey.fromSealed(sealed));
+          contentKey:OrbitChatMediaContentKey.fromSealed(sealed),
+          albumId:saved['album_id'] as String?,albumIndex:saved['album_index'] as int?,
+          albumCount:saved['album_count'] as int?);
       }
       // All recipient identities and Circle consent are refreshed before
       // distributing any encrypted media-access envelopes.
+      phase='recipient key lookup';
       final recipients=await _eligibleRecipients(fresh,owner);
       final ownDevices=await _keys.discover(audienceKind:'only_me',
         purpose:'message',recipientIds:[owner]);
@@ -383,15 +439,18 @@ class OrbitMessagingMediaBridge {
           circleId:fresh.kind=='circle'?fresh.circleId:null,
           recipientIds:recipients.skip(i).take(100).toList()));
       }
+      phase='private ciphertext upload';
       final receipt=await _media.upload(sealed,
         kind:kind=='voice'?'audio':kind,mime:mime,durationMs:durationMs);
       if(!receipt.ready){
         throw StateError('Private ciphertext is still verifying.');
       }
+      phase='owner access grant';
       final ownKeys=await _keys.encryptEnvelopes(sealed,ownDevices);
       await _media.createGrants(receipt.mediaId,
         audience:'only_me',recipients:const [],
         keyEnvelopes:ownKeys,idempotencyKey:const Uuid().v4());
+      phase='recipient access grant';
       final sharingKeys=await _keys.encryptEnvelopes(sealed,userDevices);
       await _media.createGrants(receipt.mediaId,
         audience:fresh.kind=='circle'
@@ -409,7 +468,15 @@ class OrbitMessagingMediaBridge {
       return OrbitEncryptedChatMedia(
         mediaId:receipt.mediaId,kind:kind,mime:mime,
         durationMs:durationMs,
-        contentKey:OrbitChatMediaContentKey.fromSealed(sealed));
+        contentKey:OrbitChatMediaContentKey.fromSealed(sealed),
+        albumId:saved['album_id'] as String?,albumIndex:saved['album_index'] as int?,
+        albumCount:saved['album_count'] as int?);
+    }catch(error){
+      // Safe phase-specific error, with no keys, paths or response bodies.
+      final status=error is OrbitIdentityException?error.statusCode:null;
+      throw OrbitMessagingSecurityException('Media $phase failed'+
+        (status==null?'.':' (HTTP $status).')+' '+
+        orbitMessagingSendError(error,fallback:'Retry the encrypted upload.'),status);
     }finally{
       _uploadsInFlight.remove(pendingIndex);
     }
@@ -419,8 +486,12 @@ class OrbitMessagingMediaBridge {
     required OrbitConversation conversation,
     required File original,
     required String kind,
-    int? durationMs,
+    int? durationMs,String? albumId,int? albumIndex,int? albumCount,
   }) async {
+    if(albumId!=null&&(kind!='image'||albumId.length!=36||albumIndex==null||
+      albumCount==null||albumCount<2||albumCount>10||albumIndex<0||albumIndex>=albumCount)){
+      throw const FormatException('Invalid photo selection.');
+    }
     unawaited(pruneOrphanedCiphertext().then<void>((_) {},
       onError:(_){ /* Best-effort old temp cleanup. */ }));
     unawaited(prunePendingCiphertext().then<void>((_) {},
@@ -458,7 +529,8 @@ class OrbitMessagingMediaBridge {
     final sourceHash=(await hashes.sha256.bind(original.openRead()).first)
       .toString();
     final index=_pendingIndex(owner,conversation.id,kind,original.path,
-      bytes,stat.modified.millisecondsSinceEpoch,durationMs,sourceHash);
+      bytes,stat.modified.millisecondsSinceEpoch,durationMs,sourceHash,
+      albumId:albumId,albumIndex:albumIndex);
     var sealed=await _restore(index,owner,conversation.id,
       conversation.groupEpoch,kind,durationMs);
     if(sealed==null) {
@@ -468,8 +540,7 @@ class OrbitMessagingMediaBridge {
         'orbit_m13_'+transfer+'.cipher');
       try {
         if(kind=='image') {
-          final clean=await compute(_prepareChatPhoto,
-            Uint8List.fromList(await original.readAsBytes()));
+          final clean=await _preparePickedPhoto(Uint8List.fromList(await original.readAsBytes()));
           sealed=await _crypto.sealBytes(clean.jpeg,
             destination:encrypted,ownerId:owner,
             transferId:transfer,purpose:'message');
@@ -479,7 +550,8 @@ class OrbitMessagingMediaBridge {
             transferId:transfer,purpose:'message',maxInputBytes:limit);
         }
         await _savePending(index,sealed,conversation.id,
-          conversation.groupEpoch,kind,durationMs);
+          conversation.groupEpoch,kind,durationMs,
+          albumId:albumId,albumIndex:albumIndex,albumCount:albumCount);
       }catch(_){
         if(await encrypted.exists())await encrypted.delete();
         rethrow;
@@ -489,6 +561,34 @@ class OrbitMessagingMediaBridge {
       pendingIndex:index,kind:kind,
       mime:kind=='image'?'image/jpeg':
         kind=='voice'?'audio/mp4':'video/mp4',durationMs:durationMs);
+  }
+
+  // Platform codecs may support formats the pure Dart decoder rejects.
+  // The resulting image is always sanitized and re-encoded before encryption.
+  Future<OrbitPreparedPhoto> _preparePickedPhoto(Uint8List bytes) async {
+    try{return await compute(_prepareChatPhoto,bytes);}
+    on FormatException{
+      final buffer=await ui.ImmutableBuffer.fromUint8List(bytes);
+      ui.ImageDescriptor? descriptor;
+      ui.Codec? codec;
+      ui.Image? image;
+      try{
+        descriptor=await ui.ImageDescriptor.encoded(buffer);
+        final width=descriptor.width,height=descriptor.height;
+        if(width<1||height<1||width>20000||height>20000||width*height>50000000){
+          throw const FormatException('Image dimensions exceed the safe limit.');
+        }
+        final longest=width>height?width:height;
+        final scale=longest>1440?1440/longest:1.0;
+        codec=await descriptor.instantiateCodec(
+          targetWidth:(width*scale).round().clamp(1,1440).toInt(),
+          targetHeight:(height*scale).round().clamp(1,1440).toInt());
+        image=(await codec.getNextFrame()).image;
+        final png=await image.toByteData(format:ui.ImageByteFormat.png);
+        if(png==null)throw const FormatException('Photo could not be decoded.');
+        return await compute(_prepareChatPhoto,png.buffer.asUint8List(png.offsetInBytes,png.lengthInBytes));
+      }finally{image?.dispose();codec?.dispose();descriptor?.dispose();buffer.dispose();}
+    }
   }
 
   /// Retry unfinished encrypted uploads even when the original voice capture
