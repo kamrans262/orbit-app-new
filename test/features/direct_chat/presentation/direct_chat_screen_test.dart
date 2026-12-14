@@ -68,6 +68,32 @@ void main() {
     expect(sent,1);
   });
 
+  testWidgets('failed live text remains in chat after a mailbox refresh', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final refresh=ValueNotifier(0);
+    addTearDown(refresh.dispose);
+    await tester.pumpWidget(MaterialApp(home:ValueListenableBuilder<int>(
+      valueListenable:refresh,builder:(_,__,___)=>DirectChatScreen(
+        person:const DirectChatPerson(id:'peer',name:'Friend',statusText:'Live · Lahore'),
+        conversationId:'thread',currentUserId:'owner',messages:<DirectChatMessage>[],
+        liveMode:true,encryptedTransportReady:true,
+        onSendMessage:(_)async=>throw StateError('Recipient keys unavailable'),
+      ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Live · Lahore'),findsOneWidget);
+    await tester.enterText(find.byKey(const Key('direct_chat_text_field')),'Keep this message');
+    await tester.tap(find.byKey(const Key('direct_chat_send_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this message'),findsOneWidget);
+    expect(find.text('Failed'),findsOneWidget);
+    refresh.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this message'),findsOneWidget);
+    expect(find.text('Edit unsent message'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('composer sends a dynamic text message', (tester) async {
     await pumpAtSize(tester, const Size(390, 844));
 

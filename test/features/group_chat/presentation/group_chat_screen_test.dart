@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_ui/features/group_chat/domain/models/group_chat_models.dart';
 import 'package:orbit_ui/features/group_chat/presentation/screens/group_chat_screen.dart';
 import 'package:orbit_ui/features/group_chat/presentation/widgets/chat_input_bar.dart';
 import 'package:orbit_ui/features/group_chat/presentation/widgets/group_chat_header.dart';
@@ -34,6 +35,31 @@ void main() {
       },
     );
   }
+
+  testWidgets('failed live Circle text survives mailbox refresh',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final refresh=ValueNotifier(0);
+    addTearDown(refresh.dispose);
+    await tester.pumpWidget(MaterialApp(home:ValueListenableBuilder<int>(
+      valueListenable:refresh,builder:(_,__,___)=>GroupChatScreen(
+        title:'Circle',participants:const [],memberCount:2,
+        currentUserId:'owner',messages:<GroupChatMessage>[],
+        onBack:(){},onVideoCall:(){},
+        liveMode:true,encryptedTransportReady:true,
+        onSendMessage:(_)async=>throw StateError('Recipient keys unavailable'),
+      ))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(ChatInputKeys.textField),'Keep Circle message');
+    await tester.tap(find.byKey(ChatInputKeys.sendButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep Circle message'),findsOneWidget);
+    refresh.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('Keep Circle message'),findsOneWidget);
+    expect(find.text('Edit unsent message'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
 
   testWidgets('attachment sheet has one image picker', (tester) async {
     await _pumpAtSize(tester, const Size(390, 844));
