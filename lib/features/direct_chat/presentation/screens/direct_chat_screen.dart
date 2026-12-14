@@ -1008,7 +1008,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   Widget _buildScrollableBody() {
-    if (widget.viewState == DirectChatViewState.loading) {
+    if (widget.viewState == DirectChatViewState.loading && _messages.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: Color(0xFF7C3AED)),
       );

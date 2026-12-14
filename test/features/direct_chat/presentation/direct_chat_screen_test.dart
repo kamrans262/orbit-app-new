@@ -48,6 +48,26 @@ void main() {
     expect(tester.takeException(),isNull);
   });
 
+  testWidgets('initial Orbit draft waits for verified chat and sends once',(tester)async{
+    var sent=0;
+    final ready=ValueNotifier(false);
+    addTearDown(ready.dispose);
+    await tester.pumpWidget(MaterialApp(home:ValueListenableBuilder<bool>(
+      valueListenable:ready,builder:(context,verified,_)=>DirectChatScreen(
+        person:const DirectChatPerson(id:'friend',name:'Friend'),
+        messages:const [],liveMode:true,encryptedTransportReady:verified,
+        initialDraft:'Hello from Orbit',onSendMessage:(message)async{
+          expect(message.text,'Hello from Orbit');sent++;
+        }))));
+    await tester.pumpAndSettle();
+    expect(sent,0);
+    ready.value=true;
+    await tester.pumpAndSettle();
+    expect(sent,1);
+    await tester.pumpAndSettle();
+    expect(sent,1);
+  });
+
   testWidgets('composer sends a dynamic text message', (tester) async {
     await pumpAtSize(tester, const Size(390, 844));
 

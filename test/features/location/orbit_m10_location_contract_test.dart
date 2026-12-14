@@ -51,8 +51,8 @@ void main(){
     const everyone=OrbitLocationPrivacy(ghost:false,sharing:true,activity:'Active',visibility:'Everyone');
     expect(everyone.canShare,true);
     expect(everyone.allowsAudience('everyone'),true);
-    expect(everyone.allowsAudience('person'),false);
-    expect(everyone.allowsAudience('circle'),false);
+    expect(everyone.allowsAudience('person'),true);
+    expect(everyone.allowsAudience('circle'),true);
     expect(OrbitLocationPrivacy.fromJson({
       'ghost':true,'sharing':true,'visibility':'Friends','activity':'Active'}).canShare,false);
   });

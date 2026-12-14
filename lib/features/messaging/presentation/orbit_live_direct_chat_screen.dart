@@ -248,6 +248,12 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       final loaded=await Future.wait<Object>([_api.direct(widget.peerId),_messenger.secureReady()]);
       final thread=loaded[0] as OrbitConversation;
       final ready=loaded[1] as bool;
+      if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
+      // Enable the verified composer while the first history sync runs.
+      // Never expose old history from a different account/thread.
+      if(ready&&(_thread==null||_owner!=owner||_thread?.id!=thread.id)){
+        setState((){_thread=thread;_owner=owner;_cryptoReady=true;_messages=const [];_olderMessages=const [];_error=null;});
+      }
       List<DirectChatMessage> next=const [];
       if(ready){
         if(_relayWasOffline){await _messenger.stopRelay();_relayWasOffline=false;_lastOutboxRetry=null;}
