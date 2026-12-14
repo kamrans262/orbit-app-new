@@ -70,12 +70,16 @@ class _LiveLocationCardState extends State<LiveLocationCard> with WidgetsBinding
     if(_preview!=null&&mounted)setState(()=>_preview=null);
   }
   Future<void> _refresh() async{
-    if(!_eligible){_clear();return;}
+    if(!_eligible){
+      if(widget.previewExpiresAt?.isAfter(DateTime.now())==false)_poll?.cancel();
+      _clear();return;
+    }
     if(_busy)return;
     _busy=true;
     final generation=++_generation;
     try{
       final provider=await OrbitMapProvider.configured();
+      if(!mounted||generation!=_generation||!_eligible)return;
       final preview=await widget.previewLoader!();
       if(!mounted||generation!=_generation||!_eligible)return;
       if(preview==null||!preview.validUntil.isAfter(DateTime.now())){_clear();return;}
@@ -141,7 +145,7 @@ class _LiveLocationCardState extends State<LiveLocationCard> with WidgetsBinding
                   ))
                   :const ColoredBox(color:Color(0xFFF1EAFB),
                     child:Center(child:Icon(Icons.location_on_outlined,
-                      color:Color(0xFF7C3AED),size:36)))),
+                      color:Color(0xFF7C3AED),size:36))),
               ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

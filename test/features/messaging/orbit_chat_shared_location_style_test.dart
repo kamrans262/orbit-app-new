@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_ui/features/location/data/orbit_location_models.dart';
 import 'package:orbit_ui/features/direct_chat/domain/models/direct_chat_models.dart';
 import 'package:orbit_ui/features/direct_chat/presentation/screens/direct_chat_screen.dart';
 import 'package:orbit_ui/features/direct_chat/presentation/widgets/live_location_card.dart';
@@ -8,6 +9,45 @@ import 'package:orbit_ui/features/group_chat/presentation/screens/group_chat_scr
 
 void main() {
   const marker = 'orbit:location-share:v1';
+
+  test('Chat preview rejects unscoped, precise, or mismatched location data',(){
+    final now=DateTime.now().toUtc();
+    final point=<String,dynamic>{
+      'user_id':'friend','latitude':30.19,'longitude':71.47,
+      'precision':'approximate','observed_at':now.toIso8601String(),
+      'age_seconds':1,'state':'updated',
+    };
+    final response=<String,dynamic>{
+      'markers':[point],'server_time':now.toIso8601String(),
+      'realtime_available':false,'preview_ttl_seconds':20,
+    };
+    expect(OrbitChatLocationPreview.parse(response,'friend'),isNotNull);
+    expect(OrbitChatLocationPreview.parse(response,'other'),isNull);
+    expect(OrbitChatLocationPreview.parse({...response}..remove('preview_ttl_seconds'),'friend'),isNull);
+    expect(OrbitChatLocationPreview.parse({...response,'markers':[{...point,'precision':'precise'}]},'friend'),isNull);
+  });
+
+  testWidgets('Original live location card removes authorization data on refresh',
+      (tester) async {
+    var allowed=true;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:LiveLocationCard(
+      title:'Shared location',subtitle:'Location available when authorized',
+      onViewMap:(){},
+      previewLoader:()async=>allowed?OrbitChatLocationPreview(
+        OrbitLocationMarker(userId:'friend',latitude:30.19,longitude:71.47,
+          precision:'approximate',observedAt:DateTime.now(),ageSeconds:1,state:'updated'),
+        DateTime.now().add(const Duration(seconds:20))):null,
+    ))));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Sharing live location'),findsOneWidget);
+    allowed=false;
+    await tester.pump(const Duration(seconds:10));
+    await tester.pump();
+    expect(find.text('Sharing live location'),findsNothing);
+    expect(find.text('Shared location'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('Direct chat uses the original location card with honest send state',
       (tester) async {

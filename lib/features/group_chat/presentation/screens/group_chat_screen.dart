@@ -950,7 +950,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   Widget _buildMessage(GroupChatMessage message) {
     if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
       return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
-        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:320),
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:390),
           child:Column(mainAxisSize:MainAxisSize.min,
             crossAxisAlignment:message.isMine?CrossAxisAlignment.end:CrossAxisAlignment.start,
             children:[

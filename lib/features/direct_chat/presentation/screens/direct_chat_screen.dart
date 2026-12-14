@@ -1194,7 +1194,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         DirectChatDeliveryStatus.read=>' · Read',
       }:'';
       return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
-        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:320),
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:390),
           child:Column(mainAxisSize:MainAxisSize.min,
             crossAxisAlignment:message.isMine?CrossAxisAlignment.end:CrossAxisAlignment.start,
             children:[
