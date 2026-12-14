@@ -347,16 +347,12 @@ class OrbitMessagingCoordinator {
 
   Future<OrbitMessagingSendResult> sendAlbum(OrbitConversation thread,
       String albumId,List<OrbitEncryptedChatMedia> photos) async {
-    final album=OrbitEncryptedChatAlbum(photos);
-    await requireSecure(forSend:true);
-    if(await vault.containsQueuedClientId(albumId)){
-      return OrbitMessagingSendResult(accepted:false,queued:true,clientId:albumId);
-    }
-    if(await api.wasPublished(thread.id,albumId)){
-      return const OrbitMessagingSendResult(accepted:true,queued:false);
-    }
+    final album=OrbitEncryptedChatAlbum(photos,albumId:albumId);
+    final owner=await api.owner;
+    if(photos.any((p)=>p.contentKey?.owner!=owner))throw OrbitMessagingSecurityException('Album owner changed.',401);
     return sendEncrypted(thread,kind:'image',
-      data:Uint8List.fromList(utf8.encode(album.encode())),stableClientId:albumId);
+      data:Uint8List.fromList(utf8.encode(album.encode())),stableClientId:albumId,
+      checkPublished:true,expectedOwner:owner);
   }
 
   Future<bool> albumAlreadyQueuedOrPublished(OrbitConversation thread,String albumId) async{
@@ -400,7 +396,7 @@ class OrbitMessagingCoordinator {
 
   Future<OrbitMessagingSendResult> sendEncrypted(
       OrbitConversation thread,{required String kind,
-      required Uint8List data,String? stableClientId}) async {
+      required Uint8List data,String? stableClientId,bool checkPublished=false,String? expectedOwner}) async {
     if(!const ['text','emoji','sticker','image','voice','video','reaction','reply']
         .contains(kind)||data.isEmpty||data.length>22000){
       throw OrbitMessagingSecurityException('Unsupported encrypted payload.',422);
@@ -415,6 +411,7 @@ class OrbitMessagingCoordinator {
     }
     if(!_usableProvider){await requireSecure(forSend:true);}
     final account=await api.owner;
+    if(expectedOwner!=null&&account!=expectedOwner)throw OrbitMessagingSecurityException('Account changed.',401);
     var offline=false;
     try{await requireSecure(forSend:true);}
     on OrbitIdentityException catch(error){
@@ -425,12 +422,13 @@ class OrbitMessagingCoordinator {
     // before any authenticated ciphertext is added to the local outbox.
     return _serialMailbox(account,'__crypto__',
       ()=>_sendEncryptedLocked(thread,kind,data,account,
-        stableClientId:stableClientId,relayOffline:offline));
+        stableClientId:stableClientId,relayOffline:offline,checkPublished:checkPublished));
   }
 
   Future<OrbitMessagingSendResult> _sendEncryptedLocked(
       OrbitConversation thread,String kind,Uint8List data,
-      String account,{String? stableClientId,bool relayOffline=false}) async {
+      String account,{String? stableClientId,bool relayOffline=false,bool checkPublished=false}) async {
+    if(await api.owner!=account)throw OrbitMessagingSecurityException('Account changed.',401);
     // A second foreground/composer/background invocation must never
     // advance the ratchet or republish a different payload under the same
     // media transfer ID while the first ciphertext is already queued.
@@ -438,6 +436,10 @@ class OrbitMessagingCoordinator {
        await vault.containsQueuedClientId(stableClientId)){
       return OrbitMessagingSendResult(accepted:false,queued:true,
         clientId:stableClientId);
+    }
+    if(checkPublished&&stableClientId!=null){
+      if(relayOffline)throw OrbitMessagingSecurityException('Reconnect to verify this photo album.',503);
+      if(await api.wasPublished(thread.id,stableClientId))return const OrbitMessagingSendResult(accepted:true,queued:false);
     }
     // Server epoch changes on Circle membership/consent/approved-device
     // changes. Requery before every group send; an old epoch is never reused.

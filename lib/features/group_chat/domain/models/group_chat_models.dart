@@ -52,6 +52,7 @@ class GroupChatMessage {
     this.audioDuration,
     this.images = const <String>[],
     this.albumBytes=const <Uint8List?>[],
+    this.albumId,
     this.imageBytes,
     this.videoBytes,
     this.videoMediaId,
@@ -81,6 +82,7 @@ class GroupChatMessage {
   final Duration? audioDuration;
   final List<String> images;
   final List<Uint8List?> albumBytes;
+  final String? albumId;
   final Uint8List? imageBytes;
   final Uint8List? videoBytes;
   final String? videoMediaId;
@@ -116,7 +118,7 @@ class GroupChatMessage {
       audioBytes:audioBytes,
       audioDuration:audioDuration,
       images: images,
-      albumBytes:albumBytes,
+      albumBytes:albumBytes,albumId:albumId,
       imageBytes:imageBytes,
       videoBytes:videoBytes,
       videoMediaId:videoMediaId,

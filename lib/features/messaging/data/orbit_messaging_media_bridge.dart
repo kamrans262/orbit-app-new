@@ -111,8 +111,9 @@ class OrbitEncryptedChatMedia {
 
 /// One encrypted chat message references every individually encrypted photo.
 class OrbitEncryptedChatAlbum {
-  OrbitEncryptedChatAlbum(List<OrbitEncryptedChatMedia> photos)
+  OrbitEncryptedChatAlbum(List<OrbitEncryptedChatMedia> photos,{this.albumId})
       : parts=List.unmodifiable(photos){
+    if(albumId!=null&&(albumId!.length!=36||!RegExp(r'^[a-f0-9-]{36}').hasMatch(albumId!)))throw const FormatException('Invalid album identifier.');
     if(parts.length<2||parts.length>10||
         parts.any((p)=>p.kind!='image'||p.mime!='image/jpeg'||p.contentKey==null)||
         parts.map((p)=>p.mediaId).toSet().length!=parts.length||
@@ -122,7 +123,9 @@ class OrbitEncryptedChatAlbum {
     }
   }
   final List<OrbitEncryptedChatMedia> parts;
+  final String? albumId;
   String encode()=>jsonEncode({'v':1,'type':'orbit_m13_album',
+    if(albumId!=null)'album_id':albumId,
     'photos':parts.map((p)=>jsonDecode(p.encode())).toList(growable:false)});
   static OrbitEncryptedChatAlbum? tryParse(String text){
     try{
@@ -137,7 +140,7 @@ class OrbitEncryptedChatAlbum {
         if(photo==null)return null;
         photos.add(photo);
       }
-      return OrbitEncryptedChatAlbum(photos);
+      return OrbitEncryptedChatAlbum(photos,albumId:body['album_id'] as String?);
     }catch(_){return null;}
   }
   static List<OrbitEncryptedChatMedia>? completeParts(List<OrbitEncryptedChatMedia> parts){
@@ -552,9 +555,12 @@ class OrbitMessagingMediaBridge {
         await _savePending(index,sealed,conversation.id,
           conversation.groupEpoch,kind,durationMs,
           albumId:albumId,albumIndex:albumIndex,albumCount:albumCount);
-      }catch(_){
+      }catch(error){
         if(await encrypted.exists())await encrypted.delete();
-        rethrow;
+        if(error is OrbitIdentityException)rethrow;
+        throw OrbitMessagingSecurityException(kind=='image'
+          ?'Photo preparation or local encryption failed. Re-select a supported image and retry.'
+          :'Local encrypted media preparation failed. Retry the attachment.');
       }
     }
     return _complete(conversation:conversation,owner:owner,sealed:sealed,

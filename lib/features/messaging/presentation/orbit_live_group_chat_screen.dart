@@ -395,7 +395,8 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       final reply=entry.kind=='reply'
         ?OrbitEncryptedReply.fromText(entry.text):null;
       final manifest=OrbitEncryptedChatMedia.tryParse(entry.text);
-      final album=entry.kind=='image'?OrbitEncryptedChatAlbum.tryParse(entry.text):null;
+      final parsedAlbum=entry.kind=='image'?OrbitEncryptedChatAlbum.tryParse(entry.text):null;
+      final album=parsedAlbum!=null&&parsedAlbum.parts.every((p)=>p.contentKey?.owner==entry.senderId)?parsedAlbum:null;
       final validSticker=entry.kind=='sticker' &&
         OrbitChatSticker.tryParse(entry.text)!=null;
       final malformedMedia=manifest==null && album==null &&
@@ -458,7 +459,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         isMine:entry.senderId==owner,text:text,
         imageBytes:manifest?.kind=='image'?bytes:null,
         images:album==null?const []:List<String>.filled(album.parts.length,''),
-        albumBytes:albumBytes,
+        albumBytes:albumBytes,albumId:album?.albumId,
         videoMediaId:manifest?.kind=='video'?manifest!.mediaId:null,
         audioBytes:manifest?.kind=='voice'?bytes:null,
         audioDuration:audioLength,
