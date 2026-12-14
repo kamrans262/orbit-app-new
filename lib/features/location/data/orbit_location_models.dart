@@ -106,3 +106,21 @@ class OrbitLocationMapSnapshot {
       serverTime:time.toUtc(),realtimeAvailable:j['realtime_available']==true);
   }
 }
+
+/// Ephemeral chat-only projection. Never persist to the message vault.
+class OrbitChatLocationPreview {
+  const OrbitChatLocationPreview(this.marker,this.validUntil);
+  final OrbitLocationMarker marker;
+  final DateTime validUntil;
+  static OrbitChatLocationPreview? parse(Map<String,dynamic> json,String senderId){
+    final ttl=json['preview_ttl_seconds'];
+    // Older API responses have no scoped TTL: fail closed rather than use
+    // a general map's potentially precise or differently scoped marker.
+    if(ttl is! int||ttl<1||ttl>20)return null;
+    final snapshot=OrbitLocationMapSnapshot.fromJson(json);
+    if(snapshot.markers.length!=1)return null;
+    final marker=snapshot.markers.single;
+    if(marker.userId!=senderId||marker.precision!='approximate'||marker.ageSeconds>=120)return null;
+    return OrbitChatLocationPreview(marker,DateTime.now().add(Duration(seconds:ttl)));
+  }
+}

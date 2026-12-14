@@ -713,6 +713,15 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     }finally{_sharingLocation=false;}
   }
 
+  Future<OrbitChatLocationPreview?> _chatLocationPreview(String senderId) async{
+    final owner=_owner,thread=_thread;
+    if(owner==null||thread==null||!_cryptoReady||!_foreground)return null;
+    if(await _api.owner!=owner)return null;
+    final preview=await _location.chatPreview(senderId:senderId,circleId:widget.circleId);
+    if(!mounted||!_foreground||!_cryptoReady||_owner!=owner||_thread?.id!=thread.id||await _api.owner!=owner)return null;
+    return preview;
+  }
+
   void _openSharedLocation(GroupChatMessage message){
     Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
       builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Shared location')),
@@ -777,6 +786,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     onSendMessage:_send,
     onShareLocation:()=>unawaited(_shareLocation()),
     onOpenSharedLocation:_openSharedLocation,
+    locationPreviewLoader:_chatLocationPreview,
     onSendReply:_sendReply,
     onSendMedia:_sendAttachment,
     onSendPhotoAlbum:_sendPhotoAlbum,

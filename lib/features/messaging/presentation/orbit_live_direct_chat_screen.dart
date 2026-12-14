@@ -770,6 +770,15 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     }finally{_sharingLocation=false;}
   }
 
+  Future<OrbitChatLocationPreview?> _chatLocationPreview(String senderId) async{
+    final owner=_owner,thread=_thread;
+    if(owner==null||thread==null||!_cryptoReady||!_foreground)return null;
+    if(await _api.owner!=owner)return null;
+    final preview=await _location.chatPreview(senderId:senderId,peerId:widget.peerId);
+    if(!mounted||!_foreground||!_cryptoReady||_owner!=owner||_thread?.id!=thread.id||await _api.owner!=owner)return null;
+    return preview;
+  }
+
   void _openSharedLocation(DirectChatMessage message){
     // The chat body never contains coordinates. M10 performs current
     // authorization, expiry and freshness checks before any marker appears.
@@ -821,6 +830,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     initialDraft:widget.initialOwner==_owner&&_cryptoReady&&!_initialSubmitted?widget.initialDraft:null,
     onShareLocation:_shareLocation,
     onOpenSharedLocation:_openSharedLocation,
+    locationPreviewLoader:_chatLocationPreview,
     onReactionChanged:_react,
     liveMode:true,encryptedTransportReady:_cryptoReady,
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&

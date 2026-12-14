@@ -23,6 +23,7 @@ import '../widgets/chat_input_bar.dart';
 import '../../../messaging/presentation/orbit_chat_voice_recorder.dart';
 import '../../../messaging/presentation/orbit_message_visibility_observer.dart';
 import '../../../messaging/data/orbit_messaging_models.dart';
+import '../../../location/data/orbit_location_models.dart';
 import '../../../messaging/data/orbit_messaging_stickers.dart';
 import '../../../messaging/presentation/orbit_chat_expression_picker.dart';
 import '../widgets/group_chat_header.dart';
@@ -73,6 +74,7 @@ class GroupChatScreen extends StatefulWidget {
     this.onSendPhotoAlbum,
     this.onShareLocation,
     this.onOpenSharedLocation,
+    this.locationPreviewLoader,
     this.onLoadOlder,
     this.hasMoreOlder = false,
     this.onReactionChanged,
@@ -188,6 +190,7 @@ class GroupChatScreen extends StatefulWidget {
   final Future<void> Function(String albumId,List<String> paths)? onSendPhotoAlbum;
   final VoidCallback? onShareLocation;
   final ValueChanged<GroupChatMessage>? onOpenSharedLocation;
+  final Future<OrbitChatLocationPreview?> Function(String senderId)? locationPreviewLoader;
   final LoadOlderMessagesCallback? onLoadOlder;
   final bool hasMoreOlder;
   final ReactionChangedCallback? onReactionChanged;
@@ -953,7 +956,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             children:[
               if(!message.isMine) Padding(padding:const EdgeInsets.only(bottom:4),
                 child:Text(message.senderName,style:AppTypography.bodyMuted)),
-              LiveLocationCard(title:'Shared location',subtitle:'Approximate location',
+              LiveLocationCard(
+                key:ValueKey('live-location-'+widget.currentUserId+'-'+message.id),
+                title:'Shared location',subtitle:'Location available when authorized',
+                previewExpiresAt:message.createdAt.add(const Duration(hours:1)),
+                previewLoader:widget.encryptedTransportReady&&widget.locationPreviewLoader!=null
+                  ?()=>widget.locationPreviewLoader!(message.senderId):null,
                 onViewMap:()=>widget.onOpenSharedLocation!(message)),
               const SizedBox(height:5),
               Text(message.timestamp,style:const TextStyle(

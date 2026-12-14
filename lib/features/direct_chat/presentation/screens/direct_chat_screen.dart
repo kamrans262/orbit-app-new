@@ -29,6 +29,7 @@ import '../../../welcome/presentation/screens/share_location_screen.dart';
 import '../../../messaging/presentation/orbit_chat_voice_recorder.dart';
 import '../../../messaging/presentation/orbit_message_visibility_observer.dart';
 import '../../../messaging/data/orbit_messaging_models.dart';
+import '../../../location/data/orbit_location_models.dart';
 import '../../../messaging/data/orbit_messaging_stickers.dart';
 import '../../../messaging/presentation/orbit_chat_expression_picker.dart';
 
@@ -71,6 +72,7 @@ class DirectChatScreen extends StatefulWidget {
     this.initialDraft,
     this.onShareLocation,
     this.onOpenSharedLocation,
+    this.locationPreviewLoader,
     this.onMorePressed,
     this.onOpenVideo,
     this.onTypingChanged,
@@ -218,6 +220,7 @@ class DirectChatScreen extends StatefulWidget {
   final String? initialDraft;
   final Future<void> Function()? onShareLocation;
   final ValueChanged<DirectChatMessage>? onOpenSharedLocation;
+  final Future<OrbitChatLocationPreview?> Function(String senderId)? locationPreviewLoader;
   final VoidCallback? onMorePressed;
   final ValueChanged<String>? onOpenVideo;
   final ValueChanged<bool>? onTypingChanged;
@@ -1195,7 +1198,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           child:Column(mainAxisSize:MainAxisSize.min,
             crossAxisAlignment:message.isMine?CrossAxisAlignment.end:CrossAxisAlignment.start,
             children:[
-              LiveLocationCard(title:'Shared location',subtitle:'Approximate location',
+              LiveLocationCard(
+                key:ValueKey('live-location-'+widget.currentUserId+'-'+message.id),
+                title:'Shared location',subtitle:'Location available when authorized',
+                previewExpiresAt:message.createdAt.add(const Duration(hours:1)),
+                previewLoader:widget.encryptedTransportReady&&widget.locationPreviewLoader!=null
+                  ?()=>widget.locationPreviewLoader!(message.senderId):null,
                 onViewMap:()=>widget.onOpenSharedLocation!(message)),
               const SizedBox(height:5),
               Text(message.timestamp+receipt,style:const TextStyle(

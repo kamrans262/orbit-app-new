@@ -17,6 +17,16 @@ class OrbitLocationRepository {
   Future<OrbitLocationMapSnapshot> map({String? circleId})=>
     _data('GET',circleId==null?'/location/map':'/location/map?circle_id='+Uri.encodeQueryComponent(circleId))
     .then(OrbitLocationMapSnapshot.fromJson);
+  Future<OrbitChatLocationPreview?> chatPreview({required String senderId,String? peerId,String? circleId}) async {
+    if((peerId==null)==(circleId==null))return null;
+    final query=Uri(queryParameters:{
+      'chat_sender_id':senderId,
+      if(peerId!=null)'chat_peer_id':peerId,
+      if(circleId!=null)'circle_id':circleId,
+    }).query;
+    final data=await _data('GET','/location/map?$query');
+    return OrbitChatLocationPreview.parse(data,senderId);
+  }
   Future<List<OrbitLocationShare>> shares() async {
     final d=await _data('GET','/me/location/shares'),raw=d['shares'];
     if(raw is! List)throw const FormatException('Invalid M10 shares.');
