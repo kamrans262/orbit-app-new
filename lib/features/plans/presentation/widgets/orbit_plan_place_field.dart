@@ -75,68 +75,23 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
         // exception message, or platform details.
         if(kDebugMode){
           final code=error is PlatformException?error.code:'';
-          final safeCode=RegExp(r'^places_http_[0-9]{1,3}
-          setState((){_loading=false;_failed=true;});
-        }
-      }
-    });
-  }
-  void _select(String label){
-    if(!widget.enabled)return;
-    _selecting=true;
-    setState(_clear);
-    widget.controller.value=TextEditingValue(text:label,
-      selection:TextSelection.collapsed(offset:label.length));
-    _last=label;_selecting=false;
-    FocusManager.instance.primaryFocus?.unfocus();
-  }
-  @override
-  Widget build(BuildContext context)=>Focus(
-    onFocusChange:(focused){
-      if(!mounted)return;
-      _focused=focused;
-      if(!focused)setState(_clear);
-    },
-    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      AppTextField(label:'Location / meeting place',controller:widget.controller,
-        enabled:widget.enabled,showOutline:true,hintText:'Search or enter a place',
-        inputFormatters:[LengthLimitingTextInputFormatter(160)],onChanged:_changed),
-      if(_focused&&widget.enabled&&(_loading||_failed||_searched))...[
-        const SizedBox(height:8),
-        Material(color:AppColors.white,
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(AppTextField.radius),
-            side:BorderSide(color:AppColors.primaryEnd.withValues(alpha:0.16))),
-          clipBehavior:Clip.antiAlias,
-          child:Column(mainAxisSize:MainAxisSize.min,children:[
-            if(_loading)const Padding(padding:EdgeInsets.all(14),
-              child:SizedBox.square(dimension:20,child:CircularProgressIndicator(
-                strokeWidth:2,color:AppColors.primaryEnd))),
-            if(_failed||(_searched&&_suggestions.isEmpty))
-              Padding(padding:const EdgeInsets.all(14),child:Text(
-                _failed?'Place suggestions unavailable. You can still enter a location manually.'
-                  :'No matching places. You can enter a location manually.',
-                style:AppTypography.bodyMuted)),
-            for(final label in _suggestions)
-              ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),
-                leading:const Icon(Icons.location_on_outlined,color:AppColors.primaryEnd),
-                title:Text(label,style:AppTypography.body),
-                onTap:()=>_select(label)),
-            if(_suggestions.isNotEmpty)
-              const Padding(padding:EdgeInsets.fromLTRB(16,4,16,10),
-                child:Align(alignment:Alignment.centerRight,child:Text('Google Maps',
-                  style:TextStyle(fontFamily:AppTypography.fontFamily,fontSize:12,
-                    color:Color(0xFF5E5E5),fontWeight:FontWeight.w400)))),
-          ])),
-      ],
-    ]),
-  );
-}
-).hasMatch(code)
-              ||code=='places_unavailable'||code=='invalid'
-              ?code
-              :error is TimeoutException?'timeout'
-              :error is MissingPluginException?'missing_plugin'
-              :error is FormatException?'invalid_response':'unknown';
+          const prefix='places_http_';
+          final status=code.startsWith(prefix)
+              ?int.tryParse(code.substring(prefix.length)):null;
+          final String safeCode;
+          if(status!=null&&status>=0&&status<=599){
+            safeCode='places_http_$status';
+          }else if(code=='places_unavailable'||code=='invalid'){
+            safeCode=code;
+          }else if(error is TimeoutException){
+            safeCode='timeout';
+          }else if(error is MissingPluginException){
+            safeCode='missing_plugin';
+          }else if(error is FormatException){
+            safeCode='invalid_response';
+          }else{
+            safeCode='unknown';
+          }
           debugPrint('Orbit Places autocomplete failed: $safeCode');
         }
         if(mounted&&serial==_serial&&_focused&&widget.enabled){
