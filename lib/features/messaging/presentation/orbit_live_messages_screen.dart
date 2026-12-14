@@ -32,7 +32,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   final Map<String,OrbitConversation> _threads={};
   final Map<String,String> _names={};
   final List<FriendMemberData> _rows=[];
-  String? _status;
+  String? _status,_owner;
   bool _loading=true;
   int _epoch=0;
   Timer? _reload;
@@ -70,46 +70,71 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
     super.dispose();
   }
 
+  Future<List<OrbitConversation>> _loadThreads() async {
+    final threads=<OrbitConversation>[];
+    for(var page=1;page<=3;page++){
+      final data=await _api.conversations(page:page);
+      threads.addAll(data.items);
+      if(!data.hasMore)break;
+    }
+    return threads;
+  }
+
+  Future<List<OrbitPerson>> _loadFriends() async {
+    final friends=<OrbitPerson>[];
+    for(var page=1;page<=10;page++){
+      final data=await _social.friends(page:page);
+      friends.addAll(data.items);
+      if(!data.hasMore)break;
+    }
+    return friends;
+  }
+
+  Future<(Map<String,String>,Map<String,String?>)> _loadCircles() async {
+    final names=<String,String>{},photos=<String,String?>{};
+    for(var page=1;page<=10;page++){
+      final data=await _circles.list(page:page);
+      for(final c in data.items){
+        names[c.id]=c.name;
+        photos[c.id]=c.avatarMembers.where((p)=>p.avatarMediaId!=null).firstOrNull?.avatarMediaId;
+      }
+      if(!data.hasMore)break;
+    }
+    return (names,photos);
+  }
+
+  Future<Set<String>> _loadFavorites() async {
+    try{return await OrbitFavoritesRepository().load();}catch(_){return <String>{};}
+  }
+
   Future<void> _load({bool silent=false}) async {
     final epoch=++_epoch;
     if(!silent)setState((){_loading=_rows.isEmpty;_status=null;});
     try{
+      final owner=await _api.owner;
+      if(!mounted||epoch!=_epoch)return;
+      if(_owner!=owner)setState((){_rows.clear();_threads.clear();_names.clear();_owner=owner;_loading=true;});
       final capabilities=await _api.capabilities();
       if(!capabilities.available){
         throw StateError('Messaging backend is not available on this server.');
       }
-      final threads=<OrbitConversation>[];
-      for(var page=1;page<=3;page++){
-        final data=await _api.conversations(page:page);
-        threads.addAll(data.items);
-        if(!data.hasMore)break;
-      }
-      final friends=<OrbitPerson>[];
-      for(var page=1;page<=10;page++){
-        final data=await _social.friends(page:page);
-        friends.addAll(data.items);
-        if(!data.hasMore)break;
-      }
-      final circleNames=<String,String>{};
-      final circlePhotos=<String,String?>{};
-      for(var page=1;page<=10;page++){
-        final data=await _circles.list(page:page);
-        for(final circle in data.items){circleNames[circle.id]=circle.name;
-          circlePhotos[circle.id]=circle.avatarMembers.where((p)=>p.avatarMediaId!=null).firstOrNull?.avatarMediaId;
-        }
-        if(!data.hasMore)break;
-      }
+      final loaded=await Future.wait<Object>([_loadThreads(),_loadFriends(),_loadCircles(),_loadFavorites()]);
+      final threads=loaded[0] as List<OrbitConversation>;
+      final friends=loaded[1] as List<OrbitPerson>;
+      final circleData=loaded[2] as (Map<String,String>,Map<String,String?>);
+      final circleNames=circleData.$1,circlePhotos=circleData.$2;
+      final favorites=loaded[3] as Set<String>;
       final friendPhotos={for(final p in friends)p.id:p.avatarMediaId};
       final friendNames=<String,String>{
         for(final p in friends)p.id:p.name,
       };
-      Set<String> favorites={};
-      try{favorites=await OrbitFavoritesRepository().load();}catch(_){}
       final seenUsers=<String>{};
+      final seenCircles=<String>{};
       final result=<FriendMemberData>[];
       final byId=<String,OrbitConversation>{};
       final newNames=<String,String>{};
       for(final c in threads) {
+        if(c.circleId!=null)seenCircles.add(c.circleId!);
         if(c.archived)continue;
         final circle=c.kind=='circle';
         final key='conversation:'+c.id;
@@ -136,7 +161,16 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
           status:'Friend · Start a private conversation',
         ));
       }
-      if(!mounted||epoch!=_epoch)return;
+      for(final id in circleNames.keys){
+        if(seenCircles.contains(id))continue;
+        final key='circle:'+id;
+        final name=circleNames[id]!;
+        newNames[key]=name;
+        result.add(FriendMemberData(id:key,name:name,imagePath:null,avatarMediaId:circlePhotos[id],
+          isFavorite:favorites.contains('group:$id')||favorites.contains('circle:$id'),
+          status:'Circle Chat · Start conversation'));
+      }
+      if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
       setState((){
         _rows..clear()..addAll(orbitFavoritesFirst(result,(p)=>p.isFavorite));
         _threads..clear()..addAll(byId);
@@ -159,12 +193,15 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   void _open(FriendMemberData data){
     final value=_threads[data.id];
     if(value==null){
+      if(data.id.startsWith('circle:')){
+        unawaited(OrbitMessagingNavigation.openCircle(context,circleId:data.id.substring(7),circleName:data.name));return;
+      }
       if(!data.id.startsWith('friend:'))return;
       OrbitMessagingNavigation.openDirect(context,
         peerId:data.id.substring(7),peerName:data.name);
     }else if(value.kind=='circle' && value.circleId!=null){
       OrbitMessagingNavigation.openCircle(context,
-        circleId:value.circleId!,circleName:data.name);
+        circleId:value.circleId!,circleName:data.name,existingConversation:true);
     }else if(value.kind=='direct' && value.peerId!=null){
       OrbitMessagingNavigation.openDirect(context,
         peerId:value.peerId!,peerName:data.name);
@@ -173,7 +210,8 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   @override
   Widget build(BuildContext context)=>MessagesScreen(
     friends:_rows,isLoading:_loading,statusMessage:_status,
-    circleChatIds:{for(final entry in _threads.entries)if(entry.value.kind=='circle')entry.key},
+    circleChatIds:{for(final entry in _threads.entries)if(entry.value.kind=='circle')entry.key,
+      for(final row in _rows)if(row.id.startsWith('circle:'))row.id},
     onOpenFriend:_open,
     onBack:()=>Navigator.of(context).maybePop(),
   );

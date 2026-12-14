@@ -249,7 +249,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         next=[..._olderMessages.where((item)=>!ids.contains(item.id)),
           ...next]..sort((a,b)=>a.createdAt.compareTo(b.createdAt));
       }
-      if(!mounted||epoch!=_epoch)return;
+      if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
       if(!ready)_olderMessages=const [];
       setState((){
         _thread=conversation;_owner=owner;

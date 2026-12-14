@@ -34,7 +34,14 @@ abstract final class OrbitMessagingNavigation {
 
   static Future<void> openCircle(BuildContext context,{
     required String circleId,required String circleName,
-    OrbitMessagingApi? messaging}) async {
+    OrbitMessagingApi? messaging,bool existingConversation=false}) async {
+    // The listing is already server-authorized. The chat route checks access
+    // again, so an existing thread need not block on another consent GET.
+    if(existingConversation){
+      await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+        builder:(_)=>OrbitLiveGroupChatScreen(circleId:circleId,circleName:circleName)));
+      return;
+    }
     final api=messaging??OrbitMessagingApi();
     try{
       final status=await api.consent(circleId);

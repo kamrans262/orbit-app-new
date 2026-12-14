@@ -261,7 +261,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         next=[..._olderMessages.where((item)=>!ids.contains(item.id)),
           ...next]..sort((a,b)=>a.createdAt.compareTo(b.createdAt));
       }
-      if(!mounted||epoch!=_epoch)return;
+      if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
       if(!ready){_olderMessages=const [];await _messenger.stopRelay();}
       setState((){
         if(_owner!=owner||!ready){++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();}
