@@ -215,6 +215,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   final ImagePicker _imagePicker = ImagePicker();
 
   late List<GroupChatMessage> _messages;
+  final Map<String,String> _albumErrors={};
+  final Set<String> _albumSending={};
   bool _loadingOlder = false;
   bool _sendingLiveText=false;
   Timer? _typingTimer;
@@ -236,13 +238,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   @override
   void didUpdateWidget(covariant GroupChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.currentUserId!=widget.currentUserId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();}
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients || _scrollController.position.extentAfter<100;
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId
-        ?_messages.where((m)=>m.isSending && m.id.startsWith('local-')).toList():<GroupChatMessage>[];
-      _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
+        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.isSending||m.albumId!=null)).toList():<GroupChatMessage>[];
+      _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
+      for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scheduleScrollToBottom();
     }
   }
@@ -565,6 +569,48 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     }
   }
 
+  Future<void> _sendAlbumPreview(GroupChatMessage message) async {
+    final send=widget.onSendPhotoAlbum,albumId=message.albumId;
+    if(!mounted)return;
+    if(!widget.encryptedTransportReady||send==null||albumId==null){
+      _sendError('Encrypted photo albums are unavailable.');return;
+    }
+    if(!_albumSending.add(albumId))return;
+    final owner=widget.currentUserId;
+    setState((){
+      _albumErrors.remove(albumId);
+      _messages.removeWhere((m)=>m.id==message.id);
+      _messages.add(message.copyWith(isSending:true,isFailed:false,isQueued:false));
+    });
+    _scheduleScrollToBottom();
+    try{
+      await send(albumId,message.images);
+      if(mounted&&widget.currentUserId==owner)setState((){
+        final i=_messages.indexWhere((m)=>m.id==message.id);
+        if(i>=0)_messages[i]=message.copyWith(isSending:false,isFailed:false,isQueued:false);
+      });
+    }on OrbitQueuedMessageException catch(queued){
+      if(!mounted||widget.currentUserId!=owner)return;
+      setState((){
+        _messages.removeWhere((m)=>m.id==message.id||m.id=='local-'+queued.clientId);
+        if(!_messages.any((m)=>m.albumId==albumId&&m.senderId==owner)){
+          _messages.add(message.copyWith(id:'local-'+queued.clientId,
+            isSending:false,isQueued:!queued.needsReview,isFailed:queued.needsReview));
+        }
+      });
+      if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
+    }catch(error){
+      if(!mounted||widget.currentUserId!=owner)return;
+      final detail=orbitMessagingSendError(error,fallback:'Encrypted photo album upload failed. Check the connection and retry.');
+      setState((){
+        final i=_messages.indexWhere((m)=>m.id==message.id);
+        if(i>=0)_messages[i]=message.copyWith(isSending:false,isFailed:true);
+        _albumErrors[albumId]=detail;
+      });
+      _sendError(detail);
+    }finally{_albumSending.remove(albumId);}
+  }
+
   Future<void> _pickMultipleImages() async {
     if(widget.liveMode && (!widget.encryptedTransportReady ||
         widget.onSendMedia==null)){
@@ -579,7 +625,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final albumId=const Uuid().v4();
       final paths=images.map((image)=>image.path).toList(growable:false);
       final message=GroupChatMessage(
-        id:'local-'+albumId,type:paths.length==1?GroupChatMessageType.sentImage:GroupChatMessageType.sentMultiImage,
+        id:'local-'+albumId,albumId:paths.length>1?albumId:null,type:paths.length==1?GroupChatMessageType.sentImage:GroupChatMessageType.sentMultiImage,
         senderId:widget.currentUserId,senderName:'You',isMine:true,images:paths,
         timestamp:_formatTime(now),createdAt:now);
       if(paths.length==1){
@@ -587,30 +633,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       }else if(!widget.liveMode){
         setState(()=>_messages.add(message));
       }else{
-        final send=widget.onSendPhotoAlbum;
-        if(send==null){_sendError('Encrypted photo albums are unavailable.');return;}
-        final owner=widget.currentUserId;
-        setState(()=>_messages.add(message.copyWith(isSending:true)));
-        _scheduleScrollToBottom();
-        try{
-          await send(albumId,paths);
-          if(mounted&&widget.currentUserId==owner)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
-        }on OrbitQueuedMessageException catch(queued){
-          if(!mounted||widget.currentUserId!=owner)return;
-          setState((){
-            _messages.removeWhere((m)=>m.id==message.id||m.id=='local-'+queued.clientId);
-            _messages.add(message.copyWith(id:'local-'+queued.clientId,
-              isSending:false,isQueued:!queued.needsReview,isFailed:queued.needsReview));
-          });
-          if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
-        }catch(error){
-          if(!mounted||widget.currentUserId!=owner)return;
-          setState((){
-            final i=_messages.indexWhere((m)=>m.id==message.id);
-            if(i>=0)_messages[i]=message.copyWith(isSending:false,isFailed:true);
-          });
-          _sendError(orbitMessagingSendError(error,fallback:'Encrypted photo album upload failed.'));
-        }
+        await _sendAlbumPreview(message);
       }
       _scheduleScrollToBottom();
     }on OrbitQueuedMessageException catch(queued){
@@ -883,8 +906,9 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
        readers.isEmpty && message.deliveredDevices<=0)return bubble;
     final visible=readers.take(3).join(', ');
     final additional=readers.length>3?readers.length-3:0;
+    final detail=message.isFailed&&message.albumId!=null?_albumErrors[message.albumId]:null;
     final receipt=message.isFailed
-      ?'Failed · review encryption before retry'
+      ?(detail==null?'Failed · review encryption before retry':'Upload failed')
       :message.isSending
       ?'Sending'
       :message.isQueued
@@ -909,9 +933,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               style:const TextStyle(
                 fontFamily:AppTypography.fontFamily,fontSize:12,
                 color:AppColors.textMuted))),
+              if(detail!=null&&widget.encryptedTransportReady)TextButton(
+                onPressed:()=>unawaited(_sendAlbumPreview(message)),child:const Text('Retry')),
             ]),
           ),
         ),
+        if(detail!=null)Text(detail,textAlign:TextAlign.right,style:const TextStyle(
+          fontSize:11,color:Color(0xFF64748B),fontFamily:AppTypography.fontFamily)),
       ],
     );
   }

@@ -237,6 +237,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   final ImagePicker _imagePicker = ImagePicker();
 
   late List<DirectChatMessage> _messages;
+  final Map<String,String> _albumErrors={};
+  final Set<String> _albumSending={};
   bool _loadingOlder = false;
   bool _sendingLiveText=false;
   bool _initialDraftAttempted=false;
@@ -262,13 +264,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void didUpdateWidget(covariant DirectChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     _tryInitialDraft();
+    if(oldWidget.currentUserId!=widget.currentUserId||oldWidget.conversationId!=widget.conversationId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();}
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients||_scrollController.position.extentAfter<100;
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
-        ?_messages.where((m)=>m.deliveryStatus==DirectChatDeliveryStatus.sending && m.id.startsWith('local-')).toList():<DirectChatMessage>[];
-      _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id))];
+        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null)).toList():<DirectChatMessage>[];
+      _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
+      for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scrollToLatest();
     }
   }
@@ -536,17 +540,29 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     if(!mounted)return;
     if(!widget.liveMode){setState(()=>_messages.add(message));await widget.onSendMessage?.call(message);_scrollToLatest();return;}
     final owner=widget.currentUserId,conversation=widget.conversationId;
-    setState(()=>_messages.add(message));
+    final albumId=message.albumId;
+    if(albumId!=null&&!_albumSending.add(albumId))return;
+    setState((){
+      if(albumId!=null)_albumErrors.remove(albumId);
+      _messages.removeWhere((m)=>m.id==message.id);
+      _messages.add(message.copyWith(deliveryStatus:DirectChatDeliveryStatus.sending));
+    });
     _scrollToLatest();
     try{
       await widget.onSendMessage!(message);
-      if(mounted&&widget.currentUserId==owner&&widget.conversationId==conversation)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      if(mounted&&widget.currentUserId==owner&&widget.conversationId==conversation)setState((){
+        final i=_messages.indexWhere((m)=>m.id==message.id);
+        if(i>=0){
+          if(albumId!=null)_messages[i]=message.copyWith(deliveryStatus:DirectChatDeliveryStatus.sent);
+          else _messages.removeAt(i);
+        }
+      });
     }on OrbitQueuedMessageException catch(queued){
       if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
       if(message.type==DirectChatMessageType.sentMultiImage){
         setState((){
           _messages.removeWhere((m)=>m.id==message.id||m.id=='local-'+queued.clientId);
-          _messages.add(message.copyWith(id:'local-'+queued.clientId,
+          if(!_messages.any((m)=>m.albumId==albumId&&m.senderId==owner))_messages.add(message.copyWith(id:'local-'+queued.clientId,
             deliveryStatus:queued.needsReview?DirectChatDeliveryStatus.failed:DirectChatDeliveryStatus.waiting));
         });
         if(queued.needsReview&&queued.failureReason!=null)_showError(queued.failureReason!);
@@ -557,8 +573,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     }catch(error){
       if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
       setState((){final i=_messages.indexWhere((m)=>m.id==message.id);if(i>=0)_messages[i]=message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed);});
-      _showError(orbitMessagingSendError(error,fallback:'Encrypted $kind upload was not confirmed.'));
-    }
+      final detail=orbitMessagingSendError(error,fallback:'Encrypted $kind upload failed. Check the connection and retry.');
+      if(albumId!=null)setState(()=>_albumErrors[albumId]=detail);
+      _showError(detail);
+    }finally{if(albumId!=null)_albumSending.remove(albumId);}
   }
 
   Future<void> _pickSingleImage() async {
@@ -587,8 +605,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       if (!mounted || images.isEmpty) return;
       if(images.length>10){_showError('Select up to 10 photos at a time.');return;}
       final paths = images.map((image) => image.path).toList(growable: false);
+      final albumId=paths.length>1?const Uuid().v4():null;
       final message = _newMine(
-        id:paths.length>1?'local-'+const Uuid().v4():null,
+        id:albumId==null?null:'local-'+albumId,albumId:albumId,
         type: paths.length == 1
             ? DirectChatMessageType.sentImage
             : DirectChatMessageType.sentMultiImage,
@@ -768,6 +787,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   DirectChatMessage _newMine({
     required DirectChatMessageType type,
     String? id,
+    String? albumId,
     String? text,
     String? imageUrl,
     String? audioUrl,
@@ -784,7 +804,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }) {
     final now = DateTime.now();
     return DirectChatMessage(
-      id: id??'local-${now.microsecondsSinceEpoch}',
+      id: id??'local-${now.microsecondsSinceEpoch}',albumId:albumId,
       conversationId: widget.conversationId,
       type: type,
       senderId: widget.currentUserId,
@@ -1144,7 +1164,20 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final failed=message.deliveryStatus==DirectChatDeliveryStatus.failed;
     final waiting=message.deliveryStatus==DirectChatDeliveryStatus.waiting;
     if(!widget.liveMode||!message.isMine||(!sending&&!failed&&!waiting)||message.type==DirectChatMessageType.sentText)return bubble;
-    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[if(sending)const SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),if(sending)const SizedBox(width:6),Text(sending?'Sending':waiting?'Waiting for connection':'Upload failed',style:const TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
+    final detail=failed&&message.albumId!=null?_albumErrors[message.albumId]:null;
+    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+      bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          if(sending)const SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),
+          if(sending)const SizedBox(width:6),
+          Text(sending?'Sending':waiting?'Waiting for connection':'Upload failed',style:const TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily)),
+          if(detail!=null&&widget.encryptedTransportReady)TextButton(
+            onPressed:()=>unawaited(_sendMediaPreview(message,'photo album')),
+            child:const Text('Retry')),
+        ])),
+      if(detail!=null)Text(detail,textAlign:TextAlign.right,style:const TextStyle(
+        fontSize:11,color:Color(0xFF64748B),fontFamily:AppTypography.fontFamily)),
+    ]);
   }
 
   Widget _buildMessageBubble(DirectChatMessage message) {

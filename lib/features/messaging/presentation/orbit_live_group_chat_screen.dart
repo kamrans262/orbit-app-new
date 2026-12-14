@@ -747,6 +747,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     onPointerDown:(_)=>_presence.recordActivity(),
     onPointerMove:(_)=>_presence.recordActivity(),
     child:GroupChatScreen(
+    key:ValueKey(widget.circleId),
     title:_messenger.pilotActive?'${widget.circleName} · Test':widget.circleName,participants:_participants,
     memberCount:_participants.length,
     messages:_visibleMessages,currentUserId:_owner??'signed-out',
