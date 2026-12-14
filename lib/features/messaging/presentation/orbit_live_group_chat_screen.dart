@@ -574,6 +574,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         'Encrypted queue has no stable retry ID.',503);
       throw OrbitQueuedMessageException(result.clientId!);
     }
+    if(!result.accepted)throw OrbitMessagingSecurityException('Encrypted Circle message was not acknowledged.',503);
     _refreshAfterConfirmedSend();
   }
   Future<void> _sendReply(String targetId,String text) async {

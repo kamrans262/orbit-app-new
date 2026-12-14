@@ -220,6 +220,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   late List<GroupChatMessage> _messages;
   final Map<String,String> _albumErrors={};
   final Set<String> _albumSending={};
+  final Map<String,String> _unsentText={};
   bool _loadingOlder = false;
   bool _sendingLiveText=false;
   Timer? _typingTimer;
@@ -241,13 +242,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   @override
   void didUpdateWidget(covariant GroupChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if(oldWidget.currentUserId!=widget.currentUserId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();}
+    if(oldWidget.currentUserId!=widget.currentUserId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();_unsentText.clear();}
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients || _scrollController.position.extentAfter<100;
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId
-        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.isSending||m.albumId!=null)).toList():<GroupChatMessage>[];
+        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.isSending||m.albumId!=null||_unsentText.containsKey(m.id))).toList():<GroupChatMessage>[];
       _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
       for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scheduleScrollToBottom();
@@ -412,10 +413,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
       }catch(error){
         if(!mounted)return;
+        if(widget.currentUserId!=message.senderId)return;
         setState((){
+          _unsentText[message.id]=text;
           _messages.removeWhere((m)=>m.id==message.id);
-          _replyTo=reply;
+          _messages.add(message.copyWith(isSending:false,isFailed:true));
+          _replyTo=null;
         });
+        if(_messageController.text.trim()==text)_messageController.clear();
+        _scheduleScrollToBottom();
         _sendError(orbitMessagingSendError(error));
       }finally{
         _sendingLiveText=false;
@@ -936,6 +942,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
               style:const TextStyle(
                 fontFamily:AppTypography.fontFamily,fontSize:12,
                 color:AppColors.textMuted))),
+              if(message.isFailed&&_unsentText.containsKey(message.id))TextButton(
+                onPressed:(){
+                  if(_messageController.text.trim().isNotEmpty){_sendError('Finish your current draft first.');return;}
+                  final text=_unsentText[message.id]!;
+                  setState((){_unsentText.remove(message.id);_messages.removeWhere((m)=>m.id==message.id);});
+                  _messageController.text=text;_messageFocusNode.requestFocus();
+                },child:const Text('Edit unsent message')),
               if(detail!=null&&widget.encryptedTransportReady)TextButton(
                 onPressed:()=>unawaited(_sendAlbumPreview(message)),child:const Text('Retry')),
             ]),

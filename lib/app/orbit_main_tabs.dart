@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../features/messaging/data/orbit_messaging_coordinator.dart';
+import '../features/auth/data/orbit_identity_client.dart';
 import 'package:flutter/services.dart';
 import '../features/home/presentation/screens/orbit_live_home_screen.dart';
 import '../features/orbit/presentation/screens/orbit_screen.dart';
@@ -14,7 +17,45 @@ class OrbitMainTabs extends StatefulWidget {
   @override
   State<OrbitMainTabs> createState()=>_OrbitMainTabsState();
 }
-class _OrbitMainTabsState extends State<OrbitMainTabs>{
+class _OrbitMainTabsState extends State<OrbitMainTabs> with WidgetsBindingObserver{
+  OrbitMessagingCoordinator? _messaging;
+  Timer? _keyRetry;
+  bool _registering=false;
+  String? _registeredOwner;
+  @override
+  void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Only real authenticated tabs, never demo/test builders or background engines.
+    if(widget.tabBuilder==null){
+      WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(_registerMessaging()));
+      _keyRetry=Timer.periodic(const Duration(seconds:30),(_)=>unawaited(_registerMessaging()));
+    }
+  }
+  Future<void> _registerMessaging() async{
+    if(!mounted||widget.tabBuilder!=null||_registering||
+        WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
+    _registering=true;
+    try{
+      final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      if(!mounted||owner==null||owner.isEmpty||_registeredOwner==owner)return;
+      final messenger=_messaging??=OrbitMessagingCoordinator();
+      // Existing reviewed native provider, trusted device and server gates.
+      if(await messenger.secureReady()&&mounted&&
+          await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner){
+        _registeredOwner=owner;
+      }
+    }catch(_){/* Fail closed; next foreground attempt retries. */}
+    finally{_registering=false;}
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed){_registeredOwner=null;unawaited(_registerMessaging());}
+  }
+  @override
+  void dispose(){
+    _keyRetry?.cancel();WidgetsBinding.instance.removeObserver(this);super.dispose();
+  }
   int _selected=0;
   final Set<int> _visited={0};
   void _select(int index){

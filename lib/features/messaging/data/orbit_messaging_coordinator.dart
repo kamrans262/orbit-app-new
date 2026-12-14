@@ -309,7 +309,7 @@ class OrbitMessagingCoordinator {
         final result=directDirectories?[id]??await api.discoverKeys(
           id,consumeOneTimePrekey:false);
         if(result.devices.isEmpty || (result.trustedDeviceCount!=null && result.trustedDeviceCount!=result.devices.length))throw OrbitMessagingSecurityException(
-            id==owner?'One of your trusted devices needs messaging key setup. Open Chat on that device or revoke an unused device.':'The recipient must open Chat on every trusted device to register encryption keys.',409);
+            id==owner?'One of your trusted devices needs encryption setup. Open Orbit on that device or revoke an unused device.':'The recipient has a trusted device awaiting encryption setup. Ask them to open Orbit and reconnect, or remove an unused device in Settings.',409);
         await cipher.verifyPeerIdentity(result);
         resolved[id]=result;
       }on OrbitIdentityException catch(error){

@@ -242,6 +242,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   late List<DirectChatMessage> _messages;
   final Map<String,String> _albumErrors={};
   final Set<String> _albumSending={};
+  final Set<String> _unsentTextIds={};
   bool _loadingOlder = false;
   bool _sendingLiveText=false;
   bool _initialDraftAttempted=false;
@@ -267,13 +268,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void didUpdateWidget(covariant DirectChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     _tryInitialDraft();
-    if(oldWidget.currentUserId!=widget.currentUserId||oldWidget.conversationId!=widget.conversationId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();}
+    if(oldWidget.currentUserId!=widget.currentUserId||oldWidget.conversationId!=widget.conversationId||!widget.encryptedTransportReady){_albumErrors.clear();_albumSending.clear();_unsentTextIds.clear();}
     if (!identical(oldWidget.messages, widget.messages)) {
       final nearBottom=!_scrollController.hasClients||_scrollController.position.extentAfter<100;
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
-        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null)).toList():<DirectChatMessage>[];
+        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null||_unsentTextIds.contains(m.id))).toList():<DirectChatMessage>[];
       _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
       for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scrollToLatest();
@@ -402,7 +403,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     if(widget.liveMode){
       if(_sendingLiveText)return;
       _sendingLiveText=true;
-      final reply=_replyTo;
       // Show Sending immediately, before an HTTPS round trip. This is
       // deliberately NOT a delivered or server-accepted acknowledgment.
       setState(()=>_messages.add(message));
@@ -433,12 +433,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         if(queued.needsReview&&queued.failureReason!=null)_showError(queued.failureReason!);
       }catch(error){
         if(!mounted)return;
-        // No server ACK and no encrypted retry receipt: retain the text
-        // in the composer and remove the in-flight placeholder.
+        // A pre-outbox failure is not a delivered message. Retain the
+        // user's original bubble in RAM for this account/conversation.
+        if(widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
         setState((){
+          _unsentTextIds.add(message.id);
           _messages.removeWhere((m)=>m.id==message.id);
-          _replyTo=reply;
+          _messages.add(message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed));
+          _replyTo=null;
         });
+        if(_messageController.text.trim()==text)_messageController.clear();
+        _scrollToLatest();
         _showError(orbitMessagingSendError(error));
       }finally{
         _sendingLiveText=false;
@@ -656,7 +661,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         needsReview:queued.needsReview);
     }catch(error){
       if(!mounted)return;
-      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+      if(widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
+      setState((){
+        _unsentTextIds.add(message.id);
+        _messages.removeWhere((m)=>m.id==message.id);
+        _messages.add(message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed));
+      });
       _showError(orbitMessagingSendError(error,fallback:'Encrypted expression was not confirmed.'));
     }
   }
@@ -1166,7 +1176,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final sending=message.deliveryStatus==DirectChatDeliveryStatus.sending;
     final failed=message.deliveryStatus==DirectChatDeliveryStatus.failed;
     final waiting=message.deliveryStatus==DirectChatDeliveryStatus.waiting;
-    if(!widget.liveMode||!message.isMine||(!sending&&!failed&&!waiting)||message.type==DirectChatMessageType.sentText)return bubble;
+    if(!widget.liveMode||!message.isMine||(!sending&&!failed&&!waiting))return bubble;
+    if(message.type==DirectChatMessageType.sentText){
+      if(failed&&_unsentTextIds.contains(message.id))return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,
+        TextButton(onPressed:(){
+          if(_messageController.text.trim().isNotEmpty){_showError('Finish your current draft before restoring this message.');return;}
+          setState((){_unsentTextIds.remove(message.id);_messages.removeWhere((m)=>m.id==message.id);});
+          _messageController.text=message.text??'';_messageFocusNode.requestFocus();
+        },child:const Text('Edit unsent message'))]);
+      return bubble;
+    }
     final detail=failed&&message.albumId!=null?_albumErrors[message.albumId]:null;
     return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
       bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),
