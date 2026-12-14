@@ -78,6 +78,17 @@ void main(){
     }),throwsFormatException);
     expect(OrbitSosIncident.fromJson(sosRecord()).locationActive,false);
   });
+  test('SOS expiry is the same instant for UTC SQL and explicit timezone offsets',(){
+    final expected=DateTime.utc(2026,12,14,13,30);
+    for(final timestamp in ['2026-12-14 13:30:00','2026-12-14T13:30:00Z',
+      '2026-12-14T18:30:00+05:00']){
+      final location=OrbitSosLocation.fromJson({
+        'latitude':30.2,'longitude':71.4,'expires_at':timestamp,
+      });
+      expect(location.expiresAt,expected);
+      expect(location.expiresAt.isUtc,true);
+    }
+  });
   test('M16 creation uses server contract and clears only confirmed pending',() async {
     final identity=FakeSosIdentity(),vault=FakeSosVault();
     final repo=OrbitSosRepository(identity:identity,vault:vault);

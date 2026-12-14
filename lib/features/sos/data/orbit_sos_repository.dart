@@ -112,9 +112,14 @@ class OrbitSosLocation {
   factory OrbitSosLocation.fromJson(Map<String,dynamic> json) {
     final lat = json['latitude'];
     final lng = json['longitude'];
-    final until=DateTime.tryParse(json['expires_at'] as String? ?? '');
+    final raw=json['expires_at'];
+    // Laravel's legacy database datetime is UTC, not device-local time.
+    // Accept explicit ISO offsets as well as legacy UTC SQL timestamps.
+    final until=raw is String?DateTime.tryParse(
+      RegExp(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$').hasMatch(raw)
+        ?raw.replaceFirst(' ','T')+'Z':raw)?.toUtc():null;
     if(lat is! num || lng is! num || until == null ||
-        lat.abs()>90 || lng.abs()>180) {
+        !lat.isFinite || !lng.isFinite || lat.abs()>90 || lng.abs()>180) {
       throw const FormatException('Invalid SOS location.');
     }
     return OrbitSosLocation(latitude:lat.toDouble(),

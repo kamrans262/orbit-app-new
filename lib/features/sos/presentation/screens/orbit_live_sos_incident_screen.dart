@@ -31,7 +31,7 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   OrbitSosLocation? _location;
   Timer? _timer,_locationExpiry;
   String? _owner;
-  String? _error;
+  String? _error,_locationIssue;
   int _epoch=0;
   bool _loading=true,_providerReady=false,_recording=false,_hasAudio=false,_playing=false,_captureRequested=false,_audioBusy=false;
   String? _audioStatus;
@@ -75,8 +75,16 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       final owner=await _repo.owner();
       final incident=await _repo.incident(widget.incidentId);
       OrbitSosLocation? location;
+      String? locationIssue;
       if(incident.status=='active' && incident.locationActive){
-        try{location=await _repo.location(incident.id);}catch(_){location=null;}
+        try{
+          location=await _repo.location(incident.id);
+          if(location==null)locationIssue='Location no longer available';
+        }on OrbitIdentityException catch(error){
+          locationIssue=error.statusCode==401||error.statusCode==403
+            ?'SOS location access could not be verified'
+            :'Could not retrieve SOS location. Reconnect and retry.';
+        }catch(_){locationIssue='SOS location response could not be verified';}
       }
       if(!mounted||request!=_epoch ||
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
@@ -86,12 +94,12 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       if(!mounted||request!=_epoch||!_foreground||currentOwner!=owner)return;
       _locationExpiry?.cancel();
       final remaining=location?.expiresAt.difference(DateTime.now());
-      if(remaining!=null&&remaining<=Duration.zero)location=null;
+      if(remaining!=null&&remaining<=Duration.zero){location=null;locationIssue='Location expired';}
       if(location!=null&&remaining!=null){
-        _locationExpiry=Timer(remaining,(){if(mounted)setState(()=>_location=null);});
+        _locationExpiry=Timer(remaining,(){if(mounted)setState((){_location=null;_locationIssue='Location expired';});});
       }
       setState((){_owner=owner;_incident=incident;_location=location;
-        _error=null;_loading=false;_hasAudio=hasAudio;});
+        _locationIssue=locationIssue;_error=null;_loading=false;_hasAudio=hasAudio;});
       if(widget.startRecording&&!_captureRequested&&!hasAudio&&incident.status=='active'&&incident.role=='initiator'&&incident.recordingConsented){
         _captureRequested=true;
         WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&_foreground&&ModalRoute.of(context)?.isCurrent==true)unawaited(_record(owner,incident.id));});
@@ -218,7 +226,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       deliveryLabel:incident.deliveryDescription,
       recordingLabel:incident.role=='initiator'?(_recording?'Recording audio on this device (up to 10 seconds)':_audioStatus??(_hasAudio?'Recording saved privately on this device':incident.recordingConsented?'Recording not available on this device':'Not recording')):'No audio shared with responders',
       locationLabel:_location!=null ?'Last shared location verified by SOS service'
-        :incident.locationActive?'Location unavailable or access revoked':'No active location share');
+        :incident.locationActive?(_locationIssue??'SOS location unavailable'):'No active location share');
   }
 
   @override
@@ -253,7 +261,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
     }
     return SosResponderMapScreen(
       session:_toSession(incident),liveMap:map,
-      mapUnavailableLabel:!incident.locationActive?'No active location share':!_providerReady?'Map provider unavailable':loc==null?'Location unavailable or access revoked':'Location expired',
+      mapUnavailableLabel:!incident.locationActive?'No active location share':!_providerReady?'Map provider unavailable':loc==null?(_locationIssue??'SOS location unavailable'):'Location expired',
       recordingControls:incident.role=='initiator'&&(_recording||_hasAudio)?Wrap(spacing:8,children:[
         if(_recording)TextButton(onPressed:()=>_capture?.cancel(),child:const Text('Cancel recording',style:TextStyle(color:Colors.white))),
         if(_hasAudio)TextButton(onPressed:_audioBusy?null:()=>unawaited(_togglePlayback()),child:Text(_playing?'Stop audio':'Play recording',style:const TextStyle(color:Colors.white))),
