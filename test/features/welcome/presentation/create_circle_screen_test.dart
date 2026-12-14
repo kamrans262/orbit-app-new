@@ -49,6 +49,23 @@ void main() {
     },
   );
 
+  testWidgets('Live Circle visibility is above the name and defaults private', (tester) async {
+    await setPhoneSize(tester, const Size(390, 844));
+    await tester.pumpWidget(MaterialApp(home: CreateCircleScreen(
+      isOnboarding: false,
+      onNext: () {},
+      onCreateWithVisibility: (name, color, icon, key, expiresAt, visibility) async {},
+    )));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Circle visibility')).dy,
+        lessThan(tester.getTopLeft(find.byKey(CreateCircleKeys.nameLabel)).dy));
+    expect(find.text('Only invited or approved members can join.'), findsOneWidget);
+    await tester.tap(find.text('Public'));
+    await tester.pumpAndSettle();
+    expect(find.text('Anyone can discover and join. Sharing permissions remain off.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('color choices keep exactly 10px horizontal gaps', (
     tester,
   ) async {

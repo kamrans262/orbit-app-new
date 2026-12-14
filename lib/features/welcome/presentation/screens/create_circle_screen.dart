@@ -220,6 +220,16 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
                                       color:Color(0xFF7C3AED))),
                                 )),
                             const SizedBox(height: _headingBottomGap),
+                            if(widget.onCreateWithVisibility!=null) ...<Widget>[
+                              const Text('Circle visibility',style:_CreateCircleStyles.label),
+                              const SizedBox(height:_choiceLabelGap),
+                              AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,
+                                onChanged:(value){if(!_saving){_newDraft();setState(()=>_public=value);}}),
+                              const SizedBox(height:8),
+                              Text(_public?'Anyone can discover and join. Sharing permissions remain off.':'Only invited or approved members can join.',style:AppTypography.bodyMuted),
+                            ],
+                            if(widget.onCreateWithVisibility!=null)
+                              const SizedBox(height: _sectionGap),
                             AppTextField(
                               label: 'Circle Name:',
                               labelKey: CreateCircleKeys.nameLabel,
@@ -263,15 +273,6 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
                                 setState(() => _selectedIconIndex = index);
                               },
                             ),
-                            if(widget.onCreateWithVisibility!=null) ...<Widget>[
-                              const SizedBox(height:_sectionGap),
-                              const Text('Circle visibility',style:_CreateCircleStyles.label),
-                              const SizedBox(height:_choiceLabelGap),
-                              AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,
-                                onChanged:(value){if(!_saving){_newDraft();setState(()=>_public=value);}}),
-                              const SizedBox(height:8),
-                              Text(_public?'Anyone can discover and join. Sharing permissions remain off.':'Only invited or approved members can join.',style:AppTypography.bodyMuted),
-                            ],
                             if(_live && widget.enableTemporary) ...<Widget>[
                               const SizedBox(height:_sectionGap),
                               Row(children:[
