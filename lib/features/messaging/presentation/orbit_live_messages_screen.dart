@@ -173,6 +173,7 @@ class _OrbitLiveMessagesScreenState extends State<OrbitLiveMessagesScreen>
   @override
   Widget build(BuildContext context)=>MessagesScreen(
     friends:_rows,isLoading:_loading,statusMessage:_status,
+    circleChatIds:{for(final entry in _threads.entries)if(entry.value.kind=='circle')entry.key},
     onOpenFriend:_open,
     onBack:()=>Navigator.of(context).maybePop(),
   );

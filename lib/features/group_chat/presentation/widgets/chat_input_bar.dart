@@ -19,6 +19,7 @@ class ChatInputBar extends StatefulWidget {
     this.onPickSticker,
     this.onRecordVoice,
     this.onPickVideo,
+    this.onShareLocation,
     this.enabled = true,
     super.key,
   });
@@ -31,6 +32,7 @@ class ChatInputBar extends StatefulWidget {
   final VoidCallback? onPickSticker;
   final VoidCallback? onRecordVoice;
   final VoidCallback? onPickVideo;
+  final VoidCallback? onShareLocation;
   final bool enabled;
 
   @override
@@ -166,10 +168,10 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 onTap: widget.enabled ? _openPicker : null,
                 customBorder: const CircleBorder(),
                 child: const SizedBox.square(
-                  dimension: 44,
+                  dimension: 36,
                   child: Icon(
                     Icons.add_rounded,
-                    size: 28,
+                    size: 24,
                     color: Color(0xFF7C3AED),
                   ),
                 ),
@@ -209,6 +211,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
               ),
             ),
           ),
+          if(widget.onShareLocation!=null) IconButton(
+            tooltip:'Share location',icon:const Icon(Icons.location_on_outlined,color:Color(0xFF7C3AED),size:23),
+            onPressed:widget.enabled?widget.onShareLocation:null),
           const SizedBox(width: 8),
           Semantics(
             button: true,

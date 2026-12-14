@@ -8,8 +8,8 @@ class OrbitLocationPrivacy {
       const ['Everyone','My Circle','Friends','Selected People'].contains(visibility);
   bool allowsAudience(String type)=>canShare && (type=='everyone'
       ? visibility=='Everyone' : type=='circle'
-      ? visibility=='My Circle'
-      : type=='person' && const ['Friends','Selected People'].contains(visibility));
+      ? const ['My Circle','Everyone'].contains(visibility)
+      : type=='person' && const ['Friends','Selected People','Everyone'].contains(visibility));
   factory OrbitLocationPrivacy.fromJson(Map<String,dynamic> j)=>OrbitLocationPrivacy(
     ghost:j['ghost']!=false,sharing:j['sharing']==true,
     activity:j['activity'] is String?j['activity'] as String:'Off',

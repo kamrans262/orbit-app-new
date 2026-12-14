@@ -80,12 +80,13 @@ class _DirectChatInputBarState extends State<DirectChatInputBar> {
           _RoundActionButton(
             key: DirectChatInputKeys.attachment,
             semanticLabel: 'Attachments',
+            dimension:36,
             onPressed: widget.onAttachment,
             backgroundColor: Colors.transparent,
             borderColor: const Color(0xFF8B95A1),
             child: const Icon(
               Icons.add_rounded,
-              size: 25,
+              size: 21,
               color: Color(0xFF8B95A1),
             ),
           ),
@@ -197,6 +198,7 @@ class _RoundActionButton extends StatelessWidget {
     required this.backgroundColor,
     required this.child,
     this.borderColor,
+    this.dimension=44,
     super.key,
   });
 
@@ -204,6 +206,7 @@ class _RoundActionButton extends StatelessWidget {
   final VoidCallback onPressed;
   final Color backgroundColor;
   final Color? borderColor;
+  final double dimension;
   final Widget child;
 
   @override
@@ -222,7 +225,7 @@ class _RoundActionButton extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           customBorder: const CircleBorder(),
-          child: SizedBox.square(dimension: 44, child: Center(child: child)),
+          child: SizedBox.square(dimension: dimension, child: Center(child: child)),
         ),
       ),
     );

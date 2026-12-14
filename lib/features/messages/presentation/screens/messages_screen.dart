@@ -5,6 +5,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../../core/widgets/orbit_searchable_header.dart';
+import '../../../../core/widgets/app_two_option_segmented_control.dart';
 import '../../../circles/domain/models/friend_details_models.dart';
 import '../../../direct_chat/presentation/screens/direct_chat_screen.dart';
 import '../../../home/presentation/widgets/home_media_image.dart';
@@ -22,7 +23,7 @@ abstract final class MessagesKeys {
 
 class MessagesScreen extends StatefulWidget {
   const MessagesScreen({required this.friends, this.onBack,
-    this.onOpenFriend, this.isLoading=false, this.statusMessage, super.key});
+    this.onOpenFriend, this.isLoading=false, this.statusMessage, this.circleChatIds, super.key});
 
   factory MessagesScreen.demo({VoidCallback? onBack}) {
     return MessagesScreen(
@@ -57,6 +58,7 @@ class MessagesScreen extends StatefulWidget {
   final ValueChanged<FriendMemberData>? onOpenFriend;
   final bool isLoading;
   final String? statusMessage;
+  final Set<String>? circleChatIds;
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -70,6 +72,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   final OrbitSearchController _searchController = OrbitSearchController();
   String _query = '';
+  bool _friendsSelected=true;
 
   @override
   void dispose() {
@@ -79,11 +82,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   List<FriendMemberData> get _visibleFriends {
     final query = _query.trim().toLowerCase();
-    if (query.isEmpty) {
-      return widget.friends;
-    }
+    final ids=widget.circleChatIds;
+    final category=ids==null?widget.friends:widget.friends.where((row)=>
+      ids.contains(row.id)!=_friendsSelected).toList(growable:false);
+    if (query.isEmpty) return category;
 
-    return widget.friends
+    return category
         .where((friend) {
           return friend.name.toLowerCase().contains(query) ||
               friend.status.toLowerCase().contains(query);
@@ -112,7 +116,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ),
                 child: OrbitSearchableHeader(
                   title: 'Messages',
-                  placeholder: 'Search friends',
+                  placeholder: _friendsSelected?'Search friends':'Search Circles',
                   controller: _searchController,
                   onQueryChanged: (value) {
                     setState(() => _query = value);
@@ -123,6 +127,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   closeButtonKey: MessagesKeys.closeSearchButton,
                 ),
               ),
+              if(widget.circleChatIds!=null) Padding(
+                padding:const EdgeInsets.fromLTRB(20,16,20,0),
+                child:AppTwoOptionSegmentedControl(firstLabel:'Friends',secondLabel:'Circle Chat',
+                  firstSelected:_friendsSelected,onChanged:(v)=>setState(()=>_friendsSelected=v))),
               const SizedBox(height: _headerToListGap),
               Expanded(
                 child: widget.isLoading
@@ -137,7 +145,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               fontSize:14,color:AppColors.textMuted)),
                         ))
                     : visibleFriends.isEmpty
-                    ? const _MessagesEmptyState()
+                    ? _MessagesEmptyState(label:_friendsSelected?'No friends found':'No Circle chats found')
                     : ListView.separated(
                         key: MessagesKeys.scroll,
                         keyboardDismissBehavior:
@@ -314,18 +322,19 @@ class _MessageFriendTile extends StatelessWidget {
 }
 
 class _MessagesEmptyState extends StatelessWidget {
-  const _MessagesEmptyState();
+  const _MessagesEmptyState({required this.label});
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       key: MessagesKeys.emptyState,
       child: Padding(
-        padding: EdgeInsets.all(24),
+        padding: const EdgeInsets.all(24),
         child: Text(
-          'No friends found',
+          label,
           textAlign: TextAlign.center,
-          style: TextStyle(
+          style: const TextStyle(
             fontFamily: AppTypography.fontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w500,

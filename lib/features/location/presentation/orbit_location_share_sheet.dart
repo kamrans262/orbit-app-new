@@ -47,9 +47,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   @override
   void initState(){super.initState();
     if(widget.capabilities.global.visibility=='My Circle')_type='circle';
-    if(widget.capabilities.global.visibility=='Everyone'){
-      _type='everyone';_target=OrbitLocationPrivacy.everyoneAudienceId;
-    }
+    // Everyone permits narrower explicitly reviewed audiences; default
+    // to one friend instead of silently selecting the public audience.
     _load();
   }
   Future<void> _load() async {
