@@ -5,14 +5,14 @@ import '../../../../core/chat/chat_media_image.dart';
 
 class LiveLocationCard extends StatelessWidget {
   const LiveLocationCard({
-    required this.mapImagePath,
+    this.mapImagePath,
     required this.title,
     required this.subtitle,
     required this.onViewMap,
     super.key,
   });
 
-  final String mapImagePath;
+  final String? mapImagePath;
   final String title;
   final String subtitle;
   final VoidCallback onViewMap;
@@ -26,16 +26,26 @@ class LiveLocationCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            SizedBox(
+            if (mapImagePath != null) SizedBox(
               width: double.infinity,
               height: 118,
               child: ChatMediaImage(
-                source: mapImagePath,
+                source: mapImagePath!,
                 width: double.infinity,
                 height: double.infinity,
                 fit: BoxFit.cover,
               ),
             ),
+            if (mapImagePath == null)
+              const SizedBox(
+                width: double.infinity,
+                height: 76,
+                child: ColoredBox(
+                  color: Color(0xFFF1EAFB),
+                  child: Center(child: Icon(Icons.location_on_outlined,
+                    color: Color(0xFF7C3AED), size: 36)),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(

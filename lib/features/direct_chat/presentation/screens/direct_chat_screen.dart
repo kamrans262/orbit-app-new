@@ -1147,11 +1147,25 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Widget _buildMessageBubble(DirectChatMessage message) {
     if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
+      final receipt=message.isMine?switch(message.deliveryStatus){
+        DirectChatDeliveryStatus.sending=>' · Sending',
+        DirectChatDeliveryStatus.waiting=>' · Waiting for connection',
+        DirectChatDeliveryStatus.failed=>' · Chat send failed',
+        DirectChatDeliveryStatus.sent=>' · Sent',
+        DirectChatDeliveryStatus.delivered=>' · Delivered',
+        DirectChatDeliveryStatus.read=>' · Read',
+      }:'';
       return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
-        child:OutlinedButton.icon(
-          onPressed:()=>widget.onOpenSharedLocation!(message),
-          icon:const Icon(Icons.location_on_outlined,color:Color(0xFF7C3AED)),
-          label:const Text('Shared location · View map')));
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:320),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:message.isMine?CrossAxisAlignment.end:CrossAxisAlignment.start,
+            children:[
+              LiveLocationCard(title:'Shared location',subtitle:'Approximate location',
+                onViewMap:()=>widget.onOpenSharedLocation!(message)),
+              const SizedBox(height:5),
+              Text(message.timestamp+receipt,style:const TextStyle(
+                fontFamily:AppTypography.fontFamily,fontSize:10,color:Color(0xFF8B95A1))),
+            ])));
     }
     final sticker=OrbitChatSticker.tryParse(message.text);
     if(sticker!=null){

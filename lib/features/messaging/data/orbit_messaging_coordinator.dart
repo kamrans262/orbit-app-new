@@ -486,7 +486,7 @@ class OrbitMessagingCoordinator {
       if(!accepted.accepted)throw OrbitMessagingSecurityException(
           'Encrypted message not acknowledged.',503);
       await vault.acknowledge(outgoing.clientId);
-      return OrbitMessagingSendResult(accepted:true,queued:false);
+      return OrbitMessagingSendResult(accepted:true,queued:false,messageId:accepted.id);
     }on OrbitIdentityException catch(error){
       if(error.statusCode==null || error.statusCode==408 ||
           error.statusCode==429 || error.statusCode==502 ||
@@ -806,9 +806,10 @@ class OrbitMessagingCoordinator {
 }
 class OrbitMessagingSendResult {
   const OrbitMessagingSendResult({
-    required this.accepted,required this.queued,this.clientId,
+    required this.accepted,required this.queued,this.clientId,this.messageId,
   });
   final bool accepted,queued;
+  final String? messageId;
   // Stable queue ID so a waiting bubble can be reconciled after restart.
   final String? clientId;
 }

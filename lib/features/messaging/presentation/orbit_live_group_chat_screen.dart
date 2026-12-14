@@ -61,6 +61,26 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   int _activeMediaSends=0;
   DateTime? _lastMediaRecovery;
   List<GroupChatMessage> _messages=const [];
+  // A successful location grant and encrypted chat publication are separate.
+  // Keep an account/thread-scoped in-flight card until mailbox reconciliation.
+  GroupChatMessage? _locationPreview;
+  String? _locationPreviewThread;
+  bool _locationPreviewDurable=false;
+  List<GroupChatMessage> get _visibleMessages {
+    final p=_locationPreview;
+    if(p==null||!_cryptoReady||p.senderId!=_owner||
+      _locationPreviewThread!=_thread?.id||_messages.any((m)=>m.id==p.id))return _messages;
+    return [..._messages,p]..sort((a,b)=>a.createdAt.compareTo(b.createdAt));
+  }
+  void _reconcileLocationPreview(List<GroupChatMessage> next,String owner,String thread,bool ready){
+    final p=_locationPreview;
+    if(p==null)return;
+    if(!ready||p.senderId!=owner||_locationPreviewThread!=thread||
+      next.any((m)=>m.id==p.id)||_messenger.redactedMessageIds(owner,thread).contains(p.id)||
+      (_locationPreviewDurable&&p.id.startsWith('local-'))){
+      _locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
+    }
+  }
   List<GroupChatMessage> _olderMessages=const [];
   List<GroupParticipant> _participants=const [];
   OrbitConversation? _thread;
@@ -252,6 +272,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
       if(!ready)_olderMessages=const [];
       setState((){
+        _reconcileLocationPreview(next,owner,conversation.id,ready);
         _thread=conversation;_owner=owner;
         _participants=people;_messages=next;_cryptoReady=ready;
         _loading=false;
@@ -266,7 +287,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
-        _thread=null;_participants=const [];_messages=const [];
+        _thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;_participants=const [];_messages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
@@ -280,7 +301,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       }
       _presence.unwatch(widget.circleId,source:_presenceSource);
       setState((){
-        _thread=null;_participants=const [];_messages=const [];
+        _thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;_participants=const [];_messages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
@@ -405,7 +426,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
           error.statusCode==404||error.statusCode==409){
         // Revoked access and failed authentication must clear stale bubbles.
         setState((){
-          _cryptoReady=false;_thread=null;
+          _cryptoReady=false;_thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
           _messages=const [];_olderMessages=const [];
           _error='Earlier encrypted messages cannot be verified. '
             'Reconnect to check permissions and message keys.';
@@ -538,6 +559,16 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     _sharingLocation=true;
     OrbitLocationShare? created;
     bool sampleAccepted=false;
+    GroupChatMessage? preview;
+    bool sameChat()=>mounted&&_thread?.id==thread.id&&_owner==owner&&_cryptoReady;
+    void showPreview(GroupChatMessage value,{bool durable=false}){
+      if(!sameChat())return;
+      setState((){
+        _locationPreview=_messages.any((m)=>m.id==value.id)?null:value;
+        _locationPreviewThread=thread.id;
+        _locationPreviewDurable=durable;
+      });
+    }
     void notice(String text){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));
     }
@@ -566,16 +597,41 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
       if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
       if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      final now=DateTime.now();
+      preview=GroupChatMessage(id:'local-location-'+now.microsecondsSinceEpoch.toString(),
+        type:GroupChatMessageType.sentText,senderId:owner,senderName:'You',
+        isMine:true,text:'orbit:location-share:v1',timestamp:_time(now),
+        createdAt:now,isSending:true);
+      showPreview(preview!);
       final result=await _messenger.sendText(thread,'orbit:location-share:v1');
-      if(result.queued){notice('Location shared; encrypted chat notification queued.');}
-      else if(result.accepted){notice('Location shared.');}
-      else{notice('Location shared, but chat notification was not confirmed.');}
+      if(!sameChat()||await _api.owner!=owner||!sameChat())return;
+      if(result.queued&&result.clientId!=null){
+        showPreview(preview!.copyWith(id:'local-'+result.clientId!,
+          isSending:false,isQueued:true),durable:true);
+      }else if(result.accepted&&result.messageId!=null){
+        showPreview(preview!.copyWith(id:result.messageId!,isSending:false));
+      }else{
+        throw OrbitMessagingSecurityException('Encrypted location message was not acknowledged.',503);
+      }
       if(mounted)unawaited(_load());
-    }catch(_){
+    }on OrbitQueuedMessageException catch(error){
+      if(preview!=null&&sameChat()&&await _api.owner==owner){
+        showPreview(preview!.copyWith(id:'local-'+error.clientId,
+          isSending:false,isQueued:!error.needsReview,isFailed:error.needsReview),durable:true);
+        if(error.needsReview)notice(error.failureReason??'Location shared; encrypted chat send needs review.');
+        unawaited(_load());
+      }
+    }catch(error){
       if(created!=null&&!sampleAccepted){
         try{if(await _api.owner==owner)await _location.revoke(created.id);}catch(_){}
       }
-      notice(sampleAccepted?'Location shared, but chat notification was not confirmed.':'Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+      if(sampleAccepted&&preview!=null&&sameChat()){
+        showPreview(preview!.copyWith(isSending:false,isFailed:true));
+        notice('Location shared. '+orbitMessagingSendError(error));
+        unawaited(_load());
+      }else if(!sampleAccepted){
+        notice('Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+      }
     }finally{_sharingLocation=false;}
   }
 
@@ -615,7 +671,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     child:GroupChatScreen(
     title:_messenger.pilotActive?'${widget.circleName} · Test':widget.circleName,participants:_participants,
     memberCount:_participants.length,
-    messages:_messages,currentUserId:_owner??'signed-out',
+    messages:_visibleMessages,currentUserId:_owner??'signed-out',
     isOnline:_onlineCount>0,
     presenceLabel:_onlineCount>0?'$_onlineCount online':_hasIdle?'Recently active':'Circle chat',
     viewState:_loading?GroupChatViewState.loading:

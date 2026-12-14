@@ -62,6 +62,26 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   int _activeMediaSends=0;
   DateTime? _lastMediaRecovery;
   List<DirectChatMessage> _messages=const [];
+  // A successful location grant and encrypted chat publication are separate.
+  // Keep an account/thread-scoped in-flight card until mailbox reconciliation.
+  DirectChatMessage? _locationPreview;
+  String? _locationPreviewThread;
+  bool _locationPreviewDurable=false;
+  List<DirectChatMessage> get _visibleMessages {
+    final p=_locationPreview;
+    if(p==null||!_cryptoReady||p.senderId!=_owner||
+      _locationPreviewThread!=_thread?.id||_messages.any((m)=>m.id==p.id))return _messages;
+    return [..._messages,p]..sort((a,b)=>a.createdAt.compareTo(b.createdAt));
+  }
+  void _reconcileLocationPreview(List<DirectChatMessage> next,String owner,String thread,bool ready){
+    final p=_locationPreview;
+    if(p==null)return;
+    if(!ready||p.senderId!=owner||_locationPreviewThread!=thread||
+      next.any((m)=>m.id==p.id)||_messenger.redactedMessageIds(owner,thread).contains(p.id)||
+      (_locationPreviewDurable&&p.id.startsWith('local-'))){
+      _locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
+    }
+  }
   List<DirectChatMessage> _olderMessages=const [];
   OrbitConversation? _thread;
   String? _owner;
@@ -252,7 +272,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       // Enable the verified composer while the first history sync runs.
       // Never expose old history from a different account/thread.
       if(ready&&(_thread==null||_owner!=owner||_thread?.id!=thread.id)){
-        setState((){_thread=thread;_owner=owner;_cryptoReady=true;_messages=const [];_olderMessages=const [];_error=null;});
+        setState((){_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;_thread=thread;_owner=owner;_cryptoReady=true;_messages=const [];_olderMessages=const [];_error=null;});
       }
       List<DirectChatMessage> next=const [];
       if(ready){
@@ -271,6 +291,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(!ready){_olderMessages=const [];await _messenger.stopRelay();}
       setState((){
         if(_owner!=owner||!ready){++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();}
+        _reconcileLocationPreview(next,owner,thread.id,ready);
         _owner=owner;_thread=thread;_cryptoReady=ready;
         _messages=next;_loading=false;
         _error=ready?null:(_messenger.readinessIssue??'Secure messaging is unavailable.');
@@ -283,7 +304,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       if(!mounted||epoch!=_epoch)return;
       _typingRuntime?.clear();
       setState((){
-        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;
+        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
@@ -313,7 +334,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         setState((){_loading=false;_cryptoReady=false;_error='Connection interrupted. Reconnect to send securely.';});return;
       }
       setState((){
-        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;
+        ++_presenceGeneration;_peerPresence=null;_clearPeerAvatar();_loading=false;_cryptoReady=false;_thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
@@ -440,7 +461,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
           error.statusCode==404||error.statusCode==409){
         // Revoked access and failed authentication must clear stale bubbles.
         setState((){
-          _cryptoReady=false;_thread=null;
+          _cryptoReady=false;_thread=null;_locationPreview=null;_locationPreviewThread=null;_locationPreviewDurable=false;
           _messages=const [];_olderMessages=const [];
           _error='Earlier encrypted messages cannot be verified. '
             'Reconnect to check permissions and message keys.';
@@ -605,6 +626,16 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     _sharingLocation=true;
     OrbitLocationShare? created;
     bool sampleAccepted=false;
+    DirectChatMessage? preview;
+    bool sameChat()=>mounted&&_thread?.id==thread.id&&_owner==owner&&_cryptoReady;
+    void showPreview(DirectChatMessage value,{bool durable=false}){
+      if(!sameChat())return;
+      setState((){
+        _locationPreview=_messages.any((m)=>m.id==value.id)?null:value;
+        _locationPreviewThread=thread.id;
+        _locationPreviewDurable=durable;
+      });
+    }
     void notice(String text){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));
     }
@@ -633,16 +664,43 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
       if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
       if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      final now=DateTime.now();
+      preview=DirectChatMessage(id:'local-location-'+now.microsecondsSinceEpoch.toString(),
+        conversationId:thread.id,type:DirectChatMessageType.sentText,
+        senderId:owner,senderName:'You',isMine:true,text:'orbit:location-share:v1',
+        timestamp:_time(now),createdAt:now,showDeliveryStatus:true,
+        deliveryStatus:DirectChatDeliveryStatus.sending);
+      showPreview(preview!);
       final result=await _messenger.sendText(thread,'orbit:location-share:v1');
-      if(result.queued){notice('Location shared; encrypted chat notification queued.');}
-      else if(result.accepted){notice('Location shared.');}
-      else{notice('Location shared, but chat notification was not confirmed.');}
+      if(!sameChat()||await _api.owner!=owner||!sameChat())return;
+      if(result.queued&&result.clientId!=null){
+        showPreview(preview!.copyWith(id:'local-'+result.clientId!,
+          deliveryStatus:DirectChatDeliveryStatus.waiting),durable:true);
+      }else if(result.accepted&&result.messageId!=null){
+        showPreview(preview!.copyWith(id:result.messageId!,
+          deliveryStatus:DirectChatDeliveryStatus.sent));
+      }else{
+        throw OrbitMessagingSecurityException('Encrypted location message was not acknowledged.',503);
+      }
       if(mounted)unawaited(_load());
-    }catch(_){
+    }on OrbitQueuedMessageException catch(error){
+      if(preview!=null&&sameChat()&&await _api.owner==owner){
+        showPreview(preview!.copyWith(id:'local-'+error.clientId,
+          deliveryStatus:error.needsReview?DirectChatDeliveryStatus.failed:DirectChatDeliveryStatus.waiting),durable:true);
+        if(error.needsReview)notice(error.failureReason??'Location shared; encrypted chat send needs review.');
+        unawaited(_load());
+      }
+    }catch(error){
       if(created!=null&&!sampleAccepted){
         try{if(await _api.owner==owner)await _location.revoke(created.id);}catch(_){}
       }
-      notice(sampleAccepted?'Location shared, but chat notification was not confirmed.':'Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+      if(sampleAccepted&&preview!=null&&sameChat()){
+        showPreview(preview!.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed));
+        notice('Location shared. '+orbitMessagingSendError(error));
+        unawaited(_load());
+      }else if(!sampleAccepted){
+        notice('Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+      }
     }finally{_sharingLocation=false;}
   }
 
@@ -673,7 +731,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     person:DirectChatPerson(id:widget.peerId,name:widget.peerName,avatarBytes:_peerAvatar,
       statusText:_otherTyping?'Typing…':_peerOnline?'Online':(_peerPresence?.labelAt(DateTime.now())??(_cryptoReady?'Encrypted conversation':'Secure messaging pending')),
       isOnline:_peerOnline),
-    messages:_messages,
+    messages:_visibleMessages,
     conversationId:_thread?.id??'unavailable',
     currentUserId:_owner??'signed-out',
     viewState:_loading?DirectChatViewState.loading:

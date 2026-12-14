@@ -25,6 +25,7 @@ import '../../../messaging/data/orbit_messaging_models.dart';
 import '../../../messaging/data/orbit_messaging_stickers.dart';
 import '../../../messaging/presentation/orbit_chat_expression_picker.dart';
 import '../widgets/group_chat_header.dart';
+import '../../../direct_chat/presentation/widgets/live_location_card.dart';
 import '../widgets/received_image_message.dart';
 import '../widgets/received_text_message.dart';
 import '../widgets/sent_text_message.dart';
@@ -886,9 +887,18 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   Widget _buildMessage(GroupChatMessage message) {
     if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
       return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
-        child:OutlinedButton.icon(onPressed:()=>widget.onOpenSharedLocation!(message),
-          icon:const Icon(Icons.location_on_outlined,color:Color(0xFF7C3AED)),
-          label:const Text('Shared location · View map')));
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:320),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:message.isMine?CrossAxisAlignment.end:CrossAxisAlignment.start,
+            children:[
+              if(!message.isMine) Padding(padding:const EdgeInsets.only(bottom:4),
+                child:Text(message.senderName,style:AppTypography.bodyMuted)),
+              LiveLocationCard(title:'Shared location',subtitle:'Approximate location',
+                onViewMap:()=>widget.onOpenSharedLocation!(message)),
+              const SizedBox(height:5),
+              Text(message.timestamp,style:const TextStyle(
+                fontFamily:AppTypography.fontFamily,fontSize:10,color:Color(0xFF8B95A1))),
+            ])));
     }
     final sticker=OrbitChatSticker.tryParse(message.text);
     if(sticker!=null){
