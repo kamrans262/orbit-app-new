@@ -91,6 +91,22 @@ class OrbitPlanRepository {
     return OrbitPlanPage(items,next as String?);
   }
 
+  /// A live filter on plans already visible to this account. No offline cache.
+  Future<OrbitPlanPage> profilePlaces(String profileId,{required String tab,String? cursor}) async {
+    if(!const {'upcoming','past'}.contains(tab))throw ArgumentError.value(tab);
+    final params=<String,String>{'tab':tab,'limit':'20','places_profile_id':profileId,
+      if(cursor!=null)'cursor':cursor};
+    final result=await _call('GET',Uri(path:'/plans',queryParameters:params).toString());
+    final data=result['data'],meta=result['meta'];
+    // Older servers do not apply the filter; never display their unfiltered list.
+    if(data is! List||meta is! Map||meta['places_profile_id']!=profileId){
+      throw const FormatException('Profile places filter unavailable.');
+    }
+    final next=meta['next_cursor'];
+    if(next!=null&&next is! String)throw const FormatException('Invalid Plan cursor.');
+    return OrbitPlanPage(data.map((e)=>OrbitPlan.fromJson(Map<String,dynamic>.from(e as Map))).toList(),next as String?);
+  }
+
   Future<List<OrbitPlan>> discover({int limit=20}) async {
     final raw=(await _call('GET','/plans/discover?limit=$limit'))['data'];
     if(raw is! List)throw const FormatException('Invalid public Plans list.');

@@ -13,9 +13,10 @@ class OrbitSosIncident {
     required this.acknowledgements, required this.pushAccepted,
     required this.inAppAvailable, required this.locationActive,
     required this.recordingConsented, required this.recordingActive,
-    this.initiatorName='Orbit contact',this.myResponse});
+    this.initiatorName='Orbit contact',this.initiatorId,this.myResponse});
 
   final String id, status, role, initiatorName;
+  final String? initiatorId;
   final int revision, acknowledgements, pushAccepted;
   final DateTime createdAt;
   final bool serverAccepted, inAppAvailable, locationActive;
@@ -38,6 +39,7 @@ class OrbitSosIncident {
     return OrbitSosIncident(
       id: id, status: status, revision: revision.toInt(),
       role: data['my_role'] == 'responder' ? 'responder' : 'initiator',
+      initiatorId:data['initiator_id'] is String?data['initiator_id'] as String:null,
       initiatorName: data['initiator_name'] is String &&
           (data['initiator_name'] as String).trim().isNotEmpty
           ?(data['initiator_name'] as String).trim():'Orbit contact',

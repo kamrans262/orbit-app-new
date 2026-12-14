@@ -13,6 +13,23 @@ import '../../../moments/presentation/screens/orbit_live_moment_viewer.dart';
 import '../../domain/models/profile_models.dart';
 import '../widgets/profile_moment_tile.dart';
 import '../widgets/profile_overview_sections.dart';
+import '../../../auth/data/orbit_identity_client.dart';
+import '../../../plans/data/orbit_plan_repository.dart';
+import '../../../plans/presentation/screens/orbit_live_plan_detail_screen.dart';
+import '../../../circles/data/orbit_circle_repository.dart';
+import '../../../location/data/orbit_location_repository.dart';
+import '../../../location/presentation/orbit_location_live_map.dart';
+import '../../../sos/data/orbit_sos_repository.dart';
+import '../../../sos/presentation/screens/orbit_live_sos_incident_screen.dart';
+
+/// Only authorized references and labels live in memory; never store GPS
+/// samples or emergency history in a social profile.
+class _ProfilePlace {
+  const _ProfilePlace(this.section,this.label,this.detail,this.expiresAt,this.open);
+  final String section,label,detail;
+  final DateTime expiresAt;
+  final Future<void> Function() open;
+}
 
 /// Uses the approved Profile Moment tile and masonry grid. Nothing is public:
 /// each original and thumbnail requires M3/M5/M6/M7 authorization.
@@ -39,7 +56,12 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
   bool _loading=true;
   String? _error;
   int _epoch=0;
-  Timer? _authorizationTimer;
+  Timer? _authorizationTimer,_extraTimer,_extraExpiry;
+  final _extraPlaces=<_ProfilePlace>[];
+  bool _extraLoading=true,_extraBusy=false,_extraError=false;
+  int _extraEpoch=0;
+  final _plans=OrbitPlanRepository(),_circles=OrbitCircleRepository(),_locations=OrbitLocationRepository(),_sos=OrbitSosRepository();
+  bool get _extraEnabled=>widget.placesOnly&&widget.profileId!=null;
 
   OrbitRealtimeRefresh? _m25Refresh;
   @override
@@ -55,6 +77,13 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       unawaited(_reload());
     });
     unawaited(_reload());
+    if(_extraEnabled){
+      unawaited(_reloadExtraPlaces());
+      _extraTimer=Timer.periodic(const Duration(seconds:12),(_){
+        if(mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed&&
+            OrbitRealtimeRefresh.current(this))unawaited(_reloadExtraPlaces());
+      });
+    }
   }
 
   @override
@@ -62,8 +91,9 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
     super.didUpdateWidget(old);
     if(old.profileId!=widget.profileId||old.circleId!=widget.circleId||old.placesOnly!=widget.placesOnly){
       ++_epoch;
-      _discardMedia();
+      _discardMedia();_clearExtraPlaces();
       unawaited(_reload());
+      if(_extraEnabled)unawaited(_reloadExtraPlaces());
     }
   }
 
@@ -82,11 +112,12 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
        state==AppLifecycleState.paused){
       ++_epoch;
       if(mounted)setState((){
-        _discardMedia();
+        _discardMedia();_clearExtraPlaces();
         _loading=true;
       });
     }else if(state==AppLifecycleState.resumed && mounted){
       unawaited(_reload());
+      if(_extraEnabled)unawaited(_reloadExtraPlaces());
     }
   }
 
@@ -95,11 +126,153 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
     _m25Refresh?.dispose();
 
     ++_epoch;
-    _authorizationTimer?.cancel();
+    _authorizationTimer?.cancel();_extraTimer?.cancel();_clearExtraPlaces();
     WidgetsBinding.instance.removeObserver(this);
     _discardMedia();
     super.dispose();
   }
+
+  void _clearExtraPlaces(){
+    ++_extraEpoch;_extraExpiry?.cancel();_extraPlaces.clear();_extraLoading=true;_extraError=false;
+  }
+
+  Future<bool> _sameOwner(String owner,String profile) async =>
+    mounted&&widget.profileId==profile&&
+    (WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)&&
+    await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner;
+
+  void _placeError(){
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content:Text('This place is no longer available. Refresh Places.')));
+  }
+
+  Future<List<_ProfilePlace>> _planPlaces(String profile,String owner) async {
+    final result=<_ProfilePlace>[];
+    for(final tab in ['upcoming','past']){
+      final page=await _plans.profilePlaces(profile,tab:tab);
+      for(final plan in page.items){
+        if(plan.status=='cancelled')continue;
+        final label=plan.placeLabel?.trim();
+        if((label==null||label.isEmpty)&&(plan.latitude==null||plan.longitude==null))continue;
+        result.add(_ProfilePlace('Plan locations',
+          label!=null&&label.isNotEmpty?label:'Plan location',
+          '${plan.title} · ${plan.startsAt.toLocal().toString().split(' ').first}',
+          DateTime.now().add(const Duration(seconds:20)),()async{
+            try{
+              if(!await _sameOwner(owner,profile))return;
+              final fresh=await _plans.detail(plan.id);
+              if(!await _sameOwner(owner,profile)||fresh.status=='cancelled'||
+                (fresh.organizerId!=profile&&!fresh.participants.any((p)=>p.id==profile&&p.state=='joined'))){
+                _placeError();return;
+              }
+              if(!mounted)return;
+              await Navigator.of(context).push<void>(MaterialPageRoute(
+                builder:(_)=>OrbitLivePlanDetailScreen(planId:plan.id)));
+            }catch(_){_placeError();}
+          }));
+      }
+    }
+    return result;
+  }
+
+  Future<List<_ProfilePlace>> _circlePlaces(String profile,String owner) async {
+    final list=await _circles.list();
+    final eligible=list.items.where((c)=>c.lifecycleState=='active'&&c.role!='restricted').take(20);
+    final rows=await Future.wait(eligible.map((circle)async{
+      try{
+        final preview=await _locations.chatPreview(senderId:profile,circleId:circle.id);
+        if(preview==null||!preview.validUntil.isAfter(DateTime.now()))return null;
+        return _ProfilePlace('Circle locations',circle.name,
+          'Shared location · ${preview.marker.freshness}',preview.validUntil,()async{
+            try{
+              if(!await _sameOwner(owner,profile))return;
+              final current=await _locations.chatPreview(senderId:profile,circleId:circle.id);
+              if(current==null||!current.validUntil.isAfter(DateTime.now())||!await _sameOwner(owner,profile)){
+                _placeError();return;
+              }
+              if(!mounted)return;
+              await Navigator.of(context).push<void>(MaterialPageRoute(
+                builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Shared location')),
+                  body:OrbitLocationLiveMap(circleId:circle.id,focusUserId:profile==owner?null:profile))));
+            }catch(_){_placeError();}
+          });
+      }on OrbitIdentityException catch(e){
+        if(e.statusCode==403||e.statusCode==404)return null;
+        rethrow;
+      }
+    }));
+    return rows.whereType<_ProfilePlace>().toList();
+  }
+
+  Future<List<_ProfilePlace>> _sosPlaces(String profile,String owner) async {
+    final incidents=await _sos.incidents();
+    final result=<_ProfilePlace>[];
+    for(final incident in incidents){
+      if(incident.initiatorId!=profile||incident.status!='active'||!incident.locationActive)continue;
+      final location=await _sos.location(incident.id);
+      if(location==null||!location.expiresAt.isAfter(DateTime.now()))continue;
+      final limit=DateTime.now().add(const Duration(seconds:15));
+      result.add(_ProfilePlace('Active SOS location','SOS location',
+        'Active · Authorized responders only',location.expiresAt.isBefore(limit)?location.expiresAt:limit,()async{
+          try{
+            if(!await _sameOwner(owner,profile))return;
+            final fresh=await _sos.incident(incident.id);
+            if(fresh.initiatorId!=profile||fresh.status!='active'||!fresh.locationActive){_placeError();return;}
+            final current=await _sos.location(incident.id);
+            if(current==null||!current.expiresAt.isAfter(DateTime.now())||!await _sameOwner(owner,profile)){
+              _placeError();return;
+            }
+            if(!mounted)return;
+            await Navigator.of(context).push<void>(MaterialPageRoute(
+              builder:(_)=>OrbitLiveSosIncidentScreen(incidentId:incident.id)));
+          }catch(_){_placeError();}
+        }));
+    }
+    return result;
+  }
+
+  Future<void> _reloadExtraPlaces() async{
+    final profile=widget.profileId;
+    if(!_extraEnabled||profile==null||_extraBusy||!mounted)return;
+    _extraBusy=true;
+    final epoch=++_extraEpoch;
+    try{
+      final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      if(owner==null)throw StateError('Signed out');
+      bool failed=false;
+      Future<List<_ProfilePlace>> safe(Future<List<_ProfilePlace>> future)async{
+        try{return await future;}catch(_){failed=true;return [];}
+      }
+      final result=await Future.wait([
+        safe(_planPlaces(profile,owner)),safe(_circlePlaces(profile,owner)),safe(_sosPlaces(profile,owner)),
+      ]);
+      if(!mounted||epoch!=_extraEpoch||!await _sameOwner(owner,profile))return;
+      final now=DateTime.now();
+      final rows=result.expand((r)=>r).where((r)=>r.expiresAt.isAfter(now)).toList();
+      _extraExpiry?.cancel();
+      setState((){_extraPlaces..clear()..addAll(rows);_extraLoading=false;_extraError=failed;});
+      _scheduleExtraExpiry();
+    }catch(_){
+      if(mounted&&epoch==_extraEpoch)setState((){_extraPlaces.clear();_extraLoading=false;_extraError=true;});
+    }finally{_extraBusy=false;}
+  }
+
+  void _scheduleExtraExpiry(){
+    _extraExpiry?.cancel();
+    if(_extraPlaces.isEmpty)return;
+    final earliest=_extraPlaces.map((r)=>r.expiresAt).reduce((a,b)=>a.isBefore(b)?a:b);
+    _extraExpiry=Timer(earliest.difference(DateTime.now()),(){
+      if(!mounted)return;
+      setState(()=>_extraPlaces.removeWhere((r)=>!r.expiresAt.isAfter(DateTime.now())));
+      _scheduleExtraExpiry();
+    });
+  }
+
+  Widget _placeSection(String title,List<({String name,String when,Uint8List? bytes,VoidCallback open})> rows)=>
+    ProfileOverviewSections(
+      profile:ProfileData(id:widget.profileId??'',name:'',bio:'',circleCount:0,friendCount:0,momentCount:0,moments:const []),
+      placesOnly:true,livePlacesTitle:title,livePlaces:rows,
+      onMomentPressed:(_){},onSeeAllMoments:(){},onSeeFriends:(){},onOpenOrbit:(){},onSeeAllPlaces:(){});
 
   Future<void> _reload() async {
     if(!mounted)return;
@@ -187,14 +360,28 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       TextButton(onPressed:()=>unawaited(_reload()),
         child:const AppGradientActionLabel('Try again')),
     ]);
-    if(widget.placesOnly&&_authorized.isNotEmpty)return ProfileOverviewSections(
-      profile:ProfileData(id:widget.profileId??'',name:'',bio:'',circleCount:0,friendCount:0,momentCount:0,moments:const []),
-      placesOnly:true,livePlaces:[for(final m in _authorized)if(_places.containsKey(m.id))
-        (name:_places[m.id]!,when:MaterialLocalizations.of(context).formatMediumDate(m.publishedAt.toLocal()),
-          bytes:_images[m.id],open:()=>unawaited(_open(m)))],
-      onMomentPressed:(_){},onSeeAllMoments:(){},onSeeFriends:(){},onOpenOrbit:(){},onSeeAllPlaces:(){});
-    if(_authorized.isEmpty&&widget.placesOnly)return const Padding(padding:EdgeInsets.all(22),
-      child:Text('No shared places yet',textAlign:TextAlign.center,style:AppTypography.bodyMuted));
+    if(widget.placesOnly){
+      final momentRows=<({String name,String when,Uint8List? bytes,VoidCallback open})>[
+        for(final m in _authorized)if(_places.containsKey(m.id))
+          (name:_places[m.id]!,when:MaterialLocalizations.of(context).formatMediumDate(m.publishedAt.toLocal()),
+            bytes:_images[m.id],open:()=>unawaited(_open(m)))];
+      final active=_extraPlaces.where((r)=>r.expiresAt.isAfter(DateTime.now())).toList();
+      if(momentRows.isEmpty&&active.isEmpty&&(!_extraEnabled||!_extraLoading)&&!_extraError)
+        return const Padding(padding:EdgeInsets.all(22),
+          child:Text('No shared places yet',textAlign:TextAlign.center,style:AppTypography.bodyMuted));
+      return Column(children:[
+        if(momentRows.isNotEmpty)_placeSection('Recently Been',momentRows),
+        for(final section in ['Active SOS location','Circle locations','Plan locations'])
+          if(active.any((r)=>r.section==section))
+            _placeSection(section,[
+              for(final r in active)if(r.section==section)
+                (name:r.label,when:r.detail,bytes:null,open:()=>unawaited(r.open()))]),
+        if(_extraEnabled&&_extraLoading)const Padding(padding:EdgeInsets.all(12),
+          child:CircularProgressIndicator(color:AppColors.primaryEnd)),
+        if(_extraError)TextButton(onPressed:()=>unawaited(_reloadExtraPlaces()),
+          child:const AppGradientActionLabel('Some places unavailable · Retry')),
+      ]);
+    }
     if(_authorized.isEmpty)return const Padding(
       padding:EdgeInsets.all(22),
       child:Text('No Moments yet',textAlign:TextAlign.center,

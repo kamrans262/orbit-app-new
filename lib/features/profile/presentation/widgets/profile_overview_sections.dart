@@ -18,6 +18,7 @@ class ProfileOverviewSections extends StatelessWidget {
     required this.onSeeAllPlaces,
     this.placesOnly = false,
     this.livePlaces,
+    this.livePlacesTitle='Recently Been',
     super.key,
   });
 
@@ -28,6 +29,7 @@ class ProfileOverviewSections extends StatelessWidget {
   final VoidCallback onOpenOrbit;
   final VoidCallback onSeeAllPlaces;
   final bool placesOnly;
+  final String livePlacesTitle;
   final List<({String name,String when,Uint8List? bytes,VoidCallback open})>? livePlaces;
 
   static const Color _ink = AppColors.textPrimary;
@@ -201,14 +203,15 @@ class ProfileOverviewSections extends StatelessWidget {
   Widget _buildRecentlyBeenCard(BuildContext context) {
     final actual=livePlaces;
     if(actual!=null)return _Card(child:Column(children:[
-      const _SectionHeader(icon:Icons.location_on_rounded,title:'Recently Been'),
+      _SectionHeader(icon:Icons.location_on_rounded,title:livePlacesTitle),
       const SizedBox(height:8),
       for(final place in actual)
         Padding(padding:const EdgeInsets.only(bottom:5),
           child:Material(color:const Color(0xFFF7F6FD),borderRadius:BorderRadius.circular(18),
             child:InkWell(borderRadius:BorderRadius.circular(18),onTap:place.open,
               child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
-                ClipOval(child:ProfileMediaImage(bytes:place.bytes,width:30,height:30)),
+                if(place.bytes!=null)ClipOval(child:ProfileMediaImage(bytes:place.bytes,width:30,height:30))
+                else const CircleAvatar(radius:15,backgroundColor:Color(0xFFEDE4FC),child:Icon(Icons.location_on_outlined,size:18,color:_purple)),
                 const SizedBox(width:8),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text(place.name,style:const TextStyle(fontFamily:AppTypography.fontFamily,fontWeight:FontWeight.w500,fontSize:12,color:_ink)),
