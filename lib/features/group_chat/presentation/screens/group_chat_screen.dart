@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../../core/chat/message_reactions.dart';
@@ -69,6 +70,7 @@ class GroupChatScreen extends StatefulWidget {
     this.onSendMessage,
     this.onSendReply,
     this.onSendMedia,
+    this.onSendPhotoAlbum,
     this.onShareLocation,
     this.onOpenSharedLocation,
     this.onLoadOlder,
@@ -183,6 +185,7 @@ class GroupChatScreen extends StatefulWidget {
   final SendGroupMessageCallback? onSendMessage;
   final SendGroupReplyCallback? onSendReply;
   final SendGroupMediaCallback? onSendMedia;
+  final Future<void> Function(String albumId,List<String> paths)? onSendPhotoAlbum;
   final VoidCallback? onShareLocation;
   final ValueChanged<GroupChatMessage>? onOpenSharedLocation;
   final LoadOlderMessagesCallback? onLoadOlder;
@@ -571,14 +574,43 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     try{
       final images=await _imagePicker.pickMultiImage(imageQuality:85,maxWidth:1440,maxHeight:1440);
       if(!mounted||images.isEmpty)return;
-      for(final image in images){
-        if(!mounted)return;
-        final now=DateTime.now();
-        await _sendMediaPreview(GroupChatMessage(
-          id:'local-media-'+now.microsecondsSinceEpoch.toString(),
-          type:GroupChatMessageType.sentImage,senderId:widget.currentUserId,
-          senderName:'You',isMine:true,images:[image.path],
-          timestamp:_formatTime(now),createdAt:now),File(image.path),'image',null);
+      if(images.length>10){_sendError('Select up to 10 photos at a time.');return;}
+      final now=DateTime.now();
+      final albumId=const Uuid().v4();
+      final paths=images.map((image)=>image.path).toList(growable:false);
+      final message=GroupChatMessage(
+        id:'local-'+albumId,type:paths.length==1?GroupChatMessageType.sentImage:GroupChatMessageType.sentMultiImage,
+        senderId:widget.currentUserId,senderName:'You',isMine:true,images:paths,
+        timestamp:_formatTime(now),createdAt:now);
+      if(paths.length==1){
+        await _sendMediaPreview(message,File(paths.first),'image',null);
+      }else if(!widget.liveMode){
+        setState(()=>_messages.add(message));
+      }else{
+        final send=widget.onSendPhotoAlbum;
+        if(send==null){_sendError('Encrypted photo albums are unavailable.');return;}
+        final owner=widget.currentUserId;
+        setState(()=>_messages.add(message.copyWith(isSending:true)));
+        _scheduleScrollToBottom();
+        try{
+          await send(albumId,paths);
+          if(mounted&&widget.currentUserId==owner)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+        }on OrbitQueuedMessageException catch(queued){
+          if(!mounted||widget.currentUserId!=owner)return;
+          setState((){
+            _messages.removeWhere((m)=>m.id==message.id||m.id=='local-'+queued.clientId);
+            _messages.add(message.copyWith(id:'local-'+queued.clientId,
+              isSending:false,isQueued:!queued.needsReview,isFailed:queued.needsReview));
+          });
+          if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
+        }catch(error){
+          if(!mounted||widget.currentUserId!=owner)return;
+          setState((){
+            final i=_messages.indexWhere((m)=>m.id==message.id);
+            if(i>=0)_messages[i]=message.copyWith(isSending:false,isFailed:true);
+          });
+          _sendError(orbitMessagingSendError(error,fallback:'Encrypted photo album upload failed.'));
+        }
       }
       _scheduleScrollToBottom();
     }on OrbitQueuedMessageException catch(queued){
@@ -946,6 +978,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       case GroupChatMessageType.sentMultiImage:
         return MultipleImageMessage(
           sources: message.images,
+          albumBytes:message.albumBytes,
           timestamp: message.timestamp,
           isMine: message.isMine,
         );

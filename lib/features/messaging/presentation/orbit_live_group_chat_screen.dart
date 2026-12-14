@@ -203,6 +203,40 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     }
   }
 
+  Future<OrbitMessagingSendResult> _commitAlbum(OrbitConversation thread,
+      String albumId,List<OrbitEncryptedChatMedia> photos) async {
+    try{
+      final result=await _messenger.sendAlbum(thread,albumId,photos);
+      if(result.accepted||result.queued){
+        for(final photo in photos){
+          try{await _media.acknowledgeStaged(photo);}catch(_){}
+        }
+      }
+      return result;
+    }on OrbitQueuedMessageException{
+      for(final photo in photos){
+        try{await _media.acknowledgeStaged(photo);}catch(_){}
+      }
+      rethrow;
+    }
+  }
+
+  Future<OrbitMessagingSendResult> _sendAlbum(OrbitConversation thread,
+      String albumId,List<String> paths) async {
+    if(paths.length<2||paths.length>10)throw const FormatException('Select 2 to 10 photos.');
+    final photos=<OrbitEncryptedChatMedia>[];
+    Object? failure;
+    // Checkpoint every selected photo; recovery never publishes separate bubbles.
+    for(var i=0;i<paths.length;i++){
+      try{
+        photos.add(await _media.stage(conversation:thread,original:File(paths[i]),
+          kind:'image',albumId:albumId,albumIndex:i,albumCount:paths.length));
+      }catch(error){failure??=error;}
+    }
+    if(failure!=null)throw failure;
+    return _commitAlbum(thread,albumId,photos);
+  }
+
   Future<void> _load() async {
     if(!mounted)return;
     if(_syncing){_syncAgain=true;return;}
@@ -222,7 +256,25 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     bool published=false;
     try{
       try{published=await _retryQueuedCiphertext();}catch(_){}
-      for(final pending in await _media.resumePending(thread)){
+      final recovered=await _media.resumePending(thread);
+      final albums=<String,List<OrbitEncryptedChatMedia>>{};
+      for(final part in recovered){
+        if(part.albumId!=null)(albums[part.albumId!]??=<OrbitEncryptedChatMedia>[]).add(part);
+      }
+      for(final entry in albums.entries){
+        if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
+        try{
+          if(await _messenger.albumAlreadyQueuedOrPublished(thread,entry.key)){
+            for(final part in entry.value){await _media.acknowledgeStaged(part);}
+            continue;
+          }
+          final photos=OrbitEncryptedChatAlbum.completeParts(entry.value);
+          if(photos==null)continue;
+          final result=await _commitAlbum(thread,entry.key,photos);
+          published=published||result.accepted||result.queued;
+        }catch(_){}
+      }
+      for(final pending in recovered.where((part)=>part.albumId==null)){
         if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
         try{
           if(await _messenger.mediaAlreadyQueuedOrPublished(thread,pending)){
@@ -343,9 +395,10 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       final reply=entry.kind=='reply'
         ?OrbitEncryptedReply.fromText(entry.text):null;
       final manifest=OrbitEncryptedChatMedia.tryParse(entry.text);
+      final album=entry.kind=='image'?OrbitEncryptedChatAlbum.tryParse(entry.text):null;
       final validSticker=entry.kind=='sticker' &&
         OrbitChatSticker.tryParse(entry.text)!=null;
-      final malformedMedia=manifest==null &&
+      final malformedMedia=manifest==null && album==null &&
         const ['image','voice','video'].contains(entry.kind);
       if(manifest!=null && manifest.kind=='video'){
         _videoManifests[manifest.mediaId]=manifest;
@@ -368,7 +421,14 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       }
       Uint8List? bytes;
       Duration? audioLength;
-      if(manifest!=null){
+      List<Uint8List?> albumBytes=const [];
+      if(album!=null){
+        type=entry.senderId==owner?GroupChatMessageType.sentMultiImage:GroupChatMessageType.receivedMultiImage;
+        albumBytes=await Future.wait(album.parts.map((photo) async {
+          try{return await _media.open(photo);}catch(_){return null;}
+        }));
+        text=null;
+      }else if(manifest!=null){
         try {
           if(manifest.kind!='video'){
             bytes=await _media.open(manifest);
@@ -397,6 +457,8 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
           ?'You':names[entry.senderId]??'Circle member',
         isMine:entry.senderId==owner,text:text,
         imageBytes:manifest?.kind=='image'?bytes:null,
+        images:album==null?const []:List<String>.filled(album.parts.length,''),
+        albumBytes:albumBytes,
         videoMediaId:manifest?.kind=='video'?manifest!.mediaId:null,
         audioBytes:manifest?.kind=='voice'?bytes:null,
         audioDuration:audioLength,
@@ -527,6 +589,21 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     if(!outcome.accepted)throw OrbitIdentityException(
       'Encrypted reply was not acknowledged.',503);
     _refreshAfterConfirmedSend();
+  }
+
+  Future<void> _sendPhotoAlbum(String albumId,List<String> paths) async {
+    final thread=_thread;
+    if(thread==null||!_cryptoReady)throw OrbitMessagingSecurityException('Verified encryption required for photos.',503);
+    _activeMediaSends++;
+    try{
+      final result=await _sendAlbum(thread,albumId,paths);
+      if(result.queued){
+        if(result.clientId==null)throw OrbitMessagingSecurityException('Album retry identifier unavailable.',503);
+        throw OrbitQueuedMessageException(result.clientId!);
+      }
+      if(!result.accepted)throw OrbitMessagingSecurityException('Album was not acknowledged.',503);
+      _refreshAfterConfirmedSend();
+    }finally{_activeMediaSends--;}
   }
 
   Future<void> _sendAttachment(File file,String kind,int? duration) async {
@@ -700,6 +777,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     onOpenSharedLocation:_openSharedLocation,
     onSendReply:_sendReply,
     onSendMedia:_sendAttachment,
+    onSendPhotoAlbum:_sendPhotoAlbum,
     onMessageReactionChanged:_react,
     liveMode:true,encryptedTransportReady:_cryptoReady,
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&

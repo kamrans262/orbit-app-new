@@ -227,6 +227,40 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     }
   }
 
+  Future<OrbitMessagingSendResult> _commitAlbum(OrbitConversation thread,
+      String albumId,List<OrbitEncryptedChatMedia> photos) async {
+    try{
+      final result=await _messenger.sendAlbum(thread,albumId,photos);
+      if(result.accepted||result.queued){
+        for(final photo in photos){
+          try{await _media.acknowledgeStaged(photo);}catch(_){}
+        }
+      }
+      return result;
+    }on OrbitQueuedMessageException{
+      for(final photo in photos){
+        try{await _media.acknowledgeStaged(photo);}catch(_){}
+      }
+      rethrow;
+    }
+  }
+
+  Future<OrbitMessagingSendResult> _sendAlbum(OrbitConversation thread,
+      String albumId,List<String> paths) async {
+    if(paths.length<2||paths.length>10)throw const FormatException('Select 2 to 10 photos.');
+    final photos=<OrbitEncryptedChatMedia>[];
+    Object? failure;
+    // Checkpoint every selected photo; recovery never publishes separate bubbles.
+    for(var i=0;i<paths.length;i++){
+      try{
+        photos.add(await _media.stage(conversation:thread,original:File(paths[i]),
+          kind:'image',albumId:albumId,albumIndex:i,albumCount:paths.length));
+      }catch(error){failure??=error;}
+    }
+    if(failure!=null)throw failure;
+    return _commitAlbum(thread,albumId,photos);
+  }
+
   Future<void> _load() async {
     if(!mounted)return;
     if(_syncing){_syncAgain=true;return;}
@@ -246,7 +280,25 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     bool published=false;
     try{
       try{published=await _retryQueuedCiphertext();}catch(_){}
-      for(final pending in await _media.resumePending(thread)){
+      final recovered=await _media.resumePending(thread);
+      final albums=<String,List<OrbitEncryptedChatMedia>>{};
+      for(final part in recovered){
+        if(part.albumId!=null)(albums[part.albumId!]??=<OrbitEncryptedChatMedia>[]).add(part);
+      }
+      for(final entry in albums.entries){
+        if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
+        try{
+          if(await _messenger.albumAlreadyQueuedOrPublished(thread,entry.key)){
+            for(final part in entry.value){await _media.acknowledgeStaged(part);}
+            continue;
+          }
+          final photos=OrbitEncryptedChatAlbum.completeParts(entry.value);
+          if(photos==null)continue;
+          final result=await _commitAlbum(thread,entry.key,photos);
+          published=published||result.accepted||result.queued;
+        }catch(_){}
+      }
+      for(final pending in recovered.where((part)=>part.albumId==null)){
         if(!mounted||_thread?.id!=thread.id||_activeMediaSends>0)break;
         try{
           if(await _messenger.mediaAlreadyQueuedOrPublished(thread,pending)){
@@ -371,9 +423,10 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       final reply=entry.kind=='reply'
         ?OrbitEncryptedReply.fromText(entry.text):null;
       final manifest=OrbitEncryptedChatMedia.tryParse(entry.text);
+      final album=entry.kind=='image'?OrbitEncryptedChatAlbum.tryParse(entry.text):null;
       final validSticker=entry.kind=='sticker' &&
         OrbitChatSticker.tryParse(entry.text)!=null;
-      final malformedMedia=manifest==null &&
+      final malformedMedia=manifest==null && album==null &&
         const ['image','voice','video'].contains(entry.kind);
       if(manifest!=null && manifest.kind=='video'){
         _videoManifests[manifest.mediaId]=manifest;
@@ -396,7 +449,14 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       }
       Uint8List? bytes;
       Duration? audioLength;
-      if(manifest!=null){
+      List<Uint8List?> albumBytes=const [];
+      if(album!=null){
+        type=entry.senderId==owner?DirectChatMessageType.sentMultiImage:DirectChatMessageType.receivedMultiImage;
+        albumBytes=await Future.wait(album.parts.map((photo) async {
+          try{if(offline)return null;return await _media.open(photo);}catch(_){return null;}
+        }));
+        text=null;
+      }else if(manifest!=null){
         try{
           if(offline)throw const FormatException('Media requires internet.');
           if(manifest.kind!='video'){
@@ -430,6 +490,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         audioBytes:manifest?.kind=='voice'?bytes:null,
         audioDuration:audioLength,
         imageBytes:manifest?.kind=='image'?bytes:null,
+        images:album==null?const []:List<String>.filled(album.parts.length,''),
+        albumBytes:albumBytes,
         videoMediaId:manifest?.kind=='video'?manifest!.mediaId:null,
         reactions:reactionState[entry.id]?.counts??const <String,int>{},
         selectedReaction:reactionState[entry.id]?.selected,
@@ -548,11 +610,14 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     if(thread==null || !_cryptoReady){
       throw OrbitIdentityException('Encrypted messaging is unavailable.',503);
     }
-    final mediaSend=const [DirectChatMessageType.sentImage,DirectChatMessageType.futureVideo,DirectChatMessageType.sentAudio].contains(message.type);
+    final mediaSend=const [DirectChatMessageType.sentImage,DirectChatMessageType.sentMultiImage,DirectChatMessageType.futureVideo,DirectChatMessageType.sentAudio].contains(message.type);
     if(mediaSend)_activeMediaSends++;
     try{
     OrbitMessagingSendResult result;
-    if(message.type==DirectChatMessageType.sentImage){
+    if(message.type==DirectChatMessageType.sentMultiImage){
+      if(!message.id.startsWith('local-'))throw const FormatException('Invalid album ID.');
+      result=await _sendAlbum(thread,message.id.substring(6),message.images);
+    }else if(message.type==DirectChatMessageType.sentImage){
       final path=message.imageUrl;
       if(path==null)throw OrbitIdentityException(
         'Image is unavailable for encrypted upload.',422);

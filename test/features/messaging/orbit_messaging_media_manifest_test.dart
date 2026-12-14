@@ -51,6 +51,25 @@ void main(){
     expect(OrbitEncryptedChatMedia.tryParse(jsonEncode(body)),isNull);
   });
 
+  test('Three encrypted photos round trip as one ordered album',(){
+    final photos=List.generate(3,(i){
+      final mediaId='4ec493c1-d21a-4eea-a09e-91566cbd593'+i.toString();
+      return OrbitEncryptedChatMedia(mediaId:mediaId,kind:'image',mime:'image/jpeg',
+        durationMs:null,albumId:id,albumIndex:i,albumCount:3,
+        contentKey:OrbitChatMediaContentKey(key:Uint8List(32),noncePrefix:Uint8List(8),
+          owner:'owner',transfer:mediaId,plainBytes:100));
+    });
+    expect(OrbitEncryptedChatAlbum.completeParts(photos.take(2).toList()),isNull);
+    final ordered=OrbitEncryptedChatAlbum.completeParts(photos.reversed.toList())!;
+    expect(ordered.map((p)=>p.albumIndex),[0,1,2]);
+    final encoded=OrbitEncryptedChatAlbum(ordered).encode();
+    final decoded=OrbitEncryptedChatAlbum.tryParse(encoded);
+    expect(decoded?.parts.map((p)=>p.mediaId),photos.map((p)=>p.mediaId));
+    expect(OrbitEncryptedChatAlbum.tryParse('{"v":1,"type":"orbit_m13_album","photos":[]}'),isNull);
+    expect(encoded,isNot(contains('local_path')));
+    expect(()=>OrbitEncryptedChatAlbum([photos.first,photos.first]),throwsFormatException);
+  });
+
   test('Encrypted private-media ID can travel only inside a device envelope',(){
     const item=OrbitCipherEnvelope(deviceId:id,ciphertextB64:'opaque',
       headerB64:'signed');

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 import 'package:video_player/video_player.dart';
 import 'dart:io';
 
@@ -542,8 +543,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       if(mounted&&widget.currentUserId==owner&&widget.conversationId==conversation)setState(()=>_messages.removeWhere((m)=>m.id==message.id));
     }on OrbitQueuedMessageException catch(queued){
       if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
-      setState(()=>_messages.removeWhere((m)=>m.id==message.id));
-      _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
+      if(message.type==DirectChatMessageType.sentMultiImage){
+        setState((){
+          _messages.removeWhere((m)=>m.id==message.id||m.id=='local-'+queued.clientId);
+          _messages.add(message.copyWith(id:'local-'+queued.clientId,
+            deliveryStatus:queued.needsReview?DirectChatDeliveryStatus.failed:DirectChatDeliveryStatus.waiting));
+        });
+        if(queued.needsReview&&queued.failureReason!=null)_showError(queued.failureReason!);
+      }else{
+        setState(()=>_messages.removeWhere((m)=>m.id==message.id));
+        _showQueuedAttachment(kind,queued.clientId,needsReview:queued.needsReview);
+      }
     }catch(error){
       if(!mounted||widget.currentUserId!=owner||widget.conversationId!=conversation)return;
       setState((){final i=_messages.indexWhere((m)=>m.id==message.id);if(i>=0)_messages[i]=message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed);});
@@ -575,27 +585,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     try {
       final images = await _imagePicker.pickMultiImage(imageQuality: 85,maxWidth:1440,maxHeight:1440);
       if (!mounted || images.isEmpty) return;
+      if(images.length>10){_showError('Select up to 10 photos at a time.');return;}
       final paths = images.map((image) => image.path).toList(growable: false);
       final message = _newMine(
+        id:paths.length>1?'local-'+const Uuid().v4():null,
         type: paths.length == 1
             ? DirectChatMessageType.sentImage
             : DirectChatMessageType.sentMultiImage,
         imageUrl: paths.length == 1 ? paths.first : null,
         images: paths,
       );
-      if(widget.liveMode){
-        // Each photo becomes an independently authorized encrypted M6
-        // upload and a signed M13 message, never one unencrypted batch.
-        for(final path in paths){
-          final each=_newMine(type:DirectChatMessageType.sentImage,
-            imageUrl:path);
-          await _sendMediaPreview(each,'image');
-          if(!mounted)return;
-        }
-      }else{
-        setState(() => _messages.add(message));
-        await widget.onSendMessage?.call(message);
-      }
+      await _sendMediaPreview(message,paths.length==1?'image':'photo album');
       _scrollToLatest();
     } on OrbitQueuedMessageException catch(queued){
       _showQueuedAttachment('image',queued.clientId,
@@ -767,6 +767,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   DirectChatMessage _newMine({
     required DirectChatMessageType type,
+    String? id,
     String? text,
     String? imageUrl,
     String? audioUrl,
@@ -783,7 +784,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }) {
     final now = DateTime.now();
     return DirectChatMessage(
-      id: 'local-${now.microsecondsSinceEpoch}',
+      id: id??'local-${now.microsecondsSinceEpoch}',
       conversationId: widget.conversationId,
       type: type,
       senderId: widget.currentUserId,
@@ -1141,8 +1142,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final bubble=_buildMessageBubble(message);
     final sending=message.deliveryStatus==DirectChatDeliveryStatus.sending;
     final failed=message.deliveryStatus==DirectChatDeliveryStatus.failed;
-    if(!widget.liveMode||!message.isMine||(!sending&&!failed)||message.type==DirectChatMessageType.sentText)return bubble;
-    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[if(sending)const SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),if(sending)const SizedBox(width:6),Text(sending?'Sending':'Upload not confirmed',style:const TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
+    final waiting=message.deliveryStatus==DirectChatDeliveryStatus.waiting;
+    if(!widget.liveMode||!message.isMine||(!sending&&!failed&&!waiting)||message.type==DirectChatMessageType.sentText)return bubble;
+    return Column(crossAxisAlignment:CrossAxisAlignment.end,children:[bubble,Padding(padding:const EdgeInsets.only(top:4,right:6),child:Row(mainAxisSize:MainAxisSize.min,children:[if(sending)const SizedBox.square(dimension:12,child:CircularProgressIndicator(strokeWidth:2)),if(sending)const SizedBox(width:6),Text(sending?'Sending':waiting?'Waiting for connection':'Upload failed',style:const TextStyle(fontSize:12,color:Color(0xFF94A3B8),fontFamily:AppTypography.fontFamily))]))]);
   }
 
   Widget _buildMessageBubble(DirectChatMessage message) {
@@ -1200,6 +1202,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       case DirectChatMessageType.sentMultiImage:
         return MultipleImageMessage(
           sources: message.images,
+          albumBytes:message.albumBytes,
           timestamp: message.timestamp,
           isMine: message.isMine,
         );
