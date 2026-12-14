@@ -100,6 +100,19 @@ void main(){
     expect(id.lastPath,contains('limit=5'));
   });
 
+  test('Profile places refuses unfiltered or mismatched plan responses',()async{
+    final identity=FakePlanIdentity();
+    final repo=OrbitPlanRepository(identity:identity);
+    identity.handler=(_,__,___)=>{'data':[record()],'meta':{'next_cursor':null}};
+    await expectLater(repo.profilePlaces('friend-1',tab:'upcoming'),throwsFormatException);
+    identity.handler=(_,__,___)=>{'data':[record()],'meta':{'next_cursor':null,'places_profile_id':'other'}};
+    await expectLater(repo.profilePlaces('friend-1',tab:'upcoming'),throwsFormatException);
+    identity.handler=(_,__,___)=>{'data':[record()],'meta':{'next_cursor':null,'places_profile_id':'friend-1'}};
+    final page=await repo.profilePlaces('friend-1',tab:'upcoming');
+    expect(page.items.single.placeLabel,'Downtown restaurant');
+    expect(identity.lastPath,contains('places_profile_id=friend-1'));
+  });
+
   test('M15 creation carries the same client id for retries and UTC times',() async {
     final id=FakePlanIdentity();
     final repo=OrbitPlanRepository(identity:id);

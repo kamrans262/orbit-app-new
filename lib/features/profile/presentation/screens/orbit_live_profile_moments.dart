@@ -246,7 +246,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       final result=await Future.wait([
         safe(_planPlaces(profile,owner)),safe(_circlePlaces(profile,owner)),safe(_sosPlaces(profile,owner)),
       ]);
-      if(!mounted||epoch!=_extraEpoch||!await _sameOwner(owner,profile))return;
+      if(!await _sameOwner(owner,profile)||!mounted||epoch!=_extraEpoch)return;
       final now=DateTime.now();
       final rows=result.expand((r)=>r).where((r)=>r.expiresAt.isAfter(now)).toList();
       _extraExpiry?.cancel();
@@ -352,10 +352,10 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
 
   @override
   Widget build(BuildContext context) {
-    if(_loading)return const Center(child:Padding(
+    if(_loading&&!widget.placesOnly)return const Center(child:Padding(
       padding:EdgeInsets.all(24),
       child:CircularProgressIndicator(color:AppColors.primaryEnd)));
-    if(_error!=null)return Column(children:[
+    if(_error!=null&&!widget.placesOnly)return Column(children:[
       Text(_error!,style:AppTypography.bodyMuted,textAlign:TextAlign.center),
       TextButton(onPressed:()=>unawaited(_reload()),
         child:const AppGradientActionLabel('Try again')),
@@ -366,7 +366,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
           (name:_places[m.id]!,when:MaterialLocalizations.of(context).formatMediumDate(m.publishedAt.toLocal()),
             bytes:_images[m.id],open:()=>unawaited(_open(m)))];
       final active=_extraPlaces.where((r)=>r.expiresAt.isAfter(DateTime.now())).toList();
-      if(momentRows.isEmpty&&active.isEmpty&&(!_extraEnabled||!_extraLoading)&&!_extraError)
+      if(momentRows.isEmpty&&active.isEmpty&&!_loading&&_error==null&&(!_extraEnabled||!_extraLoading)&&!_extraError)
         return const Padding(padding:EdgeInsets.all(22),
           child:Text('No shared places yet',textAlign:TextAlign.center,style:AppTypography.bodyMuted));
       return Column(children:[
@@ -376,8 +376,10 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
             _placeSection(section,[
               for(final r in active)if(r.section==section)
                 (name:r.label,when:r.detail,bytes:null,open:()=>unawaited(r.open()))]),
-        if(_extraEnabled&&_extraLoading)const Padding(padding:EdgeInsets.all(12),
+        if(_loading||(_extraEnabled&&_extraLoading))const Padding(padding:EdgeInsets.all(12),
           child:CircularProgressIndicator(color:AppColors.primaryEnd)),
+        if(_error!=null)TextButton(onPressed:()=>unawaited(_reload()),
+          child:const AppGradientActionLabel('Moment places unavailable · Retry')),
         if(_extraError)TextButton(onPressed:()=>unawaited(_reloadExtraPlaces()),
           child:const AppGradientActionLabel('Some places unavailable · Retry')),
       ]);

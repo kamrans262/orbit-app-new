@@ -42,6 +42,10 @@ class FakeSosVault extends OrbitSosPendingVault {
   Future<void> clear() async {saved=null;}
 }
 void main(){
+  test('Profile SOS matching uses an authorized initiator ID, never a display name',(){
+    expect(OrbitSosIncident.fromJson(sosRecord()).initiatorId,isNull);
+    expect(OrbitSosIncident.fromJson({...sosRecord(),'initiator_id':'owner-1'}).initiatorId,'owner-1');
+  });
   test('M16 never mistakes provider acceptance for responder acknowledgement',(){
     final event=OrbitSosIncident.fromJson(sosRecord());
     expect(event.serverAccepted,true);
