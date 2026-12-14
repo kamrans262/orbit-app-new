@@ -31,6 +31,27 @@ class MainActivity : FlutterActivity() {
                 result.success(!key.isNullOrEmpty() && key!="NO_GOOGLE_MAPS_ANDROID_KEY_CONFIGURED" &&
                     !key.contains("\${"))
             }
+        // The chat header requests a city/region only from an authorized coarse projection.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"orbit/location_label")
+            .setMethodCallHandler { call,result ->
+                if(call.method!="locality"){result.notImplemented();return@setMethodCallHandler}
+                val lat=call.argument<Double>("latitude")
+                val lng=call.argument<Double>("longitude")
+                if(lat==null||lng==null||!lat.isFinite()||!lng.isFinite()||
+                    lat !in -90.0..90.0||lng !in -180.0..180.0){
+                    result.success(null);return@setMethodCallHandler
+                }
+                Thread {
+                    val label=try{
+                        @Suppress("DEPRECATION")
+                        val place=if(android.location.Geocoder.isPresent())
+                            android.location.Geocoder(this,java.util.Locale.getDefault())
+                                .getFromLocation(lat,lng,1)?.firstOrNull() else null
+                        place?.locality ?: place?.adminArea ?: place?.countryName
+                    }catch(_:Exception){null}
+                    runOnUiThread {result.success(label)}
+                }.start()
+            }
         // Fixed Google Places endpoint: never pass the bundled credential to Dart.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"orbit/places")
             .setMethodCallHandler { call,result ->

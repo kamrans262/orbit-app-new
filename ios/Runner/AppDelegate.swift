@@ -1,5 +1,6 @@
 import Flutter
 import GoogleMaps
+import CoreLocation
 import UIKit
 import Darwin
 import AVFoundation
@@ -44,6 +45,23 @@ import workmanager_apple
       channel.setMethodCallHandler { [weak self] call,result in
         if call.method == "configured" { result(self?.mapsKeyConfigured ?? false) }
         else { result(FlutterMethodNotImplemented) }
+      }
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OrbitLocationLabel") {
+      let channel=FlutterMethodChannel(name:"orbit/location_label",binaryMessenger:registrar.messenger())
+      channel.setMethodCallHandler { call,result in
+        guard call.method=="locality" else {result(FlutterMethodNotImplemented);return}
+        guard let args=call.arguments as? [String:Any],
+              let lat=args["latitude"] as? Double,let lng=args["longitude"] as? Double,
+              lat.isFinite,lng.isFinite,(-90.0...90.0).contains(lat),(-180.0...180.0).contains(lng) else {result(nil);return}
+        let geocoder=CLGeocoder()
+        // Locality only: no street, postcode, house number or coordinates in the label.
+        geocoder.reverseGeocodeLocation(CLLocation(latitude:lat,longitude:lng)) { [geocoder] places,error in
+          _ = geocoder
+          let place=places?.first
+          let label=error == nil ? (place?.locality ?? place?.administrativeArea ?? place?.country) : nil
+          DispatchQueue.main.async {result(label)}
+        }
       }
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OrbitPlaces") {
