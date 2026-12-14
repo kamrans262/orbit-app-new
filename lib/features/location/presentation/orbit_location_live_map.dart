@@ -46,8 +46,9 @@ abstract final class OrbitMapProvider {
 class OrbitLocationLiveMap extends StatefulWidget {
   const OrbitLocationLiveMap({super.key,this.repository,this.permissions,
     this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged,this.focusUserId,
-    this.friendAvatarMediaIds=const {}});
+    this.friendAvatarMediaIds=const {},this.circleId});
   final String? focusUserId;
+  final String? circleId;
   // Independently authorized friend profile photos; never create a photo grant.
   final Map<String,String> friendAvatarMediaIds;
   final OrbitLocationRepository? repository;
@@ -194,7 +195,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       }
       final cap=await _repo.capabilities();
       final shares=await _repo.shares();
-      final snapshot=await _repo.map();
+      final snapshot=await _repo.map(circleId:widget.circleId);
       if(!mounted||serial!=_epoch||!_foreground)return;
       setState((){
         _cap=cap;_shares=shares;_snapshot=snapshot;

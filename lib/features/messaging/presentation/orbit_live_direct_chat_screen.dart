@@ -242,8 +242,9 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     if(_thread==null && mounted)setState(()=>_loading=true);
     try {
       final owner=await _api.owner;
-      final thread=await _api.direct(widget.peerId);
-      final ready=await _messenger.secureReady();
+      final loaded=await Future.wait<Object>([_api.direct(widget.peerId),_messenger.secureReady()]);
+      final thread=loaded[0] as OrbitConversation;
+      final ready=loaded[1] as bool;
       List<DirectChatMessage> next=const [];
       if(ready){
         if(_relayWasOffline){await _messenger.stopRelay();_relayWasOffline=false;_lastOutboxRetry=null;}
@@ -592,7 +593,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       final cap=await _location.capabilities();
       if(!mounted)return;
       if(!cap.global.allowsAudience('person')){
-        notice('Turn off Ghost Mode, enable location sharing and choose Friends or Selected People in Privacy Settings.');
+        notice('Turn off Ghost Mode, enable location sharing and choose Friends, Selected People or Everyone in Privacy Settings.');
         return;
       }
       final confirmed=await showOrbitCircleConfirmation(context:context,

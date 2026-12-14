@@ -68,6 +68,8 @@ class GroupChatScreen extends StatefulWidget {
     this.onSendMessage,
     this.onSendReply,
     this.onSendMedia,
+    this.onShareLocation,
+    this.onOpenSharedLocation,
     this.onLoadOlder,
     this.hasMoreOlder = false,
     this.onReactionChanged,
@@ -180,6 +182,8 @@ class GroupChatScreen extends StatefulWidget {
   final SendGroupMessageCallback? onSendMessage;
   final SendGroupReplyCallback? onSendReply;
   final SendGroupMediaCallback? onSendMedia;
+  final VoidCallback? onShareLocation;
+  final ValueChanged<GroupChatMessage>? onOpenSharedLocation;
   final LoadOlderMessagesCallback? onLoadOlder;
   final bool hasMoreOlder;
   final ReactionChangedCallback? onReactionChanged;
@@ -751,6 +755,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 onPickSticker: _pickSticker,
                 onRecordVoice:_recordVoice,
                 onPickVideo:_pickVideo,
+                 onShareLocation:widget.onShareLocation,
                 enabled: !widget.liveMode || widget.encryptedTransportReady,
               ),
             ),
@@ -879,6 +884,12 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Widget _buildMessage(GroupChatMessage message) {
+    if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
+      return Align(alignment:message.isMine?Alignment.centerRight:Alignment.centerLeft,
+        child:OutlinedButton.icon(onPressed:()=>widget.onOpenSharedLocation!(message),
+          icon:const Icon(Icons.location_on_outlined,color:Color(0xFF7C3AED)),
+          label:const Text('Shared location · View map')));
+    }
     final sticker=OrbitChatSticker.tryParse(message.text);
     if(sticker!=null){
       return Padding(

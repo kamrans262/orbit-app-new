@@ -26,6 +26,11 @@ import 'orbit_live_typing_runtime.dart';
 import '../../realtime/data/orbit_realtime_contract.dart';
 import 'orbit_private_chat_video_viewer.dart';
 import 'orbit_messaging_conversation_actions.dart';
+import '../../location/data/orbit_location_repository.dart';
+import '../../location/data/orbit_location_permission_service.dart';
+import '../../location/data/orbit_location_models.dart';
+import '../../location/presentation/orbit_location_live_map.dart';
+import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 
 /// Wraps the APPROVED GroupChatScreen with live M5 Circle roles and M13
 /// ciphertext mailbox. No generated participants or fake media messages.
@@ -49,6 +54,9 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   final OrbitMessagingMediaBridge _media=OrbitMessagingMediaBridge();
   final Map<String,OrbitEncryptedChatMedia> _videoManifests={};
   bool _recoveringMedia=false;
+  bool _sharingLocation=false;
+  final _location=OrbitLocationRepository();
+  bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   bool _syncing=false,_syncAgain=false,_openingVideo=false;
   int _activeMediaSends=0;
   DateTime? _lastMediaRecovery;
@@ -84,7 +92,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         final next=ids.length;
         if(mounted&&_typingCount!=next)setState(()=>_typingCount=next);
       })..start();
-    _timer=Timer.periodic(const Duration(seconds:25),(_){
+    _timer=Timer.periodic(const Duration(seconds:8),(_){
       if(!mounted || ModalRoute.of(context)?.isCurrent!=true ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
       final realtime=OrbitRealtimeRuntime.instance;
@@ -208,21 +216,28 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     if(mounted&&published)unawaited(_load());
   }
 
+  Future<List<GroupParticipant>> _loadParticipants() async {
+    final people=<GroupParticipant>[];
+    for(var page=1;page<=10;page++){
+      final result=await _circles.members(widget.circleId,page:page);
+      people.addAll(result.items.map((m)=>GroupParticipant(
+        id:m.id,name:m.name,avatarPath:null,avatarMediaId:m.avatarMediaId)));
+      if(!result.hasMore)break;
+    }
+    return people;
+  }
+
   Future<void> _sync() async {
     final epoch=++_epoch;
     if(_thread==null && mounted)setState(()=>_loading=true);
     try{
       final owner=await _api.owner;
-      final conversation=await _api.circle(widget.circleId);
-      final people=<GroupParticipant>[];
-      for(var page=1;page<=10;page++){
-        final result=await _circles.members(widget.circleId,page:page);
-        people.addAll(result.items.map((m)=>GroupParticipant(
-          id:m.id,name:m.name,avatarPath:null,avatarMediaId:m.avatarMediaId)));
-        if(!result.hasMore)break;
-      }
+      final loaded=await Future.wait<Object>([
+        _api.circle(widget.circleId),_loadParticipants(),_messenger.secureReady()]);
+      final conversation=loaded[0] as OrbitConversation;
+      final people=loaded[1] as List<GroupParticipant>;
+      final ready=loaded[2] as bool;
       final names={for(final item in people)item.id:item.name};
-      final ready=await _messenger.secureReady();
       List<GroupChatMessage> next=const [];
       if(ready){
         final history=await _messenger.refresh(conversation);
@@ -287,7 +302,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       entry.senderId==owner && !entry.id.startsWith('local-') &&
       entry.kind!='reaction').toList()
       ..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
-    for(final entry in recent.take(5)){
+    await Future.wait(recent.take(5).map((entry) async {
       try{
         final receipt=await _api.receipts(thread.id,entry.id);
         final ids=receipt['read_recipient_ids'];
@@ -300,7 +315,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       }catch(_){
         // An unavailable receipt never proves delivery or reading.
       }
-    }
+    }));
     final loaded=<GroupChatMessage>[];
     for(final entry in history){
       if(entry.kind=='reaction')continue;
@@ -517,6 +532,60 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
     }
   }
 
+  Future<void> _shareLocation() async {
+    final thread=_thread,owner=_owner;
+    if(_sharingLocation||thread==null||owner==null||!_cryptoReady)return;
+    _sharingLocation=true;
+    OrbitLocationShare? created;
+    bool sampleAccepted=false;
+    void notice(String text){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));
+    }
+    try{
+      final cap=await _location.capabilities();
+      if(!mounted)return;
+      if(!cap.global.allowsAudience('circle')){
+        notice('Turn off Ghost Mode, enable location sharing and choose My Circle or Everyone in Privacy Settings.');
+        return;
+      }
+      final confirmed=await showOrbitCircleConfirmation(context:context,
+        title:'Share your location',
+        description:'Share your approximate location with authorized members of ${widget.circleName} only, for up to one hour. Location is visible only while fresh and authorized. You can stop sharing in Orbit.',
+        confirmLabel:'Share location');
+      if(!confirmed||!mounted||!_foreground)return;
+      const gps=OrbitLocationPermissionService();
+      if(!await gps.granted(request:true)){
+        notice('Allow device location to share your location.');return;
+      }
+      final position=await gps.current();
+      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      created=await _location.create(audienceType:'circle',audienceId:widget.circleId,
+        precision:'approximate',duration:'one_hour');
+      if(!mounted||!_foreground||await _api.owner!=owner)throw const FormatException('Location sharing interrupted.');
+      sampleAccepted=await _location.sample(latitude:position.latitude,longitude:position.longitude,
+        accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
+      if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
+      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      final result=await _messenger.sendText(thread,'orbit:location-share:v1');
+      if(result.queued){notice('Location shared; encrypted chat notification queued.');}
+      else if(result.accepted){notice('Location shared.');}
+      else{notice('Location shared, but chat notification was not confirmed.');}
+      if(mounted)unawaited(_load());
+    }catch(_){
+      if(created!=null&&!sampleAccepted){
+        try{if(await _api.owner==owner)await _location.revoke(created.id);}catch(_){}
+      }
+      notice(sampleAccepted?'Location shared, but chat notification was not confirmed.':'Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+    }finally{_sharingLocation=false;}
+  }
+
+  void _openSharedLocation(GroupChatMessage message){
+    Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+      builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Shared location')),
+        body:OrbitLocationLiveMap(circleId:widget.circleId,
+          focusUserId:message.isMine?null:message.senderId))));
+  }
+
   Future<void> _react(String messageId,String? selected,
       Map<String,int> counts) async {
     final thread=_thread;
@@ -571,6 +640,8 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       :null,
     onVideoCall:_videoUnavailable,
     onSendMessage:_send,
+    onShareLocation:()=>unawaited(_shareLocation()),
+    onOpenSharedLocation:_openSharedLocation,
     onSendReply:_sendReply,
     onSendMedia:_sendAttachment,
     onMessageReactionChanged:_react,
