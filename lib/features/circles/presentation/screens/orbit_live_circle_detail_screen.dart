@@ -5,6 +5,7 @@ import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../../core/formatting/orbit_display_labels.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -143,7 +144,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
         if (OrbitPresenceRollout.enabled) {
           OrbitPresenceRuntime.instance.unwatch(widget.circleId);
         }
-        _error='Circle access could not be verified. Reconnect or return to My Circles.';
+        _error='Circle unavailable. Reconnect and retry.';
         _loading=false;
       });
     } finally {
@@ -296,7 +297,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
                   }
                 }catch(_){
                   if(mounted)ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content:Text('Messaging permission could not be changed. Check global privacy and Circle membership.')));
+                    const SnackBar(content:Text('Could not change messaging. Check privacy settings.')));
                 }
               },
             ),
@@ -306,7 +307,7 @@ class _OrbitLiveCircleDetailScreenState extends State<OrbitLiveCircleDetailScree
             leadingIcon: Icons.shield_outlined,
             iconBackgroundColor: const Color(0xFFF2EAFE),
             leadingIconColor: AppColors.primaryEnd,
-            title: 'Role: ${member.role.toUpperCase()}',
+            title: 'Role: ${OrbitDisplayLabels.status(member.role)}',
           ),
           const SizedBox(height: 10),
           AppActionRow(

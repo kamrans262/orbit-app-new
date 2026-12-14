@@ -11,6 +11,7 @@ import '../../../../core/widgets/app_primary_button.dart';
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../data/orbit_plan_repository.dart';
 import '../../domain/orbit_plan_models.dart';
+import '../../../../core/formatting/orbit_display_labels.dart';
 
 class OrbitLivePlanDetailScreen extends StatefulWidget {
   const OrbitLivePlanDetailScreen({super.key,required this.planId,this.repository,this.identity});
@@ -71,7 +72,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
       }
       if(mounted&&serial==_epoch)setState((){
         _loading=false;_plan=null;_offline=false;
-        _error='This Plan is unavailable or your access has changed.';
+        _error='Plan unavailable.';
       });
     }
   }
@@ -84,7 +85,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
       if(mounted)await _load();
     }catch(_){
       if(mounted){
-        setState(()=>_error='The action was not confirmed. Please refresh and retry.');
+        setState(()=>_error='Could not save. Refresh and retry.');
         await _load();
         if(mounted)ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content:Text('Action not confirmed. Plan refreshed.')));
@@ -155,7 +156,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
           ]))
           :RefreshIndicator(onRefresh:()=>_load(pull:true),child:ListView(physics:const AlwaysScrollableScrollPhysics(),children:[
             if(_offline)Padding(padding:const EdgeInsets.only(bottom:12),
-              child:Text('Offline — last verified, read-only. Reconnect to confirm current permissions.',
+              child:Text('Offline · Read only. Reconnect to update.',
                 style:AppTypography.bodyMuted)),
             Container(padding:const EdgeInsets.all(20),
               decoration:BoxDecoration(color:Colors.white,
@@ -195,7 +196,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
             else for(final person in p.participants)
               ListTile(contentPadding:EdgeInsets.zero,
                 title:Text(person.name,style:AppTypography.body),
-                subtitle:Text(person.state,style:AppTypography.bodyMuted),
+                subtitle:Text(OrbitDisplayLabels.status(person.state),style:AppTypography.bodyMuted),
                 leading:const Icon(Icons.account_circle_outlined,
                   color:AppColors.primaryEnd)),
             const SizedBox(height:18),

@@ -1,5 +1,6 @@
 import '../../../profile/presentation/widgets/orbit_authorized_avatar_image.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/formatting/orbit_display_labels.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../app/theme/app_typography.dart';
@@ -144,7 +145,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Response confirmed by the SOS service.'),
+              content: Text('Response confirmed.'),
             ),
           );
         }
@@ -307,7 +308,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                 Text(
                   isPreview
                       ? 'Preview only — no SOS was sent'
-                      : 'SOS registered with Orbit',
+                      : 'SOS registered',
                   style: const TextStyle(
                     fontFamily: AppTypography.fontFamily,
                     fontSize: 14,
@@ -318,8 +319,8 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                 const SizedBox(height: 5),
                 Text(
                   isPreview
-                      ? 'This is a UI preview. Alerts, recording, location sharing and responder notifications are not active.'
-                      : '${session.circleName}  •  ${session.status}',
+                      ? 'Preview only. No alerts, recording or location sharing.'
+                      : '${session.circleName}  •  ${OrbitDisplayLabels.status(session.status)}',
                   style: const TextStyle(
                     fontFamily: AppTypography.fontFamily,
                     fontSize: 12,
@@ -382,7 +383,7 @@ class _SosResponderMapScreenState extends State<SosResponderMapScreen> {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        'Locations and map pins are displayed only when provided by the authorized SOS service.',
+                        'Only shared locations are shown.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontFamily: AppTypography.fontFamily,

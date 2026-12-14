@@ -21,6 +21,7 @@ import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import '../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../profile/presentation/screens/orbit_preferences_screens.dart';
 import '../data/orbit_location_models.dart';
+import '../../../core/formatting/orbit_display_labels.dart';
 import '../data/orbit_location_permission_service.dart';
 import '../data/orbit_location_repository.dart';
 import '../data/orbit_m10_rollout.dart';
@@ -510,12 +511,12 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   Future<void> _stop() async{
     final approved=await showOrbitCircleConfirmation(context:context,
       title:'Stop sharing location?',
-      description:'Revoke all active person and Circle grants and stop GPS updates on this device.',
+      description:'Stop all active location shares and updates?',
       confirmLabel:'Stop sharing',destructive:true);
     if(!approved||!mounted)return;
     _locations?.cancel();_locations=null;
     try{await _repo.stopAll();}catch(_){
-      if(mounted)setState(()=>_message='Could not confirm revocation. Please reconnect and retry.');
+      if(mounted)setState(()=>_message='Could not stop sharing. Try again.');
     }
     if(mounted)await _refresh();
   }
@@ -525,16 +526,15 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,children:[
         for(final s in _shares.where((x)=>x.active))
           Padding(padding:const EdgeInsets.only(bottom:10),child:
-            OrbitCircleSheetAction(title:'Stop '+(s.audienceType=='everyone'?'Everyone':s.audienceType)+' · '+s.precision+
-              (s.expiresAt==null?' · Manual stop':' · Timed'),
+            OrbitCircleSheetAction(title:'Stop '+OrbitDisplayLabels.audience(s.audienceType)+' · '+OrbitDisplayLabels.duration(s.duration)+' · '+OrbitDisplayLabels.status(s.precision),
               icon:Icons.location_off_outlined,destructive:true,onTap:()async{
                 final accepted=await showOrbitCircleConfirmation(context:sheet,
-                  title:'Revoke sharing?',description:'Stop this location audience now?',
-                  confirmLabel:'Revoke',destructive:true);
+                  title:'Stop sharing?',description:'This audience will no longer see your location.',
+                  confirmLabel:'Stop sharing',destructive:true);
                 if(!accepted)return;
                 try{await _repo.revoke(s.id);}
                 catch(_){if(sheet.mounted)ScaffoldMessenger.of(sheet).showSnackBar(
-                  const SnackBar(content:Text('Unable to confirm revocation.')));return;}
+                  const SnackBar(content:Text('Could not stop sharing. Try again.')));return;}
                 if(sheet.mounted)Navigator.of(sheet).pop();
               })),
       ]));

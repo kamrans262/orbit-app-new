@@ -118,14 +118,14 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
           _selectedPeople..clear()..addAll(pending.inviteeIds);
           _selectedCircles..clear()..addAll(pending.circleIds);
           _frozen=true;
-          _error='A previous submission is not confirmed. Retry it using the same request.';
+          _error='Plan not confirmed. Retry to avoid duplicates.';
         }
         _loading=false;
       });
     }catch(_){
       if(mounted&&serial==_epoch)setState((){
         _loading=false;
-        _error='Plan form could not be verified. Please reconnect and reopen.';
+        _error='Could not load plan. Reconnect and try again.';
       });
     }
   }
@@ -221,7 +221,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
             ' · Circles: '+_selectedCircles.length.toString(),
             style:AppTypography.bodyMuted),
           const SizedBox(height:8),
-          Text('Invitations are delivered only when current privacy and Circle permissions permit.',
+          Text('Invites respect privacy settings.',
             style:AppTypography.bodyMuted),
           const SizedBox(height:20),
           AppPrimaryButton(label:_editing?'Save changes':'Create Plan',
@@ -372,7 +372,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
                 style:AppTypography.smallHeading),
               const SizedBox(height:6),
               if(_friends.isEmpty)
-                Text('No eligible friends loaded.',style:AppTypography.bodyMuted),
+                Text('No friends available.',style:AppTypography.bodyMuted),
               for(final person in _friends)
                 _selectionSurface(CheckboxListTile(
                   title:Text(person.name,style:AppTypography.body),
@@ -394,7 +394,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
                 child:const AppGradientActionLabel('Load more friends')),
               const SizedBox(height:12),
               Text('Invite Circles',style:AppTypography.smallHeading),
-              Text('Recipients must satisfy current Circle consent and privacy rules.',
+              Text('Invites respect Circle privacy settings.',
                 style:AppTypography.bodyMuted),
               for(final circle in _circles)
                 _selectionSurface(CheckboxListTile(title:Text(circle.name,style:AppTypography.body),
@@ -422,7 +422,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
             child:Text(_error!,style:AppTypography.body.copyWith(color:Colors.red))),
           const SizedBox(height:10),
           if(ready)AppPrimaryButton(
-            label:_saving?'Submitting…':_frozen?'Retry same submission':
+            label:_saving?'Submitting…':_frozen?'Retry':
               _editing?'Review changes':'Review & Create',
             enabled:!_saving,onPressed:()=>unawaited(_submit())),
           if(_frozen && !_saving) ...[

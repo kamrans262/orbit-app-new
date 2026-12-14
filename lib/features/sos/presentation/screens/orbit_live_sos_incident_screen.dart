@@ -82,9 +82,9 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
           if(location==null)locationIssue='Location no longer available';
         }on OrbitIdentityException catch(error){
           locationIssue=error.statusCode==401||error.statusCode==403
-            ?'SOS location access could not be verified'
-            :'Could not retrieve SOS location. Reconnect and retry.';
-        }catch(_){locationIssue='SOS location response could not be verified';}
+            ?'Location access unavailable'
+            :'Could not load location. Try again.';
+        }catch(_){locationIssue='Location unavailable';}
       }
       if(!mounted||request!=_epoch ||
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
@@ -108,7 +108,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       if(!mounted||request!=_epoch)return;
       _locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
       setState((){_location=null;_incident=null;_owner=null;_hasAudio=false;
-        _loading=false;_error='SOS status could not be verified. Reconnect and retry.';});
+        _loading=false;_error='Could not check SOS status. Reconnect and retry.';});
     }
   }
 
@@ -213,11 +213,11 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       ?<SosResponderPerson>[
         if(incident.myResponse!=null)SosResponderPerson(id:_owner??'self',name:'You',
           status:incident.myResponse=='acknowledged'?'Acknowledged SOS':
-            incident.status=='active'?'Awaiting your acknowledgement':'SOS closed'),
+            incident.status=='active'?'Awaiting your response':'SOS closed'),
       ]
       :incident.responders.map((r)=>SosResponderPerson(
         id:r.id,name:r.name,status:r.state=='acknowledged'
-          ?'Acknowledged SOS':incident.status=='active'?'Awaiting acknowledgement':'Not acknowledged before closure',
+          ?'Acknowledged SOS':incident.status=='active'?'Awaiting response':'No response before closure',
       )).toList(growable:false);
     return SosResponderSession(id:incident.id,serverConfirmed:incident.serverAccepted,
       originatorName:incident.role=='initiator'?'You':incident.initiatorName,
@@ -225,8 +225,8 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       responders:records,isOriginator:incident.role=='initiator',
       deliveryLabel:incident.deliveryDescription,
       recordingLabel:incident.role=='initiator'?(_recording?'Recording audio on this device (up to 10 seconds)':_audioStatus??(_hasAudio?'Recording saved privately on this device':incident.recordingConsented?'Recording not available on this device':'Not recording')):'No audio shared with responders',
-      locationLabel:_location!=null ?'Last shared location verified by SOS service'
-        :incident.locationActive?(_locationIssue??'SOS location unavailable'):'No active location share');
+      locationLabel:_location!=null ?'Last shared location'
+        :incident.locationActive?(_locationIssue??'SOS location unavailable'):'Location not shared');
   }
 
   @override
@@ -261,7 +261,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
     }
     return SosResponderMapScreen(
       session:_toSession(incident),liveMap:map,
-      mapUnavailableLabel:!incident.locationActive?'No active location share':!_providerReady?'Map provider unavailable':loc==null?(_locationIssue??'SOS location unavailable'):'Location expired',
+      mapUnavailableLabel:!incident.locationActive?'Location not shared':!_providerReady?'Map unavailable':loc==null?(_locationIssue??'SOS location unavailable'):'Location expired',
       recordingControls:incident.role=='initiator'&&(_recording||_hasAudio)?Wrap(spacing:8,children:[
         if(_recording)TextButton(onPressed:()=>_capture?.cancel(),child:const Text('Cancel recording',style:TextStyle(color:Colors.white))),
         if(_hasAudio)TextButton(onPressed:_audioBusy?null:()=>unawaited(_togglePlayback()),child:Text(_playing?'Stop audio':'Play recording',style:const TextStyle(color:Colors.white))),

@@ -803,7 +803,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
           value:_muteVideo,
           activeColor:AppColors.primaryEnd,
           title:Text('Mute video audio',style:AppTypography.body),
-          subtitle:Text('Remove audio from the encrypted video export',
+          subtitle:Text('Remove sound from your video',
             style:AppTypography.bodyMuted),
           onChanged:(value){setState(()=>_muteVideo=value);_checkpoint();},
         ),
@@ -886,7 +886,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
         ),
         if(_canPublish&&_audienceKind=='everyone') ...[
           const SizedBox(height:8),
-          Text('Everyone: all signed-in Orbit users, including future members, can view this Moment. Public media is readable by the Orbit service. Do not include sensitive content.',style:AppTypography.bodyMuted),
+          Text('All Orbit users, including future members, can view this Moment. Orbit can access public media. Avoid sensitive content.',style:AppTypography.bodyMuted),
         ],
         if(_canPublish&&_audienceKind!='everyone') ...[
            const SizedBox(height:8),
@@ -895,14 +895,14 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             maxLength:90,maxLines:1,
             style:AppTypography.body,
             decoration:const InputDecoration(
-              hintText:'Place (optional; entered manually)'),
+              hintText:'Add a place (optional)'),
             onChanged:(_){setState(()=>_locationConsent=false);_checkpoint();},
           ),
           CheckboxListTile(
               value:_locationConsent,
-              title:Text('Include this place for the selected audience',
+              title:Text('Share this place',
                 style:AppTypography.body),
-              subtitle:Text('Optional consent. Orbit does not collect GPS.',
+              subtitle:Text('Only your chosen audience can see it.',
                 style:AppTypography.bodyMuted),
               activeColor:AppColors.primaryEnd,
               contentPadding:EdgeInsets.zero,
@@ -910,7 +910,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                 (value)=>setState(()=>_locationConsent=value==true),
             ),
           if(widget.friends.isNotEmpty && _audienceKind!='only_me') ...[
-            Text('Tag eligible friends (optional)',style:AppTypography.body),
+            Text('Tag friends (optional)',style:AppTypography.body),
             const SizedBox(height:8),
             Wrap(spacing:6,runSpacing:6,
               children:widget.friends.map((friend)=>FilterChip(
@@ -965,7 +965,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
           TextButton(onPressed:()=>unawaited(_submit(privateOnly:true)),
             child:const AppGradientActionLabel('Save privately without publishing')),
         const SizedBox(height:10),
-        AppPrimaryButton(label:'Retake / Back to Camera',onPressed:_back),
+        AppPrimaryButton(label:'Retake',onPressed:_back),
       ]),
     );
   }
@@ -1004,7 +1004,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               child:TextButton.icon(
                 onPressed:_selectPreviousAudience,
                 icon:const Icon(Icons.history_rounded),
-                label:AppGradientActionLabel('Choose previous audience: $_previousAudienceLabel'),
+                label:AppGradientActionLabel('Last audience: $_previousAudienceLabel'),
               ),
             ),
             for(final type in types)
@@ -1133,7 +1133,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
           if (failed)
             AppPrimaryButton(
               key: MomentPublishKeys.retry,
-              label: _waitingToRetry ? 'Please wait before retrying' : (_savedPrivate ? 'Retry Private Save' : 'Retry Publishing'),
+              label: _waitingToRetry ? 'Try again shortly' : (_savedPrivate ? 'Retry Private Save' : 'Retry Publishing'),
                enabled:!_waitingToRetry,
               onPressed: () => unawaited(_submit(privateOnly: _savedPrivate)),
             ),

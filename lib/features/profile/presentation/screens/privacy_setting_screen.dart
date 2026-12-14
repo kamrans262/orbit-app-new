@@ -108,7 +108,7 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                       maxWidth: _maxContentWidth,
                     ),
                     child: AppScreenHeader(
-                      title: 'Privacy Setting',
+                      title: 'Privacy Settings',
                       onBack: widget.onBack,
                       backButtonKey: PrivacySettingKeys.backButton,
                       titleKey: PrivacySettingKeys.title,
@@ -138,7 +138,7 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                         if (_saving) ...<Widget>[
                           const LinearProgressIndicator(minHeight: 2),
                           const SizedBox(height: 12),
-                          const Text('Applying your privacy choice…'),
+                          const Text('Saving…'),
                           const SizedBox(height: 12),
                         ],
                         OrbitDropdownField(
@@ -152,7 +152,7 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                         ),
                         if (_settings.locationVisibility == 'Everyone')
                           const Padding(padding: EdgeInsets.only(top: 6),
-                            child: Text('After you confirm a timed share on the Map, all eligible Orbit users can see your approximate location.',
+                            child: Text('When you share, eligible Orbit users can see your approximate location.',
                               style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 12, color: Color(0xFF64748B)))),
                         const SizedBox(height: _betweenDropdownSections),
                         OrbitDropdownField(
@@ -180,7 +180,7 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
                         ),
                         if (_settings.activityVisibility == 'Everyone')
                           const Padding(padding: EdgeInsets.only(top: 6),
-                            child: Text('Everyone within your explicitly shared activity audiences. Private Check-Ins and Moments are not made public.',
+                            child: Text('Only shared activity is visible. Private posts stay private.',
                               style: TextStyle(fontFamily: AppTypography.fontFamily, fontSize: 12, color: Color(0xFF64748B)))),
                         const SizedBox(height: _betweenDropdownSections),
                         OrbitDropdownField(
@@ -303,7 +303,7 @@ class _PrivacySettingScreenState extends State<PrivacySettingScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Privacy change was not saved. Your previous settings remain active.'),
+        content: Text('Could not save. Previous settings still apply.'),
       ));
     } finally {
       if (mounted) {

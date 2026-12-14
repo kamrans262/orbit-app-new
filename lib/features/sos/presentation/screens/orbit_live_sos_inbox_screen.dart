@@ -50,7 +50,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
       if(mounted && call==_epoch)setState((){_items=data;_loading=false;_error=null;});
     }catch(_){
       if(mounted && call==_epoch)setState((){
-        _items=[];_loading=false;_error='SOS alerts could not be verified. Reconnect and retry.';});
+        _items=[];_loading=false;_error='Could not load SOS alerts. Try again.';});
     }
   }
   Future<void> _open(String id) async {
@@ -93,7 +93,7 @@ WidgetsBinding.instance.addObserver(this);unawaited(_reload());}
                 :_items.isEmpty
                   ?RefreshIndicator(onRefresh:()=>_reload(silent:true),child:CustomScrollView(
                       physics:const AlwaysScrollableScrollPhysics(),slivers:[SliverFillRemaining(hasScrollBody:false,
-                        child:Center(child:Text('No verified SOS alerts.',style:AppTypography.bodyMuted)))]))
+                        child:Center(child:Text('No SOS alerts yet.',style:AppTypography.bodyMuted)))]))
                   :RefreshIndicator(
                       onRefresh:()=>_reload(silent:true),
                       child:ListView.separated(

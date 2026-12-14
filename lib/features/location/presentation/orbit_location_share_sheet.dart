@@ -14,6 +14,7 @@ import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import '../../friends/data/orbit_social_repository.dart';
 import '../../profile/presentation/widgets/orbit_dropdown_field.dart';
 import '../data/orbit_location_models.dart';
+import '../../../core/formatting/orbit_display_labels.dart';
 import '../data/orbit_location_repository.dart';
 
 /// Uses the existing Orbit full-width Circle sheet and standard confirmation.
@@ -81,7 +82,7 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
     }catch(_){
       if(mounted)setState((){
         _friends={};_circles={};_busy=false;
-        _error='Could not verify available friends and Circles. Retry when connected.';
+        _error='Could not load friends. Try again.';
       });
     }
   }
@@ -107,10 +108,10 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
     final confirmed=await showOrbitCircleConfirmation(context:context,
       title:'Confirm location sharing',
       description:(_type=='everyone'
-        ?'All eligible signed-in Orbit users, including strangers, can see your approximate location for '+durationDescription+'. Do not share if you want your whereabouts private. '
-        :'Share '+_precision+' location with '+who+' ('+_type+') for '+durationDescription+'? ')+
-        (_sharePhoto?'Also grant this friend access to your encrypted profile photo. ':'')+
-        'Only you can stop it. Location uploads run while Orbit is foregrounded.',
+        ?'All eligible Orbit users, including strangers, can see your approximate location for '+durationDescription+'. Do not share if you want your whereabouts private. '
+        :'Share your '+_precision+' location with '+who+' for '+durationDescription+'? ')+
+        (_sharePhoto?'Your profile photo will also be shared. ':'')+
+        'You can stop sharing anytime. Updates run while Orbit is open.',
       confirmLabel:'Start sharing');
     if(!confirmed||!mounted)return;
     setState(()=>_creating=true);
@@ -142,8 +143,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
         catch(_){rollbackConfirmed=false;}
       }
       if(mounted)setState(()=>_error=rollbackConfirmed
-          ?'Sharing was not completed. No new grant remains. Check permissions or retry.'
-          :'Could not confirm the share was stopped. Open Sharing and stop it manually.');
+          ?'Could not share location. Check permissions and retry.'
+          :'Sharing may still be active. Open Sharing to stop it.');
     }finally{if(mounted)setState(()=>_creating=false);}
   }
 
@@ -151,14 +152,14 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
   Widget build(BuildContext context) {
     final map=_eligible;
     final names=map.keys.map((id)=>_label(id,map[id]!)).toList();
-    final chosen=map.containsKey(_target)?_label(_target,map[_target]!):'Choose recipient';
+    final chosen=map.containsKey(_target)?_label(_target,map[_target]!):'Choose a recipient';
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,
       children:[
-        const Text('Sharing is off until you confirm. Circle membership alone never grants location.',
+        const Text('Your location is shared only after you confirm.',
           style:TextStyle(fontFamily:AppTypography.fontFamily,fontSize:13,color:AppColors.textMuted)),
         const SizedBox(height:14),
         if(!widget.capabilities.global.canShare)
-          const Text('Allow location in Privacy Settings and turn off Ghost Mode before sharing.',
+          const Text('Enable location sharing and turn off Ghost Mode.',
             style:TextStyle(color:AppColors.textMuted)),
         if(_busy)const Padding(padding:EdgeInsets.all(22),
           child:Center(child:CircularProgressIndicator(color:AppColors.primaryEnd)))
@@ -174,8 +175,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
               if(_duration=='always'&&_type=='circle')_duration='manual';
             })),
           const SizedBox(height:14),
-          if(_type!='everyone')OrbitDropdownField(label:'Select trusted recipient',value:chosen,
-            items:['Choose recipient',...names],onChanged:(value)=>setState((){
+          if(_type!='everyone')OrbitDropdownField(label:'Recipient',value:chosen,
+            items:['Choose a recipient',...names],onChanged:(value)=>setState((){
               _target=map.keys.firstWhere((id)=>_label(id,map[id]!)==value,orElse:()=>'');
             })),
           const SizedBox(height:14),
@@ -183,14 +184,14 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
             items:['Approximate',if(_type!='everyone')'Precise'],onChanged:(v)=>
               setState(()=>_precision=v=='Precise'?'precise':'approximate')),
           const SizedBox(height:14),
-          OrbitDropdownField(label:'Duration',value:_duration,
+          OrbitDropdownField(label:'Duration',value:_duration,itemLabel:OrbitDisplayLabels.duration,
             items:['one_hour','until_tonight',if(_type!='everyone')'manual',if(_type=='person')'always',
               if(_type!='everyone'&&widget.capabilities.untilLeaving)'until_leaving'],
             onChanged:(v)=>setState(()=>_duration=v)),
           const SizedBox(height:14),
           if(_type=='person' && _photoAvailable)...[
             Row(children:[
-              const Expanded(child:Text('Share my encrypted profile photo with this friend',
+              const Expanded(child:Text('Share profile photo',
                 style:TextStyle(fontFamily:AppTypography.fontFamily,
                   fontSize:13,color:AppColors.textMuted))),
               CircleSettingToggle(value:_sharePhoto,
@@ -200,12 +201,12 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
             const SizedBox(height:14),
           ],
           if(_duration=='until_leaving')
-            const Text('Until leaving uses an approved 250m radius and reliable outside observations.',
+            const Text('Sharing stops when you leave the 250 m area.',
               style:TextStyle(color:AppColors.textMuted)),
           if(_error!=null)Padding(padding:const EdgeInsets.symmetric(vertical:10),
             child:Text(_error!,style:const TextStyle(color:AppColors.textMuted))),
           const SizedBox(height:14),
-          AppPrimaryButton(label:_creating?'Saving…':'Review & Share',
+          AppPrimaryButton(label:_creating?'Sharing…':'Review & Share',
             enabled:!_creating&&widget.capabilities.global.canShare&&map.containsKey(_target),
             onPressed:()=>_submit()),
         ],

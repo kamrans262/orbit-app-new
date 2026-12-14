@@ -122,7 +122,7 @@ class _OrbitPersonScreenState extends State<OrbitPersonScreen> {
 
   void _futureFeature(String feature) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('$feature will be available when its secured module is enabled. No data was shared.'),
+      content: Text('$feature is unavailable right now.'),
     ));
   }
 

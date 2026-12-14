@@ -117,7 +117,7 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
       if(!focused)setState(_clear);
     },
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      AppTextField(label:'Location / meeting place',controller:widget.controller,
+      AppTextField(label:'Location',controller:widget.controller,
         enabled:widget.enabled,showOutline:true,hintText:'Search or enter a place',
         inputFormatters:[LengthLimitingTextInputFormatter(160)],onChanged:_changed),
       if(_focused&&widget.enabled&&(_loading||_failed||_searched))...[
@@ -132,8 +132,8 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
                 strokeWidth:2,color:AppColors.primaryEnd))),
             if(_failed||(_searched&&_suggestions.isEmpty))
               Padding(padding:const EdgeInsets.all(14),child:Text(
-                _failed?'Place suggestions unavailable. You can still enter a location manually.'
-                  :'No matching places. You can enter a location manually.',
+                _failed?'Search unavailable. Enter a place manually.'
+                  :'No matches. Enter a place manually.',
                 style:AppTypography.bodyMuted)),
             for(final label in _suggestions)
               ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),

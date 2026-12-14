@@ -240,19 +240,19 @@ class OrbitMessagingSecurityException extends OrbitIdentityException {
 }
 
 /// Safe user-facing send errors: never print HTTP response bodies or cryptographic state.
-String orbitMessagingSendError(Object error,{String fallback='Encrypted message was not confirmed as sent.'}) {
+String orbitMessagingSendError(Object error,{String fallback='Message not sent. Try again.'}) {
   if(error is OrbitMessagingSecurityException)return error.message;
   if(error is OrbitIdentityException){
     switch(error.statusCode){
       case 401:return 'Sign in again before sending.';
-      case 403:return 'Messaging permission denied. Check your privacy and account settings.';
+      case 403:return 'Check your messaging privacy settings.';
       case 404:return 'Conversation or recipient is unavailable.';
-      case 409:return 'Recipient keys or Circle permissions changed. Reopen the chat and retry.';
-      case 422:return 'The server rejected the encrypted message (422).';
-      case 429:return 'Too many messaging requests. Try again shortly.';
-      case 503:return 'Secure messaging service unavailable (503).';
-      case null:return 'Connection interrupted. Check your internet and retry.';
-      default:return 'Encrypted send failed (HTTP ${error.statusCode}).';
+      case 409:return 'Chat access changed. Reopen and retry.';
+      case 422:return 'Message could not be sent.';
+      case 429:return 'Try again shortly.';
+      case 503:return 'Messaging unavailable. Try again.';
+      case null:return 'Check your connection and retry.';
+      default:return 'Message not sent. Try again.';
     }
   }
   return fallback;

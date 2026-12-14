@@ -57,14 +57,14 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
       if(mounted&&call==_epoch&&await _repo.owner()==owner)setState((){
         _contacts=items;_friendNames=names;_owner=owner;_loading=false;});
     }catch(_){if(mounted&&call==_epoch)setState((){
-      _contacts=[];_friendNames={};_loading=false;_error='Trusted contacts cannot be verified right now.';});}
+      _contacts=[];_friendNames={};_loading=false;_error='Could not load contacts.';});}
   }
   Future<void> _mutate(Future<void> Function() work) async {
     if(_busy)return;
     setState(()=>_busy=true);
     try{await work();if(mounted)await _load();}
     catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content:Text('The SOS service did not confirm this change. Try again.')));}
+      content:Text('Could not save. Try again.')));}
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _chooseFriend() async {
@@ -77,7 +77,7 @@ class _OrbitLiveSosContactsScreenState extends State<OrbitLiveSosContactsScreen>
         if(!result.hasMore)break;
       }
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content:Text('Connect to Orbit to verify available friends.')));return;}
+      content:Text('Reconnect to load friends.')));return;}
     if(!mounted)return;
     final existing=_contacts.where((c)=>c.state=='accepted'||c.state=='requested')
         .map((c)=>c.ownerId==_owner?c.recipientId:c.ownerId).toSet();

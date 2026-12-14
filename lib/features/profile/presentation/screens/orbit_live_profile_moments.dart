@@ -143,7 +143,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
 
   void _placeError(){
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content:Text('This place is no longer available. Refresh Places.')));
+      content:Text('Place unavailable. Refresh to try again.')));
   }
 
   Future<List<_ProfilePlace>> _planPlaces(String profile,String owner) async {
@@ -213,7 +213,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       if(location==null||!location.expiresAt.isAfter(DateTime.now()))continue;
       final limit=DateTime.now().add(const Duration(seconds:15));
       result.add(_ProfilePlace('Active SOS location','SOS location',
-        'Active · Authorized responders only',location.expiresAt.isBefore(limit)?location.expiresAt:limit,()async{
+        'Active · Responders only',location.expiresAt.isBefore(limit)?location.expiresAt:limit,()async{
           try{
             if(!await _sameOwner(owner,profile))return;
             final fresh=await _sos.incident(incident.id);
@@ -379,9 +379,9 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
         if(_loading||(_extraEnabled&&_extraLoading))const Padding(padding:EdgeInsets.all(12),
           child:CircularProgressIndicator(color:AppColors.primaryEnd)),
         if(_error!=null)TextButton(onPressed:()=>unawaited(_reload()),
-          child:const AppGradientActionLabel('Moment places unavailable · Retry')),
+          child:const AppGradientActionLabel('Retry Moment places')),
         if(_extraError)TextButton(onPressed:()=>unawaited(_reloadExtraPlaces()),
-          child:const AppGradientActionLabel('Some places unavailable · Retry')),
+          child:const AppGradientActionLabel('Retry places')),
       ]);
     }
     if(_authorized.isEmpty)return const Padding(

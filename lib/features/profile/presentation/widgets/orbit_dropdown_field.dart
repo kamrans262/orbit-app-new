@@ -9,6 +9,7 @@ class OrbitDropdownField extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.fieldKey,
+    this.itemLabel,
     super.key,
   });
 
@@ -21,6 +22,7 @@ class OrbitDropdownField extends StatelessWidget {
   final List<String> items;
   final ValueChanged<String> onChanged;
   final Key? fieldKey;
+  final String Function(String)? itemLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +78,7 @@ class OrbitDropdownField extends StatelessWidget {
                   DropdownMenuItem<String>(
                     value: item,
                     child: Text(
-                      item,
+                      itemLabel?.call(item) ?? item,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
