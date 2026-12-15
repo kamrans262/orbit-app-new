@@ -25,6 +25,7 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
   int _serial=0;
   bool _focused=false,_loading=false,_failed=false,_searched=false,_selecting=false;
   String _last='';
+  String _provider='google';
   List<String> _suggestions=const [];
 
   @override
@@ -67,9 +68,12 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
       if(!mounted||serial!=_serial||!_focused||!widget.enabled)return;
       setState(()=>_loading=true);
       try{
-        final rows=await (widget.search??const OrbitPlaceAutocomplete().search)(query);
+        final custom=widget.search;
+        final result=custom==null
+          ?await const OrbitPlaceAutocomplete().searchWithProvider(query)
+          :(labels:await custom(query),provider:'google');
         if(!mounted||serial!=_serial||!_focused||!widget.enabled)return;
-        setState((){_suggestions=rows;_loading=false;_searched=true;});
+        setState((){_suggestions=result.labels;_provider=result.provider;_loading=false;_searched=true;});
       }catch(error){
         // Debug-only diagnostic: never log the query, response, credential,
         // exception message, or platform details.
@@ -141,9 +145,9 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
                 title:Text(label,style:AppTypography.body),
                 onTap:()=>_select(label)),
             if(_suggestions.isNotEmpty)
-              const Padding(padding:EdgeInsets.fromLTRB(16,4,16,10),
-                child:Align(alignment:Alignment.centerRight,child:Text('Google Maps',
-                  style:TextStyle(fontFamily:AppTypography.fontFamily,fontSize:12,
+              Padding(padding:const EdgeInsets.fromLTRB(16,4,16,10),
+                child:Align(alignment:Alignment.centerRight,child:Text(_provider=='apple'?'Apple Maps':'Google Maps',
+                  style:const TextStyle(fontFamily:AppTypography.fontFamily,fontSize:12,
                     color:Color(0xFF5E5E5),fontWeight:FontWeight.w400)))),
           ])),
       ],
