@@ -40,10 +40,11 @@ class OrbitProfileSettingsRepository {
           deviceId:device.id,privateKey:device.privateKey,
           publicKey:device.publicKey,
           maxPlainBytes:OrbitMediaFormat.imageLimit);
-        if(identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn());
       } catch (_) {
         // No public URL fallback. A missing envelope / disabled media
         // cannot reveal or fabricate an owner's profile image.
+      } finally {
+        if(identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn());
       }
     }
     return data;
