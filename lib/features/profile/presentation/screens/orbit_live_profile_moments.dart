@@ -175,6 +175,34 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
     return result;
   }
 
+  /// The Orbit Map and direct-chat share actions use the same M10 grant.
+  /// Never manufacture two rows or infer a source from a shared marker.
+  Future<List<_ProfilePlace>> _orbitPlaces(String profile,String owner) async {
+    if(profile==owner)return const [];
+    final snapshot=await _locations.map();
+    final marker=snapshot.focusMarker(profile,Duration.zero);
+    if(marker==null)return const [];
+    final received=DateTime.now();
+    final remaining=120-marker.ageSeconds;
+    final expiry=received.add(Duration(seconds:remaining<15?remaining:15));
+    if(!expiry.isAfter(received))return const [];
+    return [_ProfilePlace('Orbit & Direct Chat locations',
+      marker.displayName??'Shared location',
+      'Shared location · ${marker.freshness}',expiry,()async{
+        try{
+          if(!await _sameOwner(owner,profile))return;
+          final fresh=await _locations.map();
+          if(fresh.focusMarker(profile,Duration.zero)==null||
+              !await _sameOwner(owner,profile)||!mounted){
+            _placeError();return;
+          }
+          await Navigator.of(context).push<void>(MaterialPageRoute(
+            builder:(_)=>Scaffold(appBar:AppBar(title:const Text('Shared location')),
+              body:OrbitLocationLiveMap(focusUserId:profile))));
+        }catch(_){_placeError();}
+      })];
+  }
+
   Future<List<_ProfilePlace>> _circlePlaces(String profile,String owner) async {
     final list=await _circles.list();
     final eligible=list.items.where((c)=>c.lifecycleState=='active'&&c.role!='restricted').take(20);
@@ -245,6 +273,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
       }
       final result=await Future.wait([
         safe(_planPlaces(profile,owner)),safe(_circlePlaces(profile,owner)),safe(_sosPlaces(profile,owner)),
+         safe(_orbitPlaces(profile,owner)),
       ]);
       if(!await _sameOwner(owner,profile)||!mounted||epoch!=_extraEpoch)return;
       final now=DateTime.now();
@@ -371,7 +400,7 @@ class _OrbitLiveProfileMomentsState extends State<OrbitLiveProfileMoments>
           child:Text('No shared places yet',textAlign:TextAlign.center,style:AppTypography.bodyMuted));
       return Column(children:[
         if(momentRows.isNotEmpty)_placeSection('Recently Been',momentRows),
-        for(final section in ['Active SOS location','Circle locations','Plan locations'])
+        for(final section in ['Active SOS location','Orbit & Direct Chat locations','Circle locations','Plan locations'])
           if(active.any((r)=>r.section==section))
             _placeSection(section,[
               for(final r in active)if(r.section==section)
