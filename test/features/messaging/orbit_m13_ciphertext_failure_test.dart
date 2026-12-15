@@ -67,7 +67,9 @@ class _NoPersistenceVault extends OrbitMessagingLocalVault {
 
 void main(){
   test('chat setup errors distinguish identity rotation from privacy denial',(){
-    expect(orbitMessagingOpenError(OrbitIdentityException('Key rotation requires explicit device confirmation.',409),phase:'encryption',fallback:'Unavailable'),contains('identity changed'));
+    expect(orbitMessagingOpenError(OrbitIdentityException('Key rotation requires explicit device confirmation.',409),phase:'encryption',fallback:'Unavailable'),orbitMessagingIdentityChangedMessage);
+    expect(orbitMessagingOpenError(OrbitIdentityException('One-time prekey ID is already bound to another key.',409),phase:'encryption',fallback:'Unavailable'),isNot(orbitMessagingIdentityChangedMessage));
+    expect(orbitMessagingOpenError(OrbitIdentityException('Denied',403),phase:'encryption',fallback:'Unavailable'),isNot(orbitMessagingIdentityChangedMessage));
     expect(orbitMessagingOpenError(OrbitIdentityException('Denied',403),phase:'encryption',fallback:'Unavailable'),contains('device'));
     expect(orbitMessagingOpenError(OrbitIdentityException('Denied',404),phase:'conversation',fallback:'Unavailable'),'Unavailable');
   });
