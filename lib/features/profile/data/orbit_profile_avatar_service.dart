@@ -234,7 +234,11 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
         final delay=error is OrbitIdentityException&&error.statusCode==429
           ?error.retryAfter??const Duration(minutes:1):const Duration(seconds:45);
         _retryNotBefore=DateTime.now().add(delay);
-        debugPrint('Orbit avatar friend sharing failed at $phase: ${error.runtimeType} HTTP ${status??"n/a"}');
+        final missingOwnKey=error is OrbitIdentityException&&status==404&&
+          error.message=='Current device has no avatar key.';
+        debugPrint(missingOwnKey
+          ?'Orbit avatar: current device lacks owner envelope; use an authorized owner device to restore photo access.'
+          :'Orbit avatar friend sharing failed at $phase: ${error.runtimeType} HTTP ${status??"n/a"}');
       }
     }finally{
       _syncing=false;

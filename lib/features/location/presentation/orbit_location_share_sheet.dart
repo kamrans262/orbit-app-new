@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../auth/data/orbit_identity_client.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import '../data/orbit_location_permission_service.dart';
@@ -110,6 +111,8 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
       _=>'until you stop'
     };
     OrbitLocationShare? created;
+    String? owner;
+    bool sampleAccepted=false;
     final confirmed=await showOrbitCircleConfirmation(context:context,
       title:'Confirm location sharing',
       description:(_type=='everyone'
@@ -133,17 +136,41 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
       if(_precision=='precise'&&!await permission.precise()){
         throw const FormatException('Allow precise device location or choose approximate.');
       }
-      if(!mounted)return;
+      owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
+      if(owner==null)throw StateError('Sign in required.');
+      final position=await permission.current();
+      if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!mounted)return;
+      if(!position.latitude.isFinite||!position.longitude.isFinite||
+          !position.accuracy.isFinite||position.accuracy<0||position.accuracy>500){
+        throw const FormatException('Reliable location unavailable.');
+      }
+      if(widget.capabilities.global.activity=='While moving'&&
+          (!position.speed.isFinite||position.speed<1)){
+        setState(()=>_error='Start moving or choose Active in Location Privacy.');
+        return;
+      }
       created=await widget.repository.create(audienceType:_type,audienceId:_target,
         precision:_precision,duration:_duration,timezone:timezone,
         exitRadius:_duration=='until_leaving'?250:null);
+      if(await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!mounted)
+        throw StateError('Sharing interrupted.');
+      sampleAccepted=await widget.repository.sample(latitude:position.latitude,
+        longitude:position.longitude,accuracy:position.accuracy,
+        observedAt:position.timestamp,speed:position.speed,heading:position.heading);
+      if(!sampleAccepted)throw StateError('Location not accepted.');
       if(_sharePhoto&&_type=='person'){
-        await _avatar.shareWithFriend(created,_target);
+        // Optional photo failure must not revoke a successfully published GPS share.
+        try{await _avatar.shareWithFriend(created,_target);}
+        catch(_){
+          if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:Text('Location shared. Profile photo unavailable.')));
+        }
       }
-      if(mounted)Navigator.of(context).pop(true);
+      if(mounted&&await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner&&mounted)
+        Navigator.of(context).pop(true);
     }catch(_){
       var rollbackConfirmed=true;
-      if(created!=null){
+      if(created!=null&&!sampleAccepted&&owner!=null&&await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner){
         try{await widget.repository.revoke(created.id);}
         catch(_){rollbackConfirmed=false;}
       }

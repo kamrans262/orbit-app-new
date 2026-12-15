@@ -36,10 +36,16 @@ class OrbitLocationShare {
   bool get active=>status=='active'&&(expiresAt==null||expiresAt!.isAfter(DateTime.now().toUtc()));
   factory OrbitLocationShare.fromJson(Map<String,dynamic> j) {
     if(j['id'] is! String||j['audience_id'] is! String)throw const FormatException('Invalid grant.');
+    final rawExpiry=j['expires_at'];
+    // Legacy Laravel SQL timestamps are UTC, never the phone's local time.
+    final expiry=rawExpiry is String?DateTime.tryParse(
+      RegExp(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$').hasMatch(rawExpiry)
+        ?rawExpiry.replaceFirst(' ','T')+'Z':rawExpiry)?.toUtc():null;
+    if(rawExpiry!=null&&expiry==null)throw const FormatException('Invalid location expiry.');
     return OrbitLocationShare(id:j['id'] as String,audienceType:j['audience_type'] as String,
       audienceId:j['audience_id'] as String,precision:j['precision'] as String,
       duration:j['duration'] as String,status:j['status'] as String,
-      expiresAt:DateTime.tryParse(j['expires_at'] as String? ?? '')?.toUtc(),
+      expiresAt:expiry,
       exitRadius:(j['exit_radius_m'] as num?)?.toInt());
   }
 }

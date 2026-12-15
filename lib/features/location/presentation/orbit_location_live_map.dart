@@ -96,6 +96,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   DateTime? _snapshotReceivedAt;
   int _focusGeneration=0;
   bool _friendFocusPending=false,_friendFocusBusy=false;
+  int _mapRevision=0;
+  bool _refreshAgain=false;
   bool? _tabActive;
   @override
   void didChangeDependencies(){
@@ -243,10 +245,12 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
 
   bool get _active => _cap?.global.canShare==true && _shares.any((s)=>s.active);
   Future<void> _refresh({bool silent=false,bool reportFailure=false}) async{
-    if(!OrbitM10Rollout.enabled||_loading||!_foreground)return;
+    if(!OrbitM10Rollout.enabled||!_foreground)return;
+    if(_loading){if(!silent||reportFailure)_refreshAgain=true;return;}
     _loading=true;
     final serial=++_epoch;
     if(!silent&&mounted)setState(()=>_message=null);
+    String phase='account';
     try{
       final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
       if(owner==null||owner.isEmpty)throw const FormatException('Sign in to view Orbits.');
@@ -270,13 +274,25 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         await _clearAnnotations();
         if(mounted)setState((){});
       }
-      final cap=await _repo.capabilities();
-      final shares=await _repo.shares();
+      // Incoming positions are independently authorized. A failure reading
+      // one's own sharing preferences must not hide incoming locations.
+      OrbitLocationCapabilities? cap;
+      List<OrbitLocationShare> shares=const [];
+      try{
+        phase='capabilities';cap=await _repo.capabilities();
+        phase='shares';shares=await _repo.shares();
+      }catch(e){
+        cap=null;shares=const [];
+        debugPrint('Orbit location $phase: ${e.runtimeType} HTTP ${e is OrbitIdentityException?e.statusCode:'n/a'}');
+      }
+      phase='map';
       final snapshot=await _repo.map(circleId:widget.circleId);
       if(!mounted||serial!=_epoch||!_foreground)return;
       setState((){
         _cap=cap;_shares=shares;_snapshot=snapshot;_snapshotReceivedAt=DateTime.now();
+        _message=null;
       });
+      debugPrint('Orbit map authorized markers: ${snapshot.markers.length}');
       widget.onMarkersChanged?.call(snapshot.markers);
       // Never carry one viewer's photo or media id into the next authorized snapshot.
       final mediaIds={for(final m in snapshot.markers)
@@ -295,20 +311,27 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       unawaited(_syncRealtime());
     }catch(e){
       if(!mounted||serial!=_epoch)return;
+      debugPrint('Orbit location $phase: ${e.runtimeType} HTTP ${e is OrbitIdentityException?e.statusCode:'n/a'}');
       // Never keep old position grants after auth/revocation/network failure.
       _locations?.cancel();_locations=null;
       _dropRealtime();
       setState((){
         _cap=null;_shares=const [];_snapshot=null;_snapshotReceivedAt=null;
         // Report only explicit refresh failures; the basemap is independent.
-        if(reportFailure)_message=e is OrbitIdentityException && e.statusCode==404
+        _message=e is OrbitIdentityException && e.statusCode==404
           ? 'Location sharing unavailable.'
           : 'Could not refresh locations. Try again.';
       });
       widget.onMarkersChanged?.call(const []);
       _purgeAvatars();
       await _clearAnnotations();
-    }finally{_loading=false;if(mounted)unawaited(_focusSelectedFriend());}
+    }finally{
+      _loading=false;
+      if(mounted){
+        if(_refreshAgain&&_foreground){_refreshAgain=false;unawaited(_refresh(reportFailure:true));}
+        else unawaited(_focusSelectedFriend());
+      }
+    }
   }
 
   void _purgeAvatars({bool notify=true}) {
@@ -468,15 +491,19 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       // Refresh only existing active grants before the server's 120s TTL expires.
       if(!_gpsFixPending&&(_lastSent==null||DateTime.now().difference(_lastSent!).inSeconds>=40)){
         _gpsFixPending=true;
-        unawaited(_gps.current().then(_sendPosition).catchError((Object _){
-          // No update is claimed on timeout.
+        unawaited(_gps.current().then(_sendPosition).catchError((Object e){
+          debugPrint('Orbit GPS fix unavailable: ${e.runtimeType}');
         }).whenComplete(()=>_gpsFixPending=false));
       }
       if(_locations!=null)return;
       _locations=_gps.foregroundStream().listen((position){
         unawaited(_sendPosition(position));
-      },onError:(Object _){
-        unawaited(_stopAfterPermissionFailure());
+      },onError:(Object e){
+        _locations=null;
+        debugPrint('Orbit GPS stream interrupted: ${e.runtimeType}');
+        // A temporary GPS timeout is not withdrawal of user consent.
+        // Only confirmed permission loss revokes existing shares.
+        unawaited(_gps.granted().then((allowed)async{if(!allowed&&mounted&&_foreground)await _stopAfterPermissionFailure();}).catchError((Object _){}));
       },cancelOnError:true);
     }catch(_){await _stopAfterPermissionFailure();}
   }
@@ -498,7 +525,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     if(p.timestamp.isAfter(now.add(const Duration(seconds:15)))||
        now.difference(p.timestamp)>const Duration(seconds:90))return;
     final sampleEpoch=_epoch;
-    _sending=true;_lastSent=now;
+    _sending=true;
     try {
       // A user switch cannot inherit another account's GPS stream or grants.
       final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
@@ -516,8 +543,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       if(!mounted||!_foreground||sampleEpoch!=_epoch||!_active)return;
       final accepted=await _repo.sample(latitude:p.latitude,longitude:p.longitude,
         accuracy:p.accuracy,observedAt:p.timestamp,heading:p.heading,speed:p.speed);
-      if(!accepted&&mounted)await _refresh();
+      if(accepted){_lastSent=now;debugPrint('Orbit GPS sample accepted');}
+      else if(mounted)await _refresh();
     }on OrbitIdentityException catch(e){
+      debugPrint('Orbit GPS upload rejected: HTTP ${e.statusCode}');
       if(e.statusCode==401||e.statusCode==403||e.statusCode==404||e.statusCode==409){
         _locations?.cancel();_locations=null;
         if(mounted)await _refresh();
@@ -635,7 +664,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         ?Listener(
           onPointerMove:(_){_userMovedCamera=true;},
           child:gl.GoogleMap(
-          key:const Key('orbit_map'),
+          key:ValueKey('orbit_map_$_mapRevision'),
           initialCameraPosition:_lastCamera??const gl.CameraPosition(
             target:gl.LatLng(20,0),zoom:2),
           padding:EdgeInsets.only(bottom:widget.bottomOverlayHeight),
@@ -709,6 +738,9 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           AppCircularIconButton(icon:Icons.refresh_rounded,
             iconGradient:AppColors.primaryGradient,semanticLabel:'Refresh map',
             onPressed:(){
+              // Recreate only on explicit refresh, retaining the current camera.
+              ++_projectSerial;
+              setState((){_map=null;_styleReady=false;_pinGroups=const [];_mapRevision++;});
               unawaited(_checkProvider());
               unawaited(_refresh(reportFailure:true));
             }),

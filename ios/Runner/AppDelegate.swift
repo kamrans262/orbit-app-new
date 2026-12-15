@@ -1,5 +1,6 @@
 import Flutter
 import GoogleMaps
+import FirebaseCore
 import CoreLocation
 import UIKit
 import Darwin
@@ -17,13 +18,24 @@ import workmanager_apple
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Initialize only the verified Orbit Firebase project; never create a
+    // second default app or accept a plist for another bundle/project.
+    if FirebaseApp.app() == nil,
+       let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+       let options = FirebaseOptions(contentsOfFile: path),
+       options.bundleID == Bundle.main.bundleIdentifier,
+       options.projectID == "orbit-app-4cb36" {
+      FirebaseApp.configure(options: options)
+    }
     // Key is injected from ignored ios/Flutter/GoogleMapsSecrets.xcconfig.
     if let key = Bundle.main.object(forInfoDictionaryKey: "OrbitGoogleMapsApiKey")
         as? String,
        !key.isEmpty, !key.contains("$("),
        key != "NO_GOOGLE_MAPS_IOS_KEY_CONFIGURED" {
-      GMSServices.provideAPIKey(key)
-      mapsKeyConfigured=true
+      mapsKeyConfigured=GMSServices.provideAPIKey(key)
+      #if DEBUG
+      NSLog("Orbit Maps SDK local key registration: %@", mapsKeyConfigured ? "accepted" : "rejected")
+      #endif
     }
     WorkmanagerPlugin.registerLaunchHandlers()
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in

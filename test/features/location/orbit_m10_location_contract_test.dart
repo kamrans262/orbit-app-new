@@ -4,6 +4,14 @@ import 'package:orbit_ui/features/location/data/orbit_location_repository.dart';
 import 'package:orbit_ui/features/location/data/orbit_m10_rollout.dart';
 
 void main(){
+  test('timed shares parse legacy UTC SQL and offset timestamps identically',(){
+    final expected=DateTime.utc(2026,12,15,15);
+    for(final expiry in ['2026-12-15 15:00:00','2026-12-15T15:00:00Z','2026-12-15T20:00:00+05:00']){
+      final share=OrbitLocationShare.fromJson({'id':'grant','audience_id':'friend','audience_type':'person','precision':'approximate','duration':'one_hour','status':'active','expires_at':expiry});
+      expect(share.expiresAt,expected);
+    }
+    expect(()=>OrbitLocationShare.fromJson({'id':'grant','audience_id':'friend','audience_type':'person','precision':'approximate','duration':'one_hour','status':'active','expires_at':'invalid'}),throwsFormatException);
+  });
   test('friend focus only uses a matching fresh authorized map marker',(){
     final now=DateTime.utc(2026,12,15);
     final snapshot=OrbitLocationMapSnapshot(markers:[
