@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'orbit_profile_avatar_service.dart';
 import 'dart:io';
 import 'dart:typed_data';
@@ -35,11 +36,13 @@ class OrbitProfileSettingsRepository {
     final id=data['avatar_media_id'];
     if(data['_offline_cached']!=true && id is String && id.isNotEmpty) {
       try {
-        final device=await _identity.trustedMediaDevice();
-        data['_avatar_bytes']=await _media.downloadPhoto(id,
-          deviceId:device.id,privateKey:device.privateKey,
-          publicKey:device.publicKey,
-          maxPlainBytes:OrbitMediaFormat.imageLimit);
+        if(identical(_identity,OrbitIdentityClient.instance)){
+          data['_avatar_bytes']=await OrbitProfileAvatarService.instance.load(id,expectedOwner:data['id'] as String);
+        }else{
+          final device=await _identity.trustedMediaDevice();
+          data['_avatar_bytes']=await _media.downloadPhoto(id,deviceId:device.id,
+            privateKey:device.privateKey,publicKey:device.publicKey,maxPlainBytes:OrbitMediaFormat.imageLimit);
+        }
       } catch (_) {
         // No public URL fallback. A missing envelope / disabled media
         // cannot reveal or fabricate an owner's profile image.
@@ -51,9 +54,19 @@ class OrbitProfileSettingsRepository {
   }
 
   Future<void> saveProfile(String name, String username, {
-    String? bio, String? avatarMediaId,
+    String? bio, String? avatarMediaId, Uint8List? profilePhotoBytes,
   }) async {
-    await _identity.saveProfile(name,username,bio:bio,avatarMediaId:avatarMediaId);
+    final owner=await _identity.currentLocalSocialOwner();
+    if(owner==null)throw OrbitIdentityException('Sign in to edit your profile.',401);
+    String? encoded;
+    if(profilePhotoBytes!=null){
+      final prepared=await compute(OrbitMediaCrypto.preparePhoto,profilePhotoBytes);
+      encoded=base64Encode(prepared.thumbnail);
+    }
+    if(await _identity.currentLocalSocialOwner()!=owner)throw StateError('Profile account changed.');
+    final result=await _identity.saveProfile(name,username,bio:bio,avatarMediaId:avatarMediaId,profilePhotoBase64:encoded);
+    if(encoded!=null&&result['avatar_transport']!='https')throw StateError('Profile photo update not confirmed.');
+    if(encoded!=null&&identical(_identity,OrbitIdentityClient.instance))OrbitProfileAvatarService.instance.clear();
     if(avatarMediaId!=null&&identical(_identity,OrbitIdentityClient.instance))unawaited(OrbitProfileAvatarService.instance.syncOwn(force:true));
   }
 
