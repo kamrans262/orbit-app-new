@@ -239,11 +239,13 @@ class OrbitMessagingSecurityException extends OrbitIdentityException {
   OrbitMessagingSecurityException(super.message,[super.statusCode]);
 }
 
+const orbitMessagingIdentityChangedMessage = 'This device’s encryption identity changed. Restore the previous keys or review device recovery before messaging.';
+
 /// Safe status-only diagnostics; never expose a server response body.
 String orbitMessagingOpenError(Object error,{required String phase,required String fallback}) {
   if(error is OrbitIdentityException){
     if(error.statusCode==409&&error.message=='Key rotation requires explicit device confirmation.'){
-      return 'This device’s encryption identity changed. Restore the previous keys or review device recovery before messaging.';
+      return orbitMessagingIdentityChangedMessage;
     }
     switch(error.statusCode){
       case 401:return 'Your session expired. Sign in again.';
