@@ -251,7 +251,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   }
 
   Future<void> _load() async {
-    if(!mounted||_recoveringDevice)return;
+    if(!mounted||_recoveringDevice||_needsDeviceRecovery)return;
     if(_syncing){_syncAgain=true;return;}
     _syncing=true;
     try{await _sync();}finally{
