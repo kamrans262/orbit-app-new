@@ -1,6 +1,12 @@
 import '../../../realtime/data/orbit_realtime_contract.dart';
 import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
+import 'dart:convert';
+import '../../../friends/data/orbit_social_repository.dart';
+import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
+import '../../../circles/presentation/widgets/orbit_circle_confirmation.dart';
+import '../../../messaging/data/orbit_messaging_coordinator.dart';
+import '../../../profile/data/orbit_profile_avatar_service.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -504,15 +510,115 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       ]));
   }
 
+  bool _sharingMoment=false;
+
   Future<void> _share() async{
-    final item=_current;
-    final wasPaused=_paused;
+    if(_sharingMoment||!mounted)return;
+    _sharingMoment=true;
+    final item=_current,wasPaused=_paused;
     _pause(true);
     try{
-      if(!await widget.repository.remainsAuthorized(item))throw StateError('Not authorized');
-      await Share.share(OrbitMomentLink.create(item.id).toString());
-    }catch(_){if(mounted)_notice('This Moment is no longer shareable.');}
-    finally{if(mounted)_pause(wasPaused);}
+      final owner=await widget.repository.currentUserId();
+      if(owner==null||!await widget.repository.remainsAuthorized(item))throw StateError('Not authorized');
+      final social=OrbitSocialRepository();
+      final friends=<OrbitPerson>[];
+      bool listFailed=false;
+      try{
+        for(var page=1;page<=50;page++){
+          final batch=await social.friends(page:page);
+          for(final friend in batch.items){
+            if(friend.id!=owner&&!friends.any((p)=>p.id==friend.id))friends.add(friend);
+          }
+          if(!batch.hasMore)break;
+        }
+      }catch(_){listFailed=true;}
+      if(!mounted||_current.id!=item.id||await widget.repository.currentUserId()!=owner)return;
+      final avatars=<String,Future<Uint8List>>{};
+      final selected=<String>{};
+      final choice=await showOrbitCircleSheet<String>(
+        context:context,title:'Share Moment',
+        builder:(sheet)=>StatefulBuilder(builder:(context,update)=>Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+            OrbitCircleSheetAction(title:'Share link to other apps',icon:Icons.share_outlined,
+              onTap:()=>Navigator.of(sheet).pop('external')),
+            const SizedBox(height:16),
+            Text('Send to friends',style:AppTypography.smallHeading),
+            const SizedBox(height:6),
+            Text('Only people with current viewing permission can watch. You can add friends to your own eligible private Moments.',style:AppTypography.bodyMuted),
+            if(listFailed)const Padding(padding:EdgeInsets.symmetric(vertical:8),
+              child:Text('Could not load all friends. Reopen Share to refresh.')),
+            if(friends.isEmpty&&!listFailed)const Padding(padding:EdgeInsets.symmetric(vertical:12),
+              child:Text('No friends yet.')),
+            for(final friend in friends)Padding(
+              padding:const EdgeInsets.only(top:8),
+              child:Material(
+                color:selected.contains(friend.id)?AppColors.primaryEnd.withValues(alpha:0.07):AppColors.white,
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(30),
+                  side:BorderSide(color:AppColors.primaryEnd.withValues(alpha:selected.contains(friend.id)?0.65:0.16))),
+                clipBehavior:Clip.antiAlias,
+                child:CheckboxListTile(
+                  value:selected.contains(friend.id),
+                  activeColor:AppColors.primaryEnd,
+                  secondary:CircleAvatar(backgroundColor:AppColors.primaryEnd.withValues(alpha:0.10),
+                    child:friend.avatarMediaId==null?const Icon(Icons.person_outline,color:AppColors.primaryEnd):
+                      FutureBuilder<Uint8List>(
+                        future:avatars.putIfAbsent(friend.id,()=>OrbitProfileAvatarService.instance.load(
+                          friend.avatarMediaId!,expectedOwner:owner)),
+                        builder:(_,snapshot)=>snapshot.hasData?
+                          ClipOval(child:Image.memory(snapshot.data!,width:40,height:40,fit:BoxFit.cover)):
+                          const Icon(Icons.person_outline,color:AppColors.primaryEnd))),
+                  title:Text(friend.name,style:AppTypography.body),
+                  subtitle:friend.canMessage==false?const Text('Messaging unavailable'):null,
+                  onChanged:friend.canMessage==false?null:(value)=>update((){
+                    if(value==true){if(selected.length<20)selected.add(friend.id);}
+                    else{selected.remove(friend.id);}
+                  }),
+                ))),
+            const SizedBox(height:16),
+            AppPrimaryButton(label:selected.isEmpty?'Select friends':'Send to '+selected.length.toString()+' friend'+(selected.length==1?'':'s'),
+              enabled:selected.isNotEmpty,onPressed:()=>Navigator.of(sheet).pop('friends')),
+          ])),
+      );
+      if(choice==null||!mounted||_current.id!=item.id||await widget.repository.currentUserId()!=owner)return;
+      final fresh=await widget.repository.authorizedMoment(item.id);
+      if(!mounted||fresh.mediaId!=item.mediaId||await widget.repository.currentUserId()!=owner)return;
+      final link=OrbitMomentLink.create(item.id).toString();
+      if(choice=='external'){
+        if(!mounted)return;
+        final box=context.findRenderObject();
+        await Share.share(link,sharePositionOrigin:box is RenderBox?box.localToGlobal(Offset.zero)&box.size:null);
+        return;
+      }
+      if(choice!='friends'||selected.isEmpty)return;
+      if(fresh.creatorId==owner&&(fresh.audienceKind=='only_me'||fresh.audienceKind=='selected_friends')){
+        final targets={...fresh.targetIds,...selected};
+        if(fresh.audienceKind=='only_me'||!fresh.targetIds.toSet().containsAll(selected)){
+          if(!mounted)return;
+          final confirmed=await showOrbitCircleConfirmation(context:context,
+            title:'Allow selected friends to watch?',
+            description:'Add the selected friends to this Moment’s audience. Existing selected friends keep access. Your privacy settings still apply.',
+            confirmLabel:'Allow and send');
+          if(!confirmed||!mounted||await widget.repository.currentUserId()!=owner)return;
+          final revision=await widget.repository.updateAudience(fresh,'selected_friends',targets.toList(),revision:fresh.audienceRevision);
+          if(!mounted)return;
+          setState((){_ownerAudienceKind='selected_friends';_ownerTargets=targets;_ownerAudienceRevision=revision;});
+        }
+      }
+      final messenger=OrbitMessagingCoordinator();
+      int sent=0,queued=0;
+      for(final id in selected){
+        if(!mounted||await widget.repository.currentUserId()!=owner)break;
+        if(!await widget.repository.remainsAuthorized(item))break;
+        try{
+          final thread=await messenger.api.direct(id);
+          final result=await messenger.sendEncrypted(thread,kind:'text',
+            data:Uint8List.fromList(utf8.encode(link)),expectedOwner:owner);
+          if(result.accepted){sent++;}else if(result.queued){queued++;}
+        }catch(_){/* Report unconfirmed recipients below. */}
+      }
+      if(mounted)_notice('Moment link: $sent sent, $queued queued, ${selected.length-sent-queued} not sent. Viewing requires permission.');
+    }catch(_){if(mounted)_notice('Could not share this Moment. Check its audience, privacy settings and connection.');}
+    finally{_sharingMoment=false;if(mounted)_pause(wasPaused);}
   }
 
   Widget _storyProgress(){
