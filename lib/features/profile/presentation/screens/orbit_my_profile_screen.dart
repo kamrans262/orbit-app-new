@@ -93,9 +93,8 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
           },
           onSave: (request) async {
             try {
-              await checkOwner();
               await _repo.saveProfile(request.fullName, request.username,
-                  bio: request.bio, profilePhotoBytes:request.profilePhotoBytes);
+                  bio: request.bio, profilePhotoBytes:request.profilePhotoBytes,expectedOwner:profile.id);
             } on OrbitIdentityException catch (error) {
               throw EditProfileSaveException(
                 message: error.message,
