@@ -44,6 +44,7 @@ class EditProfileScreen extends StatefulWidget {
     this.initialFullName,
     this.initialUsername,
     this.initialBio,
+    this.canMigrateAvatar=false,
     this.verifiedEmails=const [],
     this.verifiedPhoneNumbers=const [],
     this.onRequestContactCode,
@@ -58,6 +59,7 @@ class EditProfileScreen extends StatefulWidget {
   final String? initialFullName;
   final String? initialUsername;
   final String? initialBio;
+  final bool canMigrateAvatar;
   final List<String> verifiedEmails,verifiedPhoneNumbers;
   final Future<void> Function(String channel,String recipient)? onRequestContactCode;
   final Future<void> Function(String channel,String recipient,String code)? onVerifyContact;
@@ -282,6 +284,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                         onTap: _showPhotoSourceSheet,
                                       ),
                                     ),
+                                    if(widget.canMigrateAvatar&&widget.profile.imageBytes!=null&&_selectedPhoto==null)
+                                      TextButton(onPressed:_isSaving?null:()=>setState(()=>_selectedPhoto=EditProfilePhotoSelection(
+                                        previewImage:MemoryImage(widget.profile.imageBytes!),
+                                        profilePhotoBytes:widget.profile.imageBytes!)),
+                                        child:const Text('Keep existing photo · update storage')),
                                     const SizedBox(
                                       height: _changePhotoToFieldsGap,
                                     ),
