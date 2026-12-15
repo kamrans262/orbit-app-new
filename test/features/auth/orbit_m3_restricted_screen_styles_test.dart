@@ -37,7 +37,7 @@ class _RestrictedFakeIdentity extends OrbitIdentityClient {
       OrbitRestoreState.offlineProfile;
 
   @override
-  Future<void> clearSession() async { clearCalls++; }
+  Future<void> clearSession({bool preserveMessagingIdentity=false}) async { clearCalls++; }
 }
 
 void main() {
