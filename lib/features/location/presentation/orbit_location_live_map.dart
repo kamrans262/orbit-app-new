@@ -124,7 +124,9 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         refresh:()=>_refresh(silent:true),minimumInterval:const Duration(seconds:10))..start();
       unawaited(_refresh());
       _refreshTimer=Timer.periodic(const Duration(seconds:20),(_){
-        if(_foreground&&OrbitRealtimeRefresh.current(this)) {
+        if(!_foreground)return;
+        if(_active){unawaited(_refresh(silent:true));return;}
+        if(OrbitRealtimeRefresh.current(this)) {
           if(OrbitRealtimeRollout.selected){_firebaseRefresh?.poll();}else{
           unawaited(_refresh(silent:true));
           }
@@ -287,7 +289,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       }
       phase='map';
       final snapshot=await _repo.map(circleId:widget.circleId);
-      if(!mounted||serial!=_epoch||!_foreground)return;
+      if(!mounted||serial!=_epoch||!_foreground||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!mounted||serial!=_epoch||!_foreground)return;
       setState((){
         _cap=cap;_shares=shares;_snapshot=snapshot;_snapshotReceivedAt=DateTime.now();
         _message=null;
@@ -317,7 +319,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _dropRealtime();
       setState((){
         _cap=null;_shares=const [];_snapshot=null;_snapshotReceivedAt=null;
-        // Report only explicit refresh failures; the basemap is independent.
+        // Show failed reads without implying there are no authorized shares.
         _message=e is OrbitIdentityException && e.statusCode==404
           ? 'Location sharing unavailable.'
           : 'Could not refresh locations. Try again.';

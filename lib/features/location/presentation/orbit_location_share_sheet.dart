@@ -169,9 +169,9 @@ class _OrbitLocationShareFormState extends State<OrbitLocationShareForm> {
       if(mounted&&await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner&&mounted)
         Navigator.of(context).pop(true);
     }catch(_){
-      var rollbackConfirmed=true;
+      var rollbackConfirmed=created==null||sampleAccepted;
       if(created!=null&&!sampleAccepted&&owner!=null&&await OrbitIdentityClient.instance.currentLocalSocialOwner()==owner){
-        try{await widget.repository.revoke(created.id);}
+        try{await widget.repository.revoke(created.id);rollbackConfirmed=true;}
         catch(_){rollbackConfirmed=false;}
       }
       if(mounted)setState(()=>_error=rollbackConfirmed

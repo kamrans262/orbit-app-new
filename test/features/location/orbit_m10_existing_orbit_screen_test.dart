@@ -113,8 +113,9 @@ void main(){
       fail=true;
       await tester.tap(find.bySemanticsLabel('Refresh map'));
       for(var i=0;i<8;i++)await tester.pump();
-      expect(requests,4);
-      expect(tester.state(map),same(mapState));
+      expect(requests,5);
+      // Explicit refresh recreates the native view, unlike automatic data refresh.
+      expect(tester.state(map),isNot(same(mapState)));
       expect(find.text('Could not refresh locations. Try again.'),findsOneWidget);
       expect(find.byType(OrbitMapMarker),findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
