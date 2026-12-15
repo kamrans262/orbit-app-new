@@ -47,7 +47,11 @@ abstract final class OrbitMapProvider {
 class OrbitLocationLiveMap extends StatefulWidget {
   const OrbitLocationLiveMap({super.key,this.repository,this.permissions,
     this.onMarkersChanged,this.onPersonPressed,this.onAvatarsChanged,this.focusUserId,
-    this.friendAvatarMediaIds=const {},this.circleId});
+    this.friendAvatarMediaIds=const {},this.circleId,this.selectedFriendId,
+    this.friendFocusRevision=0,this.bottomOverlayHeight=0});
+  final String? selectedFriendId;
+  final int friendFocusRevision;
+  final double bottomOverlayHeight;
   final String? focusUserId;
   final String? circleId;
   // Independently authorized friend profile photos; never create a photo grant.
@@ -88,7 +92,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   String? _accountOwner;
   int _epoch=0;
   int _centerSerial=0;
-  String? _message;
+  String? _message,_friendFocusMessage;
+  DateTime? _snapshotReceivedAt;
+  int _focusGeneration=0;
+  bool _friendFocusPending=false,_friendFocusBusy=false;
   bool? _tabActive;
   @override
   void didChangeDependencies(){
@@ -124,9 +131,76 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     }
   }
 
+  @override
+  void didUpdateWidget(covariant OrbitLocationLiveMap oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.selectedFriendId!=widget.selectedFriendId||
+        oldWidget.friendFocusRevision!=widget.friendFocusRevision){
+      ++_focusGeneration;
+      _friendFocusMessage=null;
+      _friendFocusPending=widget.selectedFriendId!=null;
+      if(_friendFocusPending){
+        ++_centerSerial;_centeringOnDevice=false;
+        _didZoom=true;_userMovedCamera=true;
+        WidgetsBinding.instance.addPostFrameCallback((_){
+          if(mounted)unawaited(_focusSelectedFriend());
+        });
+      }
+    }
+  }
+
+  Future<void> _focusSelectedFriend() async{
+    final friend=widget.selectedFriendId,map=_map;
+    if(!_friendFocusPending||_friendFocusBusy||friend==null||!mounted||!_foreground)return;
+    final generation=_focusGeneration;
+    if(_providerConfigured==false){
+      _friendFocusPending=false;
+      return;
+    }
+    final snapshot=_snapshot,received=_snapshotReceivedAt,owner=_accountOwner;
+    if(snapshot==null||received==null||owner==null){
+      if(_loading)return;
+      _friendFocusPending=false;
+      setState(()=>_friendFocusMessage='Location not shared');
+      return;
+    }
+    final age=DateTime.now().difference(received);
+    if(age>=const Duration(seconds:120)||age.isNegative){
+      if(!_loading)unawaited(_refresh(silent:true));
+      return;
+    }
+    final marker=snapshot.focusMarker(friend,age);
+    if(marker!=null&&(map==null||!_styleReady))return;
+    _friendFocusBusy=true;
+    bool current()=>mounted&&_foreground&&generation==_focusGeneration&&
+      widget.selectedFriendId==friend&&_accountOwner==owner&&_snapshot==snapshot;
+    try{
+      if(await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!current())return;
+      _friendFocusPending=false;
+      if(marker==null){
+        setState(()=>_friendFocusMessage='Location not shared');
+        return;
+      }
+      if(map==null||map!=_map)return;
+      setState(()=>_friendFocusMessage=null);
+      await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
+        gl.LatLng(marker.latitude,marker.longitude),
+        marker.precision=='precise'?15:13));
+    }catch(_){
+      if(current()){
+        _friendFocusPending=false;
+        setState(()=>_friendFocusMessage='Could not open location');
+      }
+    }finally{
+      _friendFocusBusy=false;
+      if(mounted&&_friendFocusPending&&(generation!=_focusGeneration||_snapshot!=snapshot))
+        unawaited(_focusSelectedFriend());
+    }
+  }
+
   Future<void> _checkProvider() async {
     final configured=await OrbitMapProvider.configured();
-    if(mounted)setState(()=>_providerConfigured=configured);
+    if(mounted){setState(()=>_providerConfigured=configured);unawaited(_focusSelectedFriend());}
   }
 
   @override
@@ -150,12 +224,13 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _locations=null;
       _dropRealtime();
       _lastSent=null;
-      _cap=null;_snapshot=null;_shares=const [];
+      _cap=null;_snapshot=null;_snapshotReceivedAt=null;_shares=const [];
+      ++_focusGeneration;_friendFocusPending=false;_friendFocusMessage=null;
       unawaited(_clearAnnotations());
       _purgeAvatars();
       _map=null;_styleReady=false;
       // A focused friend's camera is not retained across authorization loss.
-      if(widget.focusUserId!=null){_lastCamera=null;_didZoom=false;_userMovedCamera=false;}
+      if(widget.focusUserId!=null||widget.selectedFriendId!=null){_lastCamera=null;_didZoom=false;_userMovedCamera=false;}
       ++_centerSerial;_centeringOnDevice=false;
       if(mounted){widget.onMarkersChanged?.call(const []);setState(() {});}
     } else {
@@ -180,6 +255,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         _accountOwner=owner;
         if(switched){
           ++_centerSerial;_centeringOnDevice=false;
+          ++_focusGeneration;_friendFocusPending=false;_friendFocusMessage=null;
           _lastCamera=null;_didZoom=false;_userMovedCamera=false;_initialCenterAttempted=false;
           final map=_map;
           if(map!=null){
@@ -188,7 +264,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           }
         }
         _locations?.cancel();_locations=null;_lastSent=null;
-        _snapshot=null;_shares=const [];_cap=null;
+        _snapshot=null;_snapshotReceivedAt=null;_shares=const [];_cap=null;
         widget.onMarkersChanged?.call(const []);
         _purgeAvatars();
         await _clearAnnotations();
@@ -199,7 +275,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       final snapshot=await _repo.map(circleId:widget.circleId);
       if(!mounted||serial!=_epoch||!_foreground)return;
       setState((){
-        _cap=cap;_shares=shares;_snapshot=snapshot;
+        _cap=cap;_shares=shares;_snapshot=snapshot;_snapshotReceivedAt=DateTime.now();
       });
       widget.onMarkersChanged?.call(snapshot.markers);
       // Never carry one viewer's photo or media id into the next authorized snapshot.
@@ -223,7 +299,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       _locations?.cancel();_locations=null;
       _dropRealtime();
       setState((){
-        _cap=null;_shares=const [];_snapshot=null;
+        _cap=null;_shares=const [];_snapshot=null;_snapshotReceivedAt=null;
         // Report only explicit refresh failures; the basemap is independent.
         if(reportFailure)_message=e is OrbitIdentityException && e.statusCode==404
           ? 'Location sharing unavailable.'
@@ -232,7 +308,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       widget.onMarkersChanged?.call(const []);
       _purgeAvatars();
       await _clearAnnotations();
-    }finally{_loading=false;}
+    }finally{_loading=false;if(mounted)unawaited(_focusSelectedFriend());}
   }
 
   void _purgeAvatars({bool notify=true}) {
@@ -268,7 +344,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       // Normal Orbit never jumps to the first friend's position.
       // Only an explicitly requested, still-authorized focus may move it.
       final focus=widget.focusUserId;
-      if(!_didZoom&&!_userMovedCamera&&focus!=null){
+      if(widget.selectedFriendId==null&&!_didZoom&&!_userMovedCamera&&focus!=null){
         final target=markers.where((m)=>m.userId==focus).firstOrNull;
         if(target!=null){
           _didZoom=true;
@@ -549,7 +625,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     // not a permanent banner over the default public basemap.
     final subtitle= _providerConfigured==null?'Preparing map…'
       :!configured?'Map unavailable.'
-      :_message;
+      :_friendFocusMessage??_message;
     return Stack(children:[
       Positioned.fill(child:!_foreground
         ?const ColoredBox(color:AppColors.background)
@@ -562,7 +638,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           key:const Key('orbit_map'),
           initialCameraPosition:_lastCamera??const gl.CameraPosition(
             target:gl.LatLng(20,0),zoom:2),
-          mapType:gl.MapType.normal,
+          padding:EdgeInsets.only(bottom:widget.bottomOverlayHeight),
+           mapType:gl.MapType.normal,
           myLocationEnabled:false,
           myLocationButtonEnabled:false,
           mapToolbarEnabled:false,
@@ -572,9 +649,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
             _onMapCreated(controller);
             if(mounted)setState(()=>_styleReady=true);
             unawaited(_syncAnnotations());
-            // The local fix takes priority irrespective of shared markers.
+            unawaited(_focusSelectedFriend());
+             // The local fix takes priority irrespective of shared markers.
             // Never request GPS consent merely to browse the map.
-            if(widget.focusUserId==null&&!_userMovedCamera&&(!_initialCenterAttempted||_lastCamera==null)){
+            if(widget.selectedFriendId==null&&widget.focusUserId==null&&!_userMovedCamera&&(!_initialCenterAttempted||_lastCamera==null)){
               _initialCenterAttempted=true;
               unawaited(_centerOnMyDevice(requestPermission:false));
             }
@@ -622,7 +700,11 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
             AppCircularIconButton(
               icon:Icons.my_location_outlined,iconGradient:AppColors.primaryGradient,
               semanticLabel:_centeringOnDevice?'Locating…':'My location',
-              onPressed:()=>unawaited(_centerOnMyDevice())),
+              onPressed:(){
+                ++_focusGeneration;_friendFocusPending=false;
+                setState(()=>_friendFocusMessage=null);
+                unawaited(_centerOnMyDevice());
+              }),
           const Spacer(),
           AppCircularIconButton(icon:Icons.refresh_rounded,
             iconGradient:AppColors.primaryGradient,semanticLabel:'Refresh map',

@@ -89,6 +89,14 @@ class OrbitLocationMapSnapshot {
   final List<OrbitLocationMarker> markers;
   final DateTime serverTime;
   final bool realtimeAvailable;
+  /// Use only this viewer's authorized snapshot and its remaining freshness.
+  OrbitLocationMarker? focusMarker(String userId,Duration elapsed){
+    if(elapsed.isNegative||elapsed>=const Duration(seconds:120))return null;
+    for(final marker in markers){
+      if(marker.userId==userId&&marker.ageSeconds+elapsed.inSeconds<120)return marker;
+    }
+    return null;
+  }
   factory OrbitLocationMapSnapshot.fromJson(Map<String,dynamic> j) {
     final list=j['markers'];
     final time=DateTime.tryParse(j['server_time'] as String? ?? '');

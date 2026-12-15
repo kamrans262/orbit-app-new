@@ -190,6 +190,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
   String? _owner;
   bool? _tabActive;
   bool _expandedContent = false;
+  int _friendFocusRevision=0;
   double _collapsedFraction = 0.30;
   double _expandedTargetFraction = 0.56;
   double _maxExpandedFraction = 0.86;
@@ -277,6 +278,10 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
                 if(widget.liveMode)
                   OrbitLocationLiveMap(
                     focusUserId:widget.focusUserId,
+                    selectedFriendId:_expandedContent?_selectedPerson?.id:null,
+                    friendFocusRevision:_friendFocusRevision,
+                    bottomOverlayHeight:_expandedContent&&_selectedPerson!=null
+                      ?constraints.maxHeight*_expandedTargetFraction:0,
                     friendAvatarMediaIds:{for(final f in _friends.values)
                       if(f.avatarMediaId!=null)f.id:f.avatarMediaId!},
                     onMarkersChanged:_receiveAuthorizedMarkers,
@@ -582,6 +587,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     setState(() {
       _selectedPerson = person;
       _expandedContent = true;
+      if(widget.liveMode)++_friendFocusRevision;
       _messageController.clear();
     });
     widget.onPersonSelected(person);

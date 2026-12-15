@@ -4,6 +4,21 @@ import 'package:orbit_ui/features/location/data/orbit_location_repository.dart';
 import 'package:orbit_ui/features/location/data/orbit_m10_rollout.dart';
 
 void main(){
+  test('friend focus only uses a matching fresh authorized map marker',(){
+    final now=DateTime.utc(2026,12,15);
+    final snapshot=OrbitLocationMapSnapshot(markers:[
+      OrbitLocationMarker(userId:'friend-a',latitude:30.2,longitude:71.4,
+        precision:'approximate',observedAt:now,ageSeconds:20,state:'updated'),
+      OrbitLocationMarker(userId:'friend-b',latitude:31.5,longitude:74.3,
+        precision:'precise',observedAt:now,ageSeconds:40,state:'updated'),
+    ],serverTime:now,realtimeAvailable:false);
+    expect(snapshot.focusMarker('friend-a',Duration.zero)?.latitude,30.2);
+    expect(snapshot.focusMarker('friend-b',Duration.zero)?.latitude,31.5);
+    expect(snapshot.focusMarker('not-shared',Duration.zero),isNull);
+    expect(snapshot.focusMarker('friend-b',const Duration(seconds:80)),isNull);
+    expect(snapshot.focusMarker('friend-a',const Duration(seconds:120)),isNull);
+  });
+
   test('M10 foreground map is available in plain flutter run',(){
     expect(OrbitM10Rollout.enabled,true);
     expect(OrbitM10Rollout.mapConfigured,true);
