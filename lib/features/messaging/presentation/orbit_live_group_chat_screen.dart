@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../auth/data/orbit_identity_client.dart';
 import '../../circles/data/orbit_circle_repository.dart';
@@ -56,6 +57,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   final Map<String,OrbitEncryptedChatMedia> _videoManifests={};
   bool _recoveringMedia=false;
   bool _sharingLocation=false;
+  bool _publishingLocation=false;
   final _location=OrbitLocationRepository();
   bool get _foreground=>WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   bool _syncing=false,_syncAgain=false,_openingVideo=false;
@@ -251,7 +253,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
   }
 
   Future<void> _load() async {
-    if(!mounted||_recoveringDevice||_needsDeviceRecovery)return;
+    if(!mounted||_recoveringDevice||_needsDeviceRecovery||_publishingLocation)return;
     if(_syncing){_syncAgain=true;return;}
     _syncing=true;
     try{await _sync();}finally{
@@ -691,13 +693,18 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
       if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
       if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      // Suppress stale mailbox snapshots while promoting this one card
+      // from the local outbox ID to the canonical server ID.
+      _publishingLocation=true;
+      ++_epoch;
+      final clientId=const Uuid().v4();
       final now=DateTime.now();
-      preview=GroupChatMessage(id:'local-location-'+now.microsecondsSinceEpoch.toString(),
+      preview=GroupChatMessage(id:'local-'+clientId,
         type:GroupChatMessageType.sentText,senderId:owner,senderName:'You',
         isMine:true,text:'orbit:location-share:v1',timestamp:_time(now),
         createdAt:now,isSending:true);
       showPreview(preview!);
-      final result=await _messenger.sendText(thread,'orbit:location-share:v1');
+      final result=await _messenger.sendLocationShare(thread,clientId:clientId,expectedOwner:owner);
       if(!sameChat()||await _api.owner!=owner||!sameChat())return;
       if(result.queued&&result.clientId!=null){
         showPreview(preview!.copyWith(id:'local-'+result.clientId!,
@@ -726,7 +733,12 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
       }else if(!sampleAccepted){
         notice('Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
       }
-    }finally{_sharingLocation=false;}
+    }finally{
+      _sharingLocation=false;
+      final refresh=_publishingLocation;
+      _publishingLocation=false;
+      if(refresh&&mounted)unawaited(_load());
+    }
   }
 
   Future<OrbitChatLocationPreview?> _chatLocationPreview(String senderId) async{
