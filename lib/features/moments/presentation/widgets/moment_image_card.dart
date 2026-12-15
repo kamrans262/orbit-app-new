@@ -316,7 +316,7 @@ class _EngagementBar extends StatelessWidget {
           const Spacer(),
           if(!privateMode||privateBookmarking)Semantics(
             button: true,
-            label: isBookmarked ? 'Remove bookmark' : 'Bookmark moment',
+            label: isBookmarked ? 'Remove from Saved' : 'Save Moment',
             child: InkResponse(
               onTap: onBookmarkPressed,
               radius: 24,
