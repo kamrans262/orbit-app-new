@@ -276,7 +276,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
-        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null||_unsentTextIds.contains(m.id))).toList():<DirectChatMessage>[];
+        ?_messages.where((m)=>m.text!='orbit:location-share:v1'&&m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null||_unsentTextIds.contains(m.id))).toList():<DirectChatMessage>[];
       _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
       for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scrollToLatest();
@@ -407,18 +407,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       _sendingLiveText=true;
       // Show Sending immediately, before an HTTPS round trip. This is
       // deliberately NOT a delivered or server-accepted acknowledgment.
-      setState(()=>_messages.add(message));
+      setState((){_messages.add(message);_replyTo=null;});
+      _messageController.clear();
       _scrollToLatest();
       try{
         await widget.onSendMessage!(message);
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
         final index=_messages.indexWhere((m)=>m.id==message.id);
         if(index>=0)setState(()=>_messages[index]=message.copyWith(
           deliveryStatus:DirectChatDeliveryStatus.sent));
-        if(_messageController.text.trim()==text)_messageController.clear();
-        setState(()=>_replyTo=null);
       }on OrbitQueuedMessageException catch(queued){
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
         final index=_messages.indexWhere((m)=>m.id==message.id);
         final waiting=message.copyWith(
           id:'local-'+queued.clientId,
@@ -428,13 +427,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         setState((){
           if(index>=0){_messages[index]=waiting;}
           else{_messages.add(waiting);}
-          _replyTo=null;
         });
-        if(_messageController.text.trim()==text)_messageController.clear();
         _scrollToLatest();
         if(queued.needsReview&&queued.failureReason!=null)_showError(queued.failureReason!);
       }catch(error){
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
         // A pre-outbox failure is not a delivered message. Retain the
         // user's original bubble in RAM for this account/conversation.
         if(widget.currentUserId!=message.senderId||widget.conversationId!=message.conversationId)return;
@@ -442,9 +439,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           _unsentTextIds.add(message.id);
           _messages.removeWhere((m)=>m.id==message.id);
           _messages.add(message.copyWith(deliveryStatus:DirectChatDeliveryStatus.failed));
-          _replyTo=null;
         });
-        if(_messageController.text.trim()==text)_messageController.clear();
         _scrollToLatest();
         _showError(orbitMessagingSendError(error));
       }finally{
