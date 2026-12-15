@@ -153,7 +153,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if(_linkingContact||_isSaving||widget.onRequestContactCode==null||widget.onVerifyContact==null)return;
     _linkingContact=true;
     final email=channel=='email';
-    final recipient=TextEditingController(),code=TextEditingController();
+    String recipient='',code='';
     String? destination,error;
     bool busy=false;
     try{
@@ -163,32 +163,32 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
             Text('Verify your contact with a one-time code. Existing sign-in methods remain linked.'),
             const SizedBox(height:16),
-            AppTextField(label:email?'Email':'Phone number',controller:recipient,
+            AppTextField(label:email?'Email':'Phone number',onChanged:(v)=>recipient=v,
               enabled:destination==null&&!busy,showOutline:true,
               keyboardType:email?TextInputType.emailAddress:TextInputType.phone,
               hintText:email?'name@example.com':'+923001234567'),
             if(destination!=null)...[
               const SizedBox(height:12),
-              AppTextField(label:'Verification code',controller:code,enabled:!busy,
+              AppTextField(label:'Verification code',onChanged:(v)=>code=v,enabled:!busy,
                 showOutline:true,keyboardType:TextInputType.number,hintText:'6-digit code'),
             ],
             if(error!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(error!,style:const TextStyle(color:Colors.red))),
             const SizedBox(height:16),
             AppPrimaryButton(label:busy?'Please wait':destination==null?'Send verification code':'Verify and add',
               enabled:!busy,onPressed:()async{
-                final value=recipient.text.trim();
+                final value=recipient.trim();
                 if(destination==null&&!(email?RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value):RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(value))){
                   update(()=>error=email?'Enter a valid email address.':'Enter an international phone number starting with +.');return;
                 }
-                if(destination!=null&&!RegExp(r'^\d{6}$').hasMatch(code.text.trim())){update(()=>error='Enter the 6-digit code.');return;}
+                if(destination!=null&&!RegExp(r'^\d{6}$').hasMatch(code.trim())){update(()=>error='Enter the 6-digit code.');return;}
                 update((){busy=true;error=null;});
                 try{
                   if(destination==null){
                     await widget.onRequestContactCode!(channel,value);
                     if(context.mounted)update(()=>destination=value);
                   }else{
-                    await widget.onVerifyContact!(channel,destination!,code.text.trim());
-                    if(sheet.mounted)Navigator.of(sheet).pop(email?destination!.toLowerCase():destination);
+                    await widget.onVerifyContact!(channel,destination!,code.trim());
+                    if(sheet.mounted&&ModalRoute.of(sheet)?.isCurrent==true)Navigator.of(sheet).pop(email?destination!.toLowerCase():destination);
                   }
                 }catch(_){if(context.mounted)update(()=>error='Verification failed. Check the code or connection and try again.');}
                 finally{if(context.mounted)update(()=>busy=false);}
@@ -200,8 +200,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         if(!list.contains(linked))list.add(linked);
       });
     }finally{
-      // The sheet has closed; its text fields no longer own the controllers.
-      WidgetsBinding.instance.addPostFrameCallback((_){recipient.dispose();code.dispose();});
       _linkingContact=false;
     }
   }
@@ -210,7 +208,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(values.isEmpty)AppTextField(label:label,hintText:'Not added',enabled:false,showOutline:true),
       for(final value in values)Padding(padding:const EdgeInsets.only(bottom:8),
-        child:AppTextField(label:label,initialValue:value,enabled:false,showOutline:true)),
+        child:AppTextField(key:ValueKey('$channel:$value'),label:label,initialValue:value,enabled:false,showOutline:true)),
       Align(alignment:Alignment.centerRight,child:TextButton(
         onPressed:_isSaving?null:()=>_addContact(channel),
         child:Text('Add '+label.toLowerCase(),style:const TextStyle(color:Color(0xFF7C3AED))))),
