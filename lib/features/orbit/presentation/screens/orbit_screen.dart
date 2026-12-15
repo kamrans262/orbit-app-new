@@ -423,6 +423,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       return OrbitPersonData(id:id,name:friend?.name??m?.displayName??'Orbit member',
         imagePath:null,imageBytes:_authorizedAvatars[id],
         avatarMediaId:friend?.avatarMediaId??m?.avatarMediaId,markerX:0,markerY:0,
+        allowFriendAvatarLookup:friend!=null,
         momentBytes:_photos[id],momentId:moment?.id,
         isNew:moment!=null&&!_seen.contains(moment.id));
     }).toList(growable:false);

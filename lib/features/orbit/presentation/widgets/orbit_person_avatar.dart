@@ -38,8 +38,10 @@ class OrbitPersonAvatar extends StatelessWidget {
           SizedBox.square(
             dimension: size,
             child: ClipOval(
-              child: person.imageBytes==null&&person.avatarMediaId!=null
-                ? OrbitAuthorizedAvatarImage(mediaId:person.avatarMediaId,fallback:_AvatarFallback(name:person.name))
+              child: person.imageBytes==null&&(person.avatarMediaId!=null||person.allowFriendAvatarLookup)
+                ? OrbitAuthorizedAvatarImage(key:ValueKey(person.id),mediaId:person.avatarMediaId,
+                    personId:person.allowFriendAvatarLookup?person.id:null,
+                    fallback:_AvatarFallback(name:person.name))
                 : _OrbitAvatarImage(
                 imagePath: person.imagePath,
                 imageBytes: person.imageBytes,

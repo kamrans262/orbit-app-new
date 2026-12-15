@@ -10,6 +10,7 @@ class OrbitPersonData {
     this.isNew = false,
     this.imageBytes,
     this.avatarMediaId,this.momentBytes,this.momentId,
+    this.allowFriendAvatarLookup=false,
   });
 
   final String id;
@@ -17,6 +18,7 @@ class OrbitPersonData {
   final String? imagePath;
   final Uint8List? imageBytes,momentBytes;
   final String? avatarMediaId,momentId;
+  final bool allowFriendAvatarLookup;
 
   /// Relative map position in the 0..1 range.
   final double markerX;
