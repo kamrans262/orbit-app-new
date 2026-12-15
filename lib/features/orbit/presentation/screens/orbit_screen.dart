@@ -191,6 +191,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
   bool? _tabActive;
   bool _expandedContent = false;
   int _friendFocusRevision=0;
+  int _sheetOpeningRevision=0;
+  bool _sheetOpening=false;
   double _collapsedFraction = 0.30;
   double _expandedTargetFraction = 0.56;
   double _maxExpandedFraction = 0.86;
@@ -280,8 +282,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
                     focusUserId:widget.focusUserId,
                     selectedFriendId:_expandedContent?_selectedPerson?.id:null,
                     friendFocusRevision:_friendFocusRevision,
-                    bottomOverlayHeight:_expandedContent&&_selectedPerson!=null
-                      ?constraints.maxHeight*_expandedTargetFraction:0,
+                    bottomOverlayHeight:constraints.maxHeight*(_expandedContent&&_selectedPerson!=null
+                      ?_expandedTargetFraction:_collapsedFraction),
                     friendAvatarMediaIds:{for(final f in _friends.values)
                       if(f.avatarMediaId!=null)f.id:f.avatarMediaId!},
                     onMarkersChanged:_receiveAuthorizedMarkers,
@@ -565,7 +567,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     // Expanded person content is entered only through an explicit person tap.
     // A downward drag may collapse an already-open person panel back to the
     // compact people list.
-    if (notification.extent <= collapseThreshold && _expandedContent) {
+    if (!_sheetOpening && notification.extent <= collapseThreshold && _expandedContent) {
       setState(() => _expandedContent = false);
     }
     return false;
@@ -592,11 +594,14 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     if(widget.liveMode&&!_friends.containsKey(person.id)){unawaited(_openLivePerson(person.id));return;}
     if(_expandedContent&&_selectedPerson?.id==person.id){
       FocusManager.instance.primaryFocus?.unfocus();
+      ++_sheetOpeningRevision;_sheetOpening=false;
       setState(()=>_expandedContent=false);
       if(_sheetController.isAttached)unawaited(_sheetController.animateTo(_collapsedFraction,
         duration:const Duration(milliseconds:280),curve:Curves.easeOutCubic));
       return;
     }
+    final opening=++_sheetOpeningRevision;
+    _sheetOpening=true;
     setState(() {
       _selectedPerson = person;
       _expandedContent = true;
@@ -606,14 +611,20 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     widget.onPersonSelected(person);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_sheetController.isAttached) {
+      if (!mounted || opening!=_sheetOpeningRevision) return;
+      if (!_sheetController.isAttached) {
+        _sheetOpening=false;
         return;
       }
-      _sheetController.animateTo(
+      unawaited(_sheetController.animateTo(
         _expandedTargetFraction,
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
-      );
+      ));
+      // Opening notifications are not a user's downward drag.
+      unawaited(Future<void>.delayed(const Duration(milliseconds:340),(){
+        if(mounted&&opening==_sheetOpeningRevision)_sheetOpening=false;
+      }));
     });
   }
 

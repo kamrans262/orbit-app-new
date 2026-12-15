@@ -113,6 +113,10 @@ void main() {
 
     expect(find.byKey(OrbitKeys.expandedHeader), findsNothing);
     await tester.tap(find.byKey(OrbitKeys.person('suzie')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:40));
+    expect(find.byKey(OrbitKeys.expandedHeader), findsOneWidget);
+    await tester.pump(const Duration(milliseconds:360));
     await tester.pumpAndSettle();
 
     expect(find.byKey(OrbitKeys.expandedHeader), findsOneWidget);

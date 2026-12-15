@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:geolocator/geolocator.dart';
@@ -96,6 +97,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   DateTime? _snapshotReceivedAt;
   int _focusGeneration=0;
   bool _friendFocusPending=false,_friendFocusBusy=false;
+  bool _focusRefreshRequested=false;
   int _mapRevision=0;
   bool _refreshAgain=false;
   bool? _tabActive;
@@ -142,6 +144,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         oldWidget.friendFocusRevision!=widget.friendFocusRevision){
       ++_focusGeneration;
       _friendFocusMessage=null;
+      _focusRefreshRequested=false;
       _friendFocusPending=widget.selectedFriendId!=null;
       if(_friendFocusPending){
         ++_centerSerial;_centeringOnDevice=false;
@@ -151,6 +154,19 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         });
       }
     }
+    if(oldWidget.bottomOverlayHeight!=widget.bottomOverlayHeight){
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted)unawaited(_syncAnnotations());
+      });
+    }
+  }
+
+  // Reauthorize once per tap; ordinary polls may deliver a new marker later.
+  void _requestFriendFocusRefresh(){
+    if(_focusRefreshRequested)return;
+    _focusRefreshRequested=true;
+    if(_loading){_refreshAgain=true;return;}
+    unawaited(_refresh(silent:true));
   }
 
   Future<void> _focusSelectedFriend() async{
@@ -163,29 +179,27 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     }
     final snapshot=_snapshot,received=_snapshotReceivedAt,owner=_accountOwner;
     if(snapshot==null||received==null||owner==null){
-      if(_loading)return;
-      _friendFocusPending=false;
-      setState(()=>_friendFocusMessage='Location not shared');
+      if(!_focusRefreshRequested){_requestFriendFocusRefresh();return;}
+      if(_loading||_refreshAgain)return;
+      setState(()=>_friendFocusMessage=_message??'Location not shared');
       return;
     }
     final age=DateTime.now().difference(received);
-    if(age>=const Duration(seconds:120)||age.isNegative){
-      if(!_loading)unawaited(_refresh(silent:true));
+    final marker=snapshot.focusMarker(friend,age);
+    if(marker==null){
+      if(!_focusRefreshRequested){_requestFriendFocusRefresh();return;}
+      if(_loading||_refreshAgain)return;
+      setState(()=>_friendFocusMessage='Location not shared');
       return;
     }
-    final marker=snapshot.focusMarker(friend,age);
     if(marker!=null&&(map==null||!_styleReady))return;
     _friendFocusBusy=true;
     bool current()=>mounted&&_foreground&&generation==_focusGeneration&&
       widget.selectedFriendId==friend&&_accountOwner==owner&&_snapshot==snapshot;
     try{
       if(await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!current())return;
-      _friendFocusPending=false;
-      if(marker==null){
-        setState(()=>_friendFocusMessage='Location not shared');
-        return;
-      }
       if(map==null||map!=_map)return;
+      _friendFocusPending=false;
       setState(()=>_friendFocusMessage=null);
       await map.animateCamera(gl.CameraUpdate.newLatLngZoom(
         gl.LatLng(marker.latitude,marker.longitude),
@@ -380,8 +394,9 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       final points=await Future.wait(markers.map((p)=>
         map.getScreenCoordinate(gl.LatLng(p.latitude,p.longitude))));
       if(!mounted||serial!=_projectSerial||!_foreground)return;
-      // Google returns physical screen pixels; Flutter widgets use logical px.
-      final pixelRatio=MediaQuery.devicePixelRatioOf(context);
+      // Android projects physical pixels; iOS projects UIKit logical points.
+      final pixelRatio=!kIsWeb&&defaultTargetPlatform==TargetPlatform.android
+        ?MediaQuery.devicePixelRatioOf(context):1.0;
       final groups=<_OrbitPinGroup>[];
       for(var i=0;i<markers.length;i++){
         final px=points[i].x/pixelRatio,py=points[i].y/pixelRatio;
@@ -397,7 +412,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       }
       if(mounted&&serial==_projectSerial)setState(()=>_pinGroups=groups);
     }catch(_){
-      if(mounted)setState(()=>_pinGroups=const []);
+      if(mounted&&serial==_projectSerial)setState(()=>_pinGroups=const []);
     }
   }
   Future<void> _loadAuthorizedAvatars(int serial) async{
@@ -664,7 +679,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         // Mode, consent, active shares, server capabilities or rollout.
         :configured
         ?Listener(
-          onPointerMove:(_){_userMovedCamera=true;},
+          onPointerMove:(_){_userMovedCamera=true;if(_friendFocusPending){++_focusGeneration;_friendFocusPending=false;}},
           child:gl.GoogleMap(
           key:ValueKey('orbit_map_$_mapRevision'),
           initialCameraPosition:_lastCamera??const gl.CameraPosition(
