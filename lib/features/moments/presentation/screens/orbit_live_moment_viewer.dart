@@ -586,7 +586,7 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       if(choice=='external'){
         if(!mounted)return;
         final box=context.findRenderObject();
-        await Share.share(link,sharePositionOrigin:box is RenderBox?box.localToGlobal(Offset.zero)&box.size:null);
+        await Share.share(link,sharePositionOrigin:box is RenderBox?(box.localToGlobal(Offset.zero)&box.size):null);
         return;
       }
       if(choice!='friends'||selected.isEmpty)return;
@@ -1040,12 +1040,15 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
           if(widget.playlist.isNotEmpty&&!_allCaughtUp)...[
             _storyProgress(),const SizedBox(height:8),
           ],
-          AppScreenHeader(title:_name,prominent:true,
+          Row(children:[Expanded(child:AppScreenHeader(title:_name,prominent:true,
             onTitlePressed:_loading||_error!=null||_allCaughtUp?null:()async{
               final wasPaused=_paused;_pause(true);
               try{await openMomentAuthor(context,widget.repository,_current);}
               finally{if(mounted)_pause(wasPaused);}
-            }),
+            })),
+            if(_mediaReady)AppCircularIconButton(semanticLabel:'Share moment',
+              onPressed:()=>unawaited(_share()),icon:Icons.share_outlined,iconSize:20,size:40),
+          ]),
           const SizedBox(height:8),
           Flexible(child:LayoutBuilder(builder:(context,limits)=>
             GestureDetector(
@@ -1122,9 +1125,6 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
                 semanticLabel:'Comments',onPressed:()=>unawaited(_commentSheet()),
                 icon:Icons.chat_bubble_outline_rounded,
                 iconSize:20,size:40),
-              const SizedBox(width:12),
-              AppCircularIconButton(semanticLabel:'Share moment',onPressed:()=>unawaited(_share()),
-                icon:Icons.share_outlined,iconSize:20,size:40),
               const Spacer(),
               if(_isOwner) ...[
                 Tooltip(message:'Manage Moment',child:AppCircularIconButton(
