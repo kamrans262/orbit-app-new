@@ -46,7 +46,12 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
     }
   }
 
-  void _edit(BuildContext settingsContext, ProfileData profile, String username) {
+  void _edit(BuildContext settingsContext, ProfileData profile, String username, Map<String,dynamic> data) {
+    final identity=OrbitIdentityClient.instance;
+    List<String> contacts(String key)=>(data[key] is List?(data[key] as List).whereType<String>().toList():<String>[]);
+    Future<void> checkOwner()async{
+      if(await identity.currentLocalSocialOwner()!=profile.id)throw StateError('Profile account changed.');
+    }
     Navigator.of(settingsContext).push<void>(
       AppFadeSlidePageRoute<void>(
         builder: (editContext) => EditProfileScreen(
@@ -54,6 +59,20 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
           initialFullName: profile.name,
           initialUsername: username,
           initialBio: profile.bio,
+          verifiedEmails:contacts('verified_emails'),
+          verifiedPhoneNumbers:contacts('verified_phone_numbers'),
+          onRequestContactCode:(channel,recipient)async{
+            await checkOwner();
+            await identity.requestCode(channel,recipient,purpose:'link');
+            await checkOwner();
+          },
+          onVerifyContact:(channel,recipient,code)async{
+            await checkOwner();
+            await identity.linkIdentity(channel,recipient,code);
+            await checkOwner();
+            final key=channel=='email'?'verified_emails':'verified_phone_numbers';
+            data[key]={...contacts(key),channel=='email'?recipient.toLowerCase():recipient}.toList();
+          },
           onBack: () => Navigator.of(editContext).pop(),
           onPickPhoto: (source) async {
             final picked=await ImagePicker().pickImage(
@@ -152,7 +171,7 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
                 ));
                 return;
               }
-              _edit(settingsContext, profile, data['username'] as String? ?? '');
+              _edit(settingsContext, profile, data['username'] as String? ?? '',data);
             },
             onNotificationPressed: () {
               Navigator.of(settingsContext).push<void>(
