@@ -5,6 +5,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/widgets/app_primary_button.dart';
 import '../../../../core/widgets/app_screen_header.dart';
 import '../../../../core/widgets/app_text_field.dart';
+import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../domain/models/edit_profile_models.dart';
 import '../../domain/models/profile_models.dart';
 import '../widgets/profile_media_image.dart';
@@ -43,6 +44,10 @@ class EditProfileScreen extends StatefulWidget {
     this.initialFullName,
     this.initialUsername,
     this.initialBio,
+    this.verifiedEmails=const [],
+    this.verifiedPhoneNumbers=const [],
+    this.onRequestContactCode,
+    this.onVerifyContact,
     this.onBack,
     this.onPickPhoto,
     this.onSave,
@@ -53,6 +58,9 @@ class EditProfileScreen extends StatefulWidget {
   final String? initialFullName;
   final String? initialUsername;
   final String? initialBio;
+  final List<String> verifiedEmails,verifiedPhoneNumbers;
+  final Future<void> Function(String channel,String recipient)? onRequestContactCode;
+  final Future<void> Function(String channel,String recipient,String code)? onVerifyContact;
   final VoidCallback? onBack;
   final Future<EditProfilePhotoSelection?> Function(
     EditProfilePhotoSource source,
@@ -89,6 +97,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   EditProfilePhotoSelection? _selectedPhoto;
   bool _isSaving = false;
+  bool _linkingContact=false;
+  late final List<String> _emails=List.of(widget.verifiedEmails);
+  late final List<String> _phones=List.of(widget.verifiedPhoneNumbers);
   String? _serverFullNameError;
   String? _serverUsernameError;
 
@@ -137,6 +148,73 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final sanitized = firstToken.replaceAll(RegExp(r'[^A-Za-z0-9._]'), '');
     return sanitized.isEmpty ? 'Emma' : sanitized;
   }
+
+  Future<void> _addContact(String channel) async {
+    if(_linkingContact||_isSaving||widget.onRequestContactCode==null||widget.onVerifyContact==null)return;
+    _linkingContact=true;
+    final email=channel=='email';
+    final recipient=TextEditingController(),code=TextEditingController();
+    String? destination,error;
+    bool busy=false;
+    try{
+      final linked=await showOrbitCircleSheet<String>(context:context,
+        title:email?'Add email':'Add phone number',
+        builder:(sheet)=>StatefulBuilder(builder:(context,update)=>Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+            Text('Verify your contact with a one-time code. Existing sign-in methods remain linked.'),
+            const SizedBox(height:16),
+            AppTextField(label:email?'Email':'Phone number',controller:recipient,
+              enabled:destination==null&&!busy,showOutline:true,
+              keyboardType:email?TextInputType.emailAddress:TextInputType.phone,
+              hintText:email?'name@example.com':'+923001234567'),
+            if(destination!=null)...[
+              const SizedBox(height:12),
+              AppTextField(label:'Verification code',controller:code,enabled:!busy,
+                showOutline:true,keyboardType:TextInputType.number,hintText:'6-digit code'),
+            ],
+            if(error!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(error!,style:const TextStyle(color:Colors.red))),
+            const SizedBox(height:16),
+            AppPrimaryButton(label:busy?'Please wait':destination==null?'Send verification code':'Verify and add',
+              enabled:!busy,onPressed:()async{
+                final value=recipient.text.trim();
+                if(destination==null&&!(email?RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value):RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(value))){
+                  update(()=>error=email?'Enter a valid email address.':'Enter an international phone number starting with +.');return;
+                }
+                if(destination!=null&&!RegExp(r'^\d{6}$').hasMatch(code.text.trim())){update(()=>error='Enter the 6-digit code.');return;}
+                update((){busy=true;error=null;});
+                try{
+                  if(destination==null){
+                    await widget.onRequestContactCode!(channel,value);
+                    if(context.mounted)update(()=>destination=value);
+                  }else{
+                    await widget.onVerifyContact!(channel,destination!,code.text.trim());
+                    if(sheet.mounted)Navigator.of(sheet).pop(email?destination!.toLowerCase():destination);
+                  }
+                }catch(_){if(context.mounted)update(()=>error='Verification failed. Check the code or connection and try again.');}
+                finally{if(context.mounted)update(()=>busy=false);}
+              }),
+          ])),
+      );
+      if(mounted&&linked!=null)setState((){
+        final list=email?_emails:_phones;
+        if(!list.contains(linked))list.add(linked);
+      });
+    }finally{
+      // The sheet has closed; its text fields no longer own the controllers.
+      WidgetsBinding.instance.addPostFrameCallback((_){recipient.dispose();code.dispose();});
+      _linkingContact=false;
+    }
+  }
+
+  Widget _contactFields(String label,List<String> values,String channel)=>Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(values.isEmpty)AppTextField(label:label,hintText:'Not added',enabled:false,showOutline:true),
+      for(final value in values)Padding(padding:const EdgeInsets.only(bottom:8),
+        child:AppTextField(label:label,initialValue:value,enabled:false,showOutline:true)),
+      Align(alignment:Alignment.centerRight,child:TextButton(
+        onPressed:_isSaving?null:()=>_addContact(channel),
+        child:Text('Add '+label.toLowerCase(),style:const TextStyle(color:Color(0xFF7C3AED))))),
+    ]);
 
   @override
   Widget build(BuildContext context) {
@@ -239,6 +317,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       },
                                     ),
                                     const SizedBox(height: _fieldGap),
+                                    if(widget.onVerifyContact!=null)...[
+                                      _contactFields('Email',_emails,'email'),
+                                      const SizedBox(height: _fieldGap),
+                                      _contactFields('Phone number',_phones,'sms'),
+                                      const SizedBox(height: _fieldGap),
+                                    ],
                                     AppTextField(
                                       label: 'Bio (optional)',
                                       fieldKey: EditProfileKeys.bioField,
