@@ -59,6 +59,7 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
           initialFullName: profile.name,
           initialUsername: username,
           initialBio: profile.bio,
+          canMigrateAvatar:data['avatar_transport']!='https'&&data['avatar_media_id']!=null,
           verifiedEmails:contacts('verified_emails'),
           verifiedPhoneNumbers:contacts('verified_phone_numbers'),
           onRequestContactCode:(channel,recipient)async{
