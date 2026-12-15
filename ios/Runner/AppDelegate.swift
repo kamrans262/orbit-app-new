@@ -1,5 +1,6 @@
 import Flutter
 import GoogleMaps
+import MapKit
 import FirebaseCore
 import CoreLocation
 import UIKit
@@ -88,20 +89,24 @@ import workmanager_apple
       let channel=FlutterMethodChannel(name:"orbit/places",binaryMessenger:registrar.messenger())
       channel.setMethodCallHandler { [weak self] call,result in
         guard call.method=="autocomplete" else {result(FlutterMethodNotImplemented);return}
-        guard self?.mapsKeyConfigured==true,
-              let key=Bundle.main.object(forInfoDictionaryKey:"OrbitGoogleMapsApiKey") as? String,
-              let bundle=Bundle.main.bundleIdentifier,
-              let args=call.arguments as? [String:Any],
+        guard let args=call.arguments as? [String:Any],
               let raw=args["input"] as? String else {
-          result(FlutterError(code:"places_unavailable",message:"Place suggestions unavailable",details:nil));return
+          result(FlutterError(code:"invalid",message:"Invalid place query",details:nil));return
         }
         let query=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard (3...160).contains(query.count),
-              let url=URL(string:"https://places.googleapis.com/v1/places:autocomplete"),
+        guard (3...160).contains(query.count) else {
+          result(FlutterError(code:"invalid",message:"Invalid place query",details:nil));return
+        }
+        guard self?.mapsKeyConfigured==true,
+              let key=Bundle.main.object(forInfoDictionaryKey:"OrbitGoogleMapsApiKey") as? String,
+              let bundle=Bundle.main.bundleIdentifier else {
+          OrbitApplePlaceSuggestions.start(query,result:result);return
+        }
+        guard let url=URL(string:"https://places.googleapis.com/v1/places:autocomplete"),
               let payload=try? JSONSerialization.data(withJSONObject:["input":query]) else {
           result(FlutterError(code:"invalid",message:"Invalid place query",details:nil));return
         }
-        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
+        var request=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:5)
         request.httpMethod="POST"
         request.httpBody=payload
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -113,7 +118,10 @@ import workmanager_apple
             let status=(response as? HTTPURLResponse)?.statusCode ?? 0
             guard error==nil,status==200,let data=data,
                   let json=String(data:data,encoding:.utf8) else {
-              result(FlutterError(code:"places_http_\(status)",message:"Place suggestions unavailable",details:nil));return
+              #if DEBUG
+              NSLog("Orbit Places Google HTTP status: %d; using Apple Maps fallback",status)
+              #endif
+              OrbitApplePlaceSuggestions.start(query,result:result);return
             }
             result(json)
           }
@@ -232,6 +240,51 @@ private final class OrbitRelayDiscovery: NSObject, NetServiceDelegate, NetServic
 
 // AVMutableComposition copies only video/audio media tracks. No original
 // location, timed metadata, or other source metadata is exported.
+/// One short-lived autocomplete request, no GPS, no persisted query or result.
+private final class OrbitApplePlaceSuggestions: NSObject, MKLocalSearchCompleterDelegate {
+  private let completer=MKLocalSearchCompleter()
+  private var callback: FlutterResult?
+
+  static func start(_ query:String,result:@escaping FlutterResult) {
+    let request=OrbitApplePlaceSuggestions()
+    request.callback=result
+    request.completer.delegate=request
+    request.completer.resultTypes=[.address,.pointOfInterest]
+    // Retain this delegate until completion or the bounded deadline.
+    DispatchQueue.main.asyncAfter(deadline:.now()+5) {
+      request.finish(nil)
+    }
+    request.completer.queryFragment=query
+  }
+
+  func completerDidUpdateResults(_ completer:MKLocalSearchCompleter) {
+    let labels=completer.results.prefix(5).map { item in
+      [item.title,item.subtitle].filter{ !$0.isEmpty }.joined(separator:", ")
+    }
+    finish(labels)
+  }
+
+  func completer(_ completer:MKLocalSearchCompleter,didFailWithError error:Error) {
+    finish(nil)
+  }
+
+  private func finish(_ labels:[String]?) {
+    guard let result=callback else {return}
+    callback=nil
+    completer.delegate=nil
+    completer.cancel()
+    guard let labels=labels,
+          let data=try? JSONSerialization.data(withJSONObject:[
+            "provider":"apple",
+            "suggestions":labels.map { ["placePrediction":["text":["text":$0]]] }
+          ]),
+          let json=String(data:data,encoding:.utf8) else {
+      result(FlutterError(code:"places_unavailable",message:"Place suggestions unavailable",details:nil));return
+    }
+    result(json)
+  }
+}
+
 private func sanitizeOrbitMp4(_ path:String,_ output:String,muted:Bool,completion:@escaping (Bool)->Void) {
   let source=URL(fileURLWithPath:path).resolvingSymlinksInPath()
   let destination=URL(fileURLWithPath:output).resolvingSymlinksInPath()
