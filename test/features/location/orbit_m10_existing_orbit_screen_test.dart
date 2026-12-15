@@ -49,6 +49,14 @@ void main(){
     for(var i=0;i<5;i++)await tester.pump();
     final map=find.byType(GoogleMap);
     expect(map,findsOneWidget);
+    final refresh=tester.getRect(find.bySemanticsLabel('Refresh map'));
+    final privacy=tester.getRect(find.bySemanticsLabel('Location privacy'));
+    final share=tester.getRect(find.bySemanticsLabel('Share location'));
+    expect(refresh.center.dy,closeTo(privacy.center.dy,0.1));
+    expect(privacy.center.dy,closeTo(share.center.dy,0.1));
+    expect(privacy.left-refresh.right,closeTo(12,0.1));
+    expect(share.left-privacy.right,closeTo(12,0.1));
+    expect(refresh.top,greaterThanOrEqualTo(56));
     final widget=tester.widget<GoogleMap>(map);
     expect(widget.markers,isEmpty);
     expect(widget.myLocationEnabled,isFalse);
@@ -56,7 +64,7 @@ void main(){
     expect(widget.zoomGesturesEnabled,isTrue);
     expect(find.text('No locations shared with you yet.'),findsNothing);
     expect(find.byType(OrbitMapMarker),findsNothing);
-    expect(find.text('No people in this Orbit yet.'),findsOneWidget);
+    expect(find.text('No people yet.'),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -103,11 +111,11 @@ void main(){
       expect(find.text('No locations shared with you yet.'),findsNothing);
       expect(find.byType(OrbitMapMarker),findsNothing);
       fail=true;
-      await tester.tap(find.bySemanticsLabel('Refresh authorized map'));
+      await tester.tap(find.bySemanticsLabel('Refresh map'));
       for(var i=0;i<8;i++)await tester.pump();
       expect(requests,4);
       expect(tester.state(map),same(mapState));
-      expect(find.text('Shared locations could not be refreshed. Please retry.'),findsOneWidget);
+      expect(find.text('Could not refresh locations. Try again.'),findsOneWidget);
       expect(find.byType(OrbitMapMarker),findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });

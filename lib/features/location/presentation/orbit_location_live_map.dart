@@ -226,8 +226,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
         _cap=null;_shares=const [];_snapshot=null;
         // Report only explicit refresh failures; the basemap is independent.
         if(reportFailure)_message=e is OrbitIdentityException && e.statusCode==404
-          ? 'Location sharing is not enabled on the server.'
-          : 'Shared locations could not be refreshed. Please retry.';
+          ? 'Location sharing unavailable.'
+          : 'Could not refresh locations. Try again.';
       });
       widget.onMarkersChanged?.call(const []);
       _purgeAvatars();
@@ -462,7 +462,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     try{
       if(!await _gps.granted(request:requestPermission)) {
         if(requestPermission&&current())setState(()=>_message=
-          'Allow device location to center the map. This does not share your location.');
+          'Allow location access to center the map. Your location stays private.');
         return;
       }
       final position=await _gps.current();
@@ -480,7 +480,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       if(requestPermission&&current())setState(()=>_message=null);
     }catch(_){
       if(requestPermission&&current())setState(()=>_message=
-        'Could not locate your device. Check GPS and try again.');
+        'Could not find your location. Try again.');
     }finally{
       if(current())setState(()=>_centeringOnDevice=false);
     }
@@ -492,7 +492,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     if(cap==null){await _refresh();cap=_cap;}
     if(!mounted)return;
     if(cap==null){
-      setState(()=>_message='Location sharing is unavailable. Please reconnect and retry.');
+      setState(()=>_message='Could not share location. Reconnect and retry.');
       return;
     }
     if(!cap.global.canShare){
@@ -544,6 +544,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   @override
   Widget build(BuildContext context){
     final configured=_providerConfigured==true;
+    final toolbarTop=(MediaQuery.paddingOf(context).top+14).clamp(56.0,double.infinity).toDouble();
     // Empty/pending private data belongs to the existing people panel,
     // not a permanent banner over the default public basemap.
     final subtitle= _providerConfigured==null?'Preparing map…'
@@ -614,45 +615,48 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
                     style:const TextStyle(fontFamily:AppTypography.fontFamily,
                       color:Colors.white,fontWeight:FontWeight.w700))))))),
         )),
-      Positioned(left:15,right:15,top:42,child:Row(children:[
-        if(subtitle==null)const Spacer()
-        else Expanded(child:DecoratedBox(decoration:BoxDecoration(color:AppColors.white,
-          borderRadius:BorderRadius.circular(30)),
-          child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
-            child:Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,
-              style:const TextStyle(fontFamily:AppTypography.fontFamily,
-                fontSize:11,color:AppColors.textMuted))))),
-        const SizedBox(width:8),
-        AppCircularIconButton(icon:Icons.refresh_rounded,
-          iconGradient:AppColors.primaryGradient,semanticLabel:'Refresh authorized map',
-          onPressed:(){
-            unawaited(_checkProvider());
-            unawaited(_refresh(reportFailure:true));
-          }),
-        const SizedBox(width:8),
-        AppCircularIconButton(icon:Icons.privacy_tip_outlined,
-          iconGradient:AppColors.primaryGradient,semanticLabel:'Location privacy settings',
-          onPressed:()=>unawaited(_privacy())),
-        const SizedBox(width:8),
-        AppCircularIconButton(icon:Icons.add_location_alt_outlined,
-          iconGradient:AppColors.primaryGradient,semanticLabel:'Share location',
-          onPressed:()=>unawaited(_share())),
-      ])),
-      // Keep the original top toolbar unchanged. This action is placed below
-      // it and follows Orbit's existing icon button styling.
-      if(_foreground && configured && _styleReady)
-        Positioned(top:105,left:15,child:AppCircularIconButton(
-          icon:Icons.my_location_outlined,
-          iconGradient:AppColors.primaryGradient,
-          semanticLabel:_centeringOnDevice?'Locating device':'Center map on my device',
-          onPressed:()=>unawaited(_centerOnMyDevice()))),
-      if(_active)Positioned(top:105,right:15,child:Row(children:[
-        TextButton.icon(onPressed:()=>unawaited(_manage()),
-          icon:const Icon(Icons.group_outlined,size:17),
-          label:AppGradientActionLabel('Sharing · '+_shares.where((s)=>s.active).length.toString())),
-        TextButton.icon(onPressed:()=>unawaited(_stop()),
-          icon:const Icon(Icons.location_off_outlined,size:17),
-          label:const AppGradientActionLabel('Stop')),
+      Positioned(left:15,right:15,top:toolbarTop,child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        Row(key:const Key('orbit_map_toolbar'),crossAxisAlignment:CrossAxisAlignment.center,children:[
+          if(_foreground && configured && _styleReady)
+            AppCircularIconButton(
+              icon:Icons.my_location_outlined,iconGradient:AppColors.primaryGradient,
+              semanticLabel:_centeringOnDevice?'Locating…':'My location',
+              onPressed:()=>unawaited(_centerOnMyDevice())),
+          const Spacer(),
+          AppCircularIconButton(icon:Icons.refresh_rounded,
+            iconGradient:AppColors.primaryGradient,semanticLabel:'Refresh map',
+            onPressed:(){
+              unawaited(_checkProvider());
+              unawaited(_refresh(reportFailure:true));
+            }),
+          const SizedBox(width:12),
+          AppCircularIconButton(icon:Icons.privacy_tip_outlined,
+            iconGradient:AppColors.primaryGradient,semanticLabel:'Location privacy',
+            onPressed:()=>unawaited(_privacy())),
+          const SizedBox(width:12),
+          AppCircularIconButton(icon:Icons.add_location_alt_outlined,
+            iconGradient:AppColors.primaryGradient,semanticLabel:'Share location',
+            onPressed:()=>unawaited(_share())),
+        ]),
+        if(subtitle!=null)...[
+          const SizedBox(height:10),
+          Align(alignment:Alignment.centerRight,child:DecoratedBox(
+            decoration:BoxDecoration(color:AppColors.white,
+              borderRadius:BorderRadius.circular(30)),
+            child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+              child:Text(subtitle,maxLines:2,overflow:TextOverflow.ellipsis,
+                style:const TextStyle(fontFamily:AppTypography.fontFamily,
+                  fontSize:11,color:AppColors.textMuted))))),
+        ],
+        if(_active)Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+          TextButton.icon(onPressed:()=>unawaited(_manage()),
+            icon:const Icon(Icons.group_outlined,size:17),
+            label:AppGradientActionLabel('Sharing · '+_shares.where((s)=>s.active).length.toString())),
+          TextButton.icon(onPressed:()=>unawaited(_stop()),
+            icon:const Icon(Icons.location_off_outlined,size:17),
+            label:const AppGradientActionLabel('Stop')),
+        ]),
       ])),
     ]);
   }

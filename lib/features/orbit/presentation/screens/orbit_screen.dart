@@ -454,7 +454,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         builder:(_)=>OrbitPersonScreen(person:person)));
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content:Text('This member detail is unavailable or access was revoked.')));
+        content:Text('Profile unavailable.')));
     }
   }
 
@@ -943,7 +943,7 @@ class _CollapsedPanelContent extends StatelessWidget {
             height: 104,
             child: Center(
               child: Text(
-                'No people in this Orbit yet.',
+                'No people yet.',
                 style: TextStyle(
                   fontFamily: AppTypography.fontFamily,
                   fontFamilyFallback: const <String>[
@@ -1042,7 +1042,7 @@ class _CheckInButton extends StatelessWidget {
                   ),
                   SizedBox(width: 8),
                   Text(
-                    'Check in',
+                    'Check In',
                     style: TextStyle(
                       fontFamily: AppTypography.fontFamily,
                       fontFamilyFallback: const <String>[

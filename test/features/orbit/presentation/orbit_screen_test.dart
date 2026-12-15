@@ -100,7 +100,7 @@ void main() {
     expect(buttonRect.width, greaterThanOrEqualTo(150));
     expect(buttonRect.width, lessThan(200));
     expect(buttonRect.center.dx, closeTo(sheetRect.center.dx, 1));
-    expect(find.text('Check in'), findsOneWidget);
+    expect(find.text('Check In'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
