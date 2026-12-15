@@ -119,11 +119,15 @@ class _SosTriggerState extends State<SosTrigger> with TickerProviderStateMixin {
       builder: (BuildContext context, Widget? child) {
         final tapScale = 1 + (_tapController.value * 0.025);
         final holdScale = _pressActive ? 1.025 : 1.0;
-        return SizedBox.square(
-          dimension: 264,
-          child: Stack(
-            alignment: Alignment.center,
-            children: <Widget>[
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox.square(
+              key: const ValueKey<String>('sos-circle-area'),
+              dimension: 264,
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
               _PulseRing(
                 size: 264,
                 borderColor: const Color(0x3AE33A3A),
@@ -209,25 +213,28 @@ class _SosTriggerState extends State<SosTrigger> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              Positioned(
-                bottom: 8,
-                child: SizedBox(
-                  width: 150,
-                  height: 3,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: _pressActive ? _holdController.value : 0,
-                      backgroundColor: Colors.transparent,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0x66F44336),
-                      ),
-                    ),
+                ],
+              ),
+            ),
+            // Allow for the outer ring's maximum animated expansion
+            // (264 * 0.035 / 2 = 4.62 px) before the existing progress line.
+            const SizedBox(height: 10),
+            SizedBox(
+              key: const ValueKey<String>('sos-hold-progress'),
+              width: 150,
+              height: 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: _pressActive ? _holdController.value : 0,
+                  backgroundColor: Colors.transparent,
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    Color(0x66F44336),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );

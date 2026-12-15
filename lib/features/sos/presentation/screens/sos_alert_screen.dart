@@ -233,7 +233,7 @@ class _SosAlertScreenState extends State<SosAlertScreen> {
                         alignment: Alignment.center,
                         child: SosTrigger(onTriggered: _handleTriggered),
                       ),
-                      const SizedBox(height: 50),
+                      const SizedBox(height: 37),
                       const Text(
                         'Hold for 3 seconds to alert your circle',
                         textAlign: TextAlign.center,

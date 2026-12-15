@@ -51,6 +51,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('hold progress stays below the outer pulse ring and resets on early release',
+      (tester) async {
+    var triggered = 0;
+    await pumpAtSize(tester, const Size(390, 844),
+      SosAlertScreen(onAlertTriggered: (_) => triggered++));
+    final circles = find.byKey(const ValueKey<String>('sos-circle-area'));
+    final progress = find.byKey(const ValueKey<String>('sos-hold-progress'));
+    final bar = find.descendant(of: progress, matching: find.byType(LinearProgressIndicator));
+    final button = find.byKey(const ValueKey<String>('sos-trigger-button'));
+    expect(tester.getTopLeft(progress).dy - tester.getBottomLeft(circles).dy,
+      greaterThan(4.62));
+    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<LinearProgressIndicator>(bar).value, greaterThan(0));
+    expect(tester.getTopLeft(progress).dy - tester.getBottomLeft(circles).dy,
+      greaterThan(4.62));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.widget<LinearProgressIndicator>(bar).value, 0);
+    expect(triggered, 0);
+  });
+
   testWidgets('holding SOS for 3 seconds triggers exactly once', (
     WidgetTester tester,
   ) async {
