@@ -7,6 +7,7 @@ import '../../../auth/data/orbit_identity_client.dart';
 import '../../../circles/domain/models/friend_details_models.dart';
 import '../../data/orbit_friend_snapshot.dart';
 import '../../data/orbit_social_repository.dart';
+import '../../../profile/data/orbit_profile_avatar_service.dart';
 import '../../data/orbit_favorites_repository.dart';
 import 'friends_screen.dart';
 import 'orbit_discover_friends_screen.dart';
@@ -105,6 +106,7 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       // A storage/Keychain error must never turn a successfully loaded
       // server-authorized Friends list into a false network failure.
       try { await _store.save(_people); } catch (_) {}
+      unawaited(OrbitProfileAvatarService.instance.syncOwn());
     } catch (failure) {
       if (!mounted || epoch != _epoch) return;
       if (_outage(failure)) {
