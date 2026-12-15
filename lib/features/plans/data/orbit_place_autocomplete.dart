@@ -7,16 +7,19 @@ class OrbitPlaceAutocomplete {
   const OrbitPlaceAutocomplete();
   static const channel=MethodChannel('orbit/places');
 
-  Future<List<String>> search(String input) async {
+  Future<List<String>> search(String input) async => (await searchWithProvider(input)).labels;
+
+  Future<({List<String> labels,String provider})> searchWithProvider(String input) async {
     final query=input.trim();
-    if(query.length<3||query.length>160)return const [];
+    if(query.length<3||query.length>160)return (labels:const <String>[],provider:'google');
     final raw=await channel.invokeMethod<String>('autocomplete',{'input':query})
       .timeout(const Duration(seconds:12));
     if(raw==null)throw const FormatException('Places response unavailable.');
     final body=jsonDecode(raw);
     if(body is! Map)throw const FormatException('Invalid Places response.');
     final suggestions=body['suggestions'];
-    if(suggestions==null)return const [];
+    final provider=body['provider']=='apple'?'apple':'google';
+    if(suggestions==null)return (labels:const <String>[],provider:provider);
     if(suggestions is! List)throw const FormatException('Invalid suggestions.');
     final labels=<String>{};
     for(final suggestion in suggestions){
@@ -30,6 +33,6 @@ class OrbitPlaceAutocomplete {
         labels.add(label.trim());
       }
     }
-    return labels.take(5).toList(growable:false);
+    return (labels:labels.take(5).toList(growable:false),provider:provider);
   }
 }
