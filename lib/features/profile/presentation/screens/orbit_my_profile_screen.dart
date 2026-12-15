@@ -92,12 +92,9 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
           },
           onSave: (request) async {
             try {
-              String? avatarMediaId;
-              if(request.profilePhotoBytes!=null) {
-                avatarMediaId=await _repo.uploadAvatar(request.profilePhotoBytes!);
-              }
+              await checkOwner();
               await _repo.saveProfile(request.fullName, request.username,
-                  bio: request.bio, avatarMediaId:avatarMediaId);
+                  bio: request.bio, profilePhotoBytes:request.profilePhotoBytes);
             } on OrbitIdentityException catch (error) {
               throw EditProfileSaveException(
                 message: error.message,
@@ -107,7 +104,7 @@ class _OrbitMyProfileScreenState extends State<OrbitMyProfileScreen> {
               );
             } catch (_) {
               throw const EditProfileSaveException(
-                message: 'Photo could not be saved. Check M6 Media on the server and retry.',
+                message: 'Profile could not be saved. Check your connection and retry.',
               );
             }
             if (!editContext.mounted || !settingsContext.mounted) return;
