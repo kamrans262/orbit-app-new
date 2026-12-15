@@ -11,9 +11,13 @@ import '../../data/orbit_place_autocomplete.dart';
 /// transient; only explicit selection changes the existing meeting-place label.
 class OrbitPlanPlaceField extends StatefulWidget {
   const OrbitPlanPlaceField({super.key,required this.controller,
-    this.enabled=true,this.search});
+    this.enabled=true,this.search,this.label='Location',
+    this.hintText='Search or enter a place',this.maxLength=160,this.onChanged});
   final TextEditingController controller;
   final bool enabled;
+  final String label,hintText;
+  final int maxLength;
+  final ValueChanged<String>? onChanged;
   final Future<List<String>> Function(String)? search;
   @override
   State<OrbitPlanPlaceField> createState()=>_OrbitPlanPlaceFieldState();
@@ -59,6 +63,7 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
   void _changed(String value){
     if(value==_last)return;
     _last=value;
+    widget.onChanged?.call(value);
     if(_selecting||!_focused||!widget.enabled)return;
     final query=value.trim();
     setState(_clear);
@@ -73,7 +78,7 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
           ?await const OrbitPlaceAutocomplete().searchWithProvider(query)
           :(labels:await custom(query),provider:'google');
         if(!mounted||serial!=_serial||!_focused||!widget.enabled)return;
-        setState((){_suggestions=result.labels;_provider=result.provider;_loading=false;_searched=true;});
+        setState((){_suggestions=result.labels.where((label)=>label.length<=widget.maxLength).toList(growable:false);_provider=result.provider;_loading=false;_searched=true;});
       }catch(error){
         // Debug-only diagnostic: never log the query, response, credential,
         // exception message, or platform details.
@@ -121,9 +126,9 @@ class _OrbitPlanPlaceFieldState extends State<OrbitPlanPlaceField>
       if(!focused)setState(_clear);
     },
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      AppTextField(label:'Location',controller:widget.controller,
-        enabled:widget.enabled,showOutline:true,hintText:'Search or enter a place',
-        inputFormatters:[LengthLimitingTextInputFormatter(160)],onChanged:_changed),
+      AppTextField(label:widget.label,controller:widget.controller,
+        enabled:widget.enabled,showOutline:true,hintText:widget.hintText,
+        inputFormatters:[LengthLimitingTextInputFormatter(widget.maxLength)],onChanged:_changed),
       if(_focused&&widget.enabled&&(_loading||_failed||_searched))...[
         const SizedBox(height:8),
         Material(color:AppColors.white,
