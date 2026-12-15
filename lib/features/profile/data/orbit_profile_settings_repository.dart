@@ -54,10 +54,10 @@ class OrbitProfileSettingsRepository {
   }
 
   Future<void> saveProfile(String name, String username, {
-    String? bio, String? avatarMediaId, Uint8List? profilePhotoBytes,
+    String? bio, String? avatarMediaId, Uint8List? profilePhotoBytes,String? expectedOwner,
   }) async {
     final owner=await _identity.currentLocalSocialOwner();
-    if(owner==null)throw OrbitIdentityException('Sign in to edit your profile.',401);
+    if(owner==null||(expectedOwner!=null&&owner!=expectedOwner))throw OrbitIdentityException('Profile account changed.',401);
     String? encoded;
     if(profilePhotoBytes!=null){
       final prepared=await compute(OrbitMediaCrypto.preparePhoto,profilePhotoBytes);
