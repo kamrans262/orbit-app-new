@@ -24,6 +24,7 @@ void main() {
   // certification remains separate. No plaintext or sealed-box fallback.
   {
     final native=OrbitVodozemacNative.tryLoad();
+    debugPrint('Orbit messaging native provider: '+(native==null?'unavailable':'ready'));
     if(native!=null){
       final provider=OrbitMessagingVodozemacCipher(native:native);
       if(provider.independentlyVerified){

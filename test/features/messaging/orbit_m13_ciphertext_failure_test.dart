@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_ui/features/auth/data/orbit_identity_client.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_api.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_cipher.dart';
 import 'package:orbit_ui/features/messaging/data/orbit_messaging_coordinator.dart';
@@ -65,6 +66,11 @@ class _NoPersistenceVault extends OrbitMessagingLocalVault {
 }
 
 void main(){
+  test('chat setup errors distinguish identity rotation from privacy denial',(){
+    expect(orbitMessagingOpenError(OrbitIdentityException('Key rotation requires explicit device confirmation.',409),phase:'encryption',fallback:'Unavailable'),contains('identity changed'));
+    expect(orbitMessagingOpenError(OrbitIdentityException('Denied',403),phase:'encryption',fallback:'Unavailable'),contains('device'));
+    expect(orbitMessagingOpenError(OrbitIdentityException('Denied',404),phase:'conversation',fallback:'Unavailable'),'Unavailable');
+  });
   test('Unauthenticated ciphertext is surfaced, never acknowledged or cached',
       () async {
     final api=_MailboxApi();

@@ -366,12 +366,13 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
 
   Future<void> _sync() async {
     final epoch=++_epoch;
+    String phase='conversation';
     if(_thread==null && mounted)setState(()=>_loading=true);
     try {
       final owner=await _api.owner;
-      final loaded=await Future.wait<Object>([_api.direct(widget.peerId),_messenger.secureReady()]);
-      final thread=loaded[0] as OrbitConversation;
-      final ready=loaded[1] as bool;
+      final thread=await _api.direct(widget.peerId);
+      phase='encryption';
+      final ready=await _messenger.secureReady();
       if(!mounted||epoch!=_epoch||await _api.owner!=owner||!mounted||epoch!=_epoch)return;
       // Enable the verified composer while the first history sync runs.
       // Never expose old history from a different account/thread.
@@ -380,6 +381,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       }
       List<DirectChatMessage> next=const [];
       if(ready){
+        phase='history';
         if(_relayWasOffline){await _messenger.stopRelay();_relayWasOffline=false;_lastOutboxRetry=null;}
         else if(_messenger.relayActive){await _messenger.revalidateRelay(thread);}
         final history=await _messenger.refresh(thread);
@@ -416,6 +418,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
           'It was not acknowledged or deleted. Reconnect to retry safely.';
       });
     }catch(error){
+      debugPrint('Orbit direct chat $phase: ${error.runtimeType} HTTP ${error is OrbitIdentityException?error.statusCode:'n/a'}');
       if(!mounted||epoch!=_epoch)return;
       final thread=_thread;
       if(error is OrbitIdentityException &&
@@ -442,8 +445,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         _messages=const [];
         _olderMessages=const [];
         _videoManifests.clear();_media.clearPlaybackCache();
-        _error='This conversation is unavailable. Reconnect to verify friendship, '
-          'device trust and privacy settings.';
+        _error=orbitMessagingOpenError(error,phase:phase,fallback:'This conversation is unavailable. Verify friendship, device trust and privacy settings.');
       });
     }
   }

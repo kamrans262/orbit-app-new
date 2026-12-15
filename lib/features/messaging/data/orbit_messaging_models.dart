@@ -239,6 +239,26 @@ class OrbitMessagingSecurityException extends OrbitIdentityException {
   OrbitMessagingSecurityException(super.message,[super.statusCode]);
 }
 
+/// Safe status-only diagnostics; never expose a server response body.
+String orbitMessagingOpenError(Object error,{required String phase,required String fallback}) {
+  if(error is OrbitIdentityException){
+    if(error.statusCode==409&&error.message=='Key rotation requires explicit device confirmation.'){
+      return 'This device’s encryption identity changed. Restore the previous keys or review device recovery before messaging.';
+    }
+    switch(error.statusCode){
+      case 401:return 'Your session expired. Sign in again.';
+      case 403:return phase=='encryption'?'This device is not approved for secure messaging. Check trusted devices.':'Messaging access is restricted. Check privacy permissions.';
+      case 404:return phase=='encryption'?'Secure device registration is unavailable. Check trusted devices.':fallback;
+      case 409:return phase=='encryption'?'Device encryption needs verification. Your keys have not been reset.':'Chat access changed. Try again.';
+      case 422:return phase=='encryption'?'The server rejected this device’s encryption registration.':'Chat data could not be verified.';
+      case 429:return 'Too many requests. Try again shortly.';
+      case 503:return 'Secure messaging is temporarily unavailable. Try again.';
+      case null:return 'Check your connection and try again.';
+    }
+  }
+  return fallback;
+}
+
 /// Safe user-facing send errors: never print HTTP response bodies or cryptographic state.
 String orbitMessagingSendError(Object error,{String fallback='Message not sent. Try again.'}) {
   if(error is OrbitMessagingSecurityException)return error.message;

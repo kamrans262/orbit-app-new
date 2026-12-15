@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart' as hashes;
 
 import 'package:uuid/uuid.dart';
@@ -194,7 +195,12 @@ class OrbitMessagingCoordinator {
         'Messaging is currently restricted for this account.',403);
     }
     if(cipher is OrbitMessagingVodozemacCipher) {
-      await _ensureReviewedDeviceKeys();
+      try{await _ensureReviewedDeviceKeys();}
+      catch(error){
+        debugPrint('Orbit messaging device setup: ${error.runtimeType} HTTP ${error is OrbitIdentityException?error.statusCode:'n/a'}');
+        _readinessIssue=orbitMessagingOpenError(error,phase:'encryption',fallback:'Device encryption could not be initialized. Try again.');
+        return false;
+      }
     }
     return true;
   }
@@ -213,7 +219,12 @@ class OrbitMessagingCoordinator {
       // replenishment batch. Do not skip uploading those new public keys.
       if(!force && _registeredNativeIdentities.contains(identityKey) &&
           bundle.oneTimePrekeys.isEmpty)return;
-      final receipt=await api.registerKeys(bundle);
+      final Map<String,dynamic> receipt;
+      try{receipt=await api.registerKeys(bundle);}
+      catch(error){
+        debugPrint('Orbit messaging register keys: ${error.runtimeType} HTTP ${error is OrbitIdentityException?error.statusCode:'n/a'}');
+        rethrow;
+      }
       final fingerprint=hashes.sha256.convert(utf8.encode(bundle.identityEd25519)).toString();
       if(receipt['registered']!=true||receipt['fingerprint']!=fingerprint||receipt['key_version'] is! int||
           (receipt['key_version'] as int)<1){

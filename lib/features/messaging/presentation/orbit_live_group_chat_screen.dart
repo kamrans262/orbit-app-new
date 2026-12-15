@@ -301,17 +301,19 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
 
   Future<void> _sync() async {
     final epoch=++_epoch;
+    String phase='conversation';
     if(_thread==null && mounted)setState(()=>_loading=true);
     try{
       final owner=await _api.owner;
-      final loaded=await Future.wait<Object>([
-        _api.circle(widget.circleId),_loadParticipants(),_messenger.secureReady()]);
-      final conversation=loaded[0] as OrbitConversation;
-      final people=loaded[1] as List<GroupParticipant>;
-      final ready=loaded[2] as bool;
+      final conversation=await _api.circle(widget.circleId);
+      phase='participants';
+      final people=await _loadParticipants();
+      phase='encryption';
+      final ready=await _messenger.secureReady();
       final names={for(final item in people)item.id:item.name};
       List<GroupChatMessage> next=const [];
       if(ready){
+        phase='history';
         final history=await _messenger.refresh(conversation);
         next=await _renderHistory(history,conversation,owner,names);
         final redacted=_messenger.redactedMessageIds(owner,conversation.id);
@@ -347,6 +349,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
           'It was not acknowledged or deleted. Reconnect to retry safely.';
       });
     }catch(error){
+      debugPrint('Orbit group chat $phase: ${error.runtimeType} HTTP ${error is OrbitIdentityException?error.statusCode:'n/a'}');
       if(!mounted||epoch!=_epoch)return;
       if(orbitTemporaryReadFailure(error)&&_thread!=null){
         setState((){_loading=false;_cryptoReady=false;_error='Connection interrupted. Reconnect to send securely.';});return;
@@ -357,8 +360,7 @@ class _OrbitLiveGroupChatScreenState extends State<OrbitLiveGroupChatScreen>
         _videoManifests.clear();_media.clearPlaybackCache();
         _olderMessages=const [];
         _loading=false;_cryptoReady=false;
-        _error='Circle messaging is unavailable. Verify membership, '
-          'privacy and individual Circle consent.';
+        _error=orbitMessagingOpenError(error,phase:phase,fallback:'Circle messaging is unavailable. Verify membership, privacy and individual Circle consent.');
       });
     }
   }

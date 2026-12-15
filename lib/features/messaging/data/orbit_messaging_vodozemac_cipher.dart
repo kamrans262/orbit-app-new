@@ -133,16 +133,17 @@ class OrbitMessagingVodozemacCipher implements OrbitMessagingCipher {
     final local=rows.whereType<Map>().map(
       (v)=>Map<String,dynamic>.from(v)).where(
       (v)=>v['id']==s.device).toList();
-    if(local.length!=1||local.single['trusted']!=true ||
-        local.single['messaging_keys_registered']!=true) {
+    if(local.length!=1||local.single['trusted']!=true) {
       throw OrbitMessagingSecurityException(
         'Trusted messaging device registration is missing.',409);
     }
-    final remaining=local.single['available_one_time_prekeys'];
+    // Repair a missing server directory entry with the SAME existing native
+    // identity and new prekeys. Never rotate an identity to resolve a rejection.
+    final registered=local.single['messaging_keys_registered']==true;
+    final remaining=registered?local.single['available_one_time_prekeys']:0;
     if(remaining is! num)throw OrbitMessagingSecurityException(
       'Device prekey inventory was not returned.',409);
-    _lastPrekeyCheck[id]=now;
-    if(remaining>=8)return;
+    if(remaining>=8){_lastPrekeyCheck[id]=now;return;}
     final nextId=(s.data['next_prekey_id'] as num?)?.toInt()??25;
     final updated=_native.invoke({
       'op':'account_replenish_prekeys',
@@ -156,6 +157,7 @@ class OrbitMessagingVodozemacCipher implements OrbitMessagingCipher {
     s.data['published']=false;
     // Account pickle and new public batch must survive a failed request.
     await _save(s);
+    _lastPrekeyCheck[id]=now;
   }
 
   @override
