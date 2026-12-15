@@ -28,6 +28,9 @@ class OrbitLocationAvatarGrantService {
 
   Future<String?> currentPrivateAvatarId() async {
     final profile=await _identity.profile();
+    // HTTPS profile photos are already subject to the live friend policy;
+    // no location-specific encrypted key envelope is needed for them.
+    if(profile['avatar_transport']=='https')return null;
     final id=profile['avatar_media_id'];
     return id is String && id.length==36 && profile['_offline_cached']!=true
         ?id:null;
