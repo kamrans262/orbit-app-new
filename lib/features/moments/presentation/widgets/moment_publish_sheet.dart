@@ -610,7 +610,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
   void _onToolPolicyChanged(){if(mounted)setState((){});}
   bool get _toolsAllowed=>widget.mediaKind!='image'||(OrbitCameraToolCatalog.current.allowsFilter(_filter.name)&&(widget.captureToolsAllowed?.call()??true));
   Future<void> _submit({bool previewOnly = false, bool privateOnly = false}) async {
-    if (_busy || _waitingToRetry || !mounted) return;
+    if (_busy || _openingDrawing || _waitingToRetry || !mounted) return;
     if (privateOnly && !_canSavePrivate) return;
     if (!privateOnly && !_hasAudience) return;
     if (!previewOnly && !privateOnly && !_canPublish) return;
@@ -846,7 +846,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
           ),
         ),
         if(widget.mediaKind=='image'||widget.mediaKind=='video')
-          SwitchListTile(
+          Padding(padding:const EdgeInsets.only(top:12),child:_selectionSurface(SwitchListTile(
             value:_dataSaver,
             activeColor:AppColors.primaryEnd,
             title:Text('Save mobile data',style:AppTypography.body),
@@ -858,15 +858,15 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               setState(()=>_dataSaver=value);
               _queuePreview();
             },
-          ),
-        if(widget.mediaKind=='video')SwitchListTile(
+          ),selected:_dataSaver)),
+        if(widget.mediaKind=='video')Padding(padding:const EdgeInsets.only(top:10),child:_selectionSurface(SwitchListTile(
           value:_muteVideo,
           activeColor:AppColors.primaryEnd,
           title:Text('Mute video audio',style:AppTypography.body),
           subtitle:Text('Remove sound from your video',
             style:AppTypography.bodyMuted),
           onChanged:(value){setState(()=>_muteVideo=value);_checkpoint();},
-        ),
+        ),selected:_muteVideo)),
         if(widget.mediaKind=='image') ...[
           const SizedBox(height:10),
           SizedBox(height:43,child:ListView(
@@ -954,7 +954,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               subtitle:Text('Only your chosen audience can see it.',
                 style:AppTypography.bodyMuted),
               activeColor:AppColors.primaryEnd,
-              contentPadding:EdgeInsets.zero,
+              contentPadding:const EdgeInsets.symmetric(horizontal:16),
               onChanged:_placeLabel.text.trim().isEmpty?null:
                 (value){setState(()=>_locationConsent=value==true);_checkpoint();},
             ),selected:_locationConsent),
@@ -996,7 +996,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
         AppPrimaryButton(
           label:_canPublish?'Publish Moment':
             (_canSavePrivate?'Save privately':'Preview publishing flow'),
-          enabled:!_waitingToRetry&&(_canPublish?_hasAudience:(_canSavePrivate||_hasAudience)),
+          enabled:!_openingDrawing&&!_waitingToRetry&&(_canPublish?_hasAudience:(_canSavePrivate||_hasAudience)),
           onPressed:()=>unawaited(_submit(
             privateOnly:!_canPublish&&_canSavePrivate,
             previewOnly:!_canPublish&&!_canSavePrivate)),
@@ -1100,14 +1100,15 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                     ),selected:_selectedIds.contains(item.id)),
                   ),
                 ),
+            const SizedBox(height:12),
+            AppPrimaryButton(
+              label:_hasAudience ? 'Continue with '+_audienceLabel : (live?'Choose audience':'Select a circle'),
+              enabled:_hasAudience,
+              onPressed:()=>setState(()=>_step=_PublishStep.review),
+            ),
+            const SizedBox(height:20),
           ],
         )),
-        Padding(padding:const EdgeInsets.fromLTRB(20,12,20,20),
-          child:AppPrimaryButton(
-            label:_hasAudience ? 'Continue with '+_audienceLabel : (live?'Choose audience':'Select a circle'),
-            enabled:_hasAudience,
-            onPressed:()=>setState(()=>_step=_PublishStep.review),
-          )),
       ],
     );
   }
