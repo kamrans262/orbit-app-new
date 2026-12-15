@@ -35,6 +35,20 @@ class OrbitMomentBookmarkVault {
     return valid;
   }
 
+  /// Metadata only; each reference must be reauthorized before display.
+  Future<List<({String id,String context})>> savedReferences({required String expectedOwner}) async {
+    final user=await _account();
+    if(user!=expectedOwner)throw StateError('Bookmark account changed.');
+    final entries=await _entries(user);
+    if(await _account()!=user)throw StateError('Bookmark account changed.');
+    final ordered=entries.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+    return [
+      for(final entry in ordered)
+        if(entry.key.split('|').length==2)
+          (id:entry.key.split('|').first,context:entry.key.split('|').last),
+    ];
+  }
+
   Future<Set<String>> authorizedIds(Map<String,DateTime> authorized) async {
     final user=await _account();
     final entries=await _entries(user);
@@ -47,8 +61,9 @@ class OrbitMomentBookmarkVault {
   }
 
   Future<void> setSaved(String momentId,String context,DateTime publishedAt,
-      {required bool saved}) async {
+      {required bool saved,String? expectedOwner}) async {
     final user=await _account();
+    if(expectedOwner!=null&&user!=expectedOwner)throw StateError('Bookmark account changed.');
     final entries=await _entries(user);
     final key='$momentId|$context';
     if(saved){
@@ -61,6 +76,7 @@ class OrbitMomentBookmarkVault {
       entries.remove(key);
     }
     final limited=entries.entries.toList()..sort((a,b)=>b.value.compareTo(a.value));
+    if(await _account()!=user)throw StateError('Bookmark account changed.');
     await _vault.write(_key(user),jsonEncode({
       for(final entry in limited.take(250))
         entry.key:entry.value.toIso8601String(),
