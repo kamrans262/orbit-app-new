@@ -284,6 +284,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                         onTap: _showPhotoSourceSheet,
                                       ),
                                     ),
+                                    if(_selectedPhoto?.profilePhotoBytes!=null)
+                                      const Padding(padding:EdgeInsets.only(top:8),
+                                        child:Text('Profile photos are stored on Orbit and visible to accepted friends. They are not end-to-end encrypted.',
+                                          textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:Color(0xFF6B647E)))),
                                     if(widget.canMigrateAvatar&&widget.profile.imageBytes!=null&&_selectedPhoto==null)
                                       TextButton(onPressed:_isSaving?null:()=>setState(()=>_selectedPhoto=EditProfilePhotoSelection(
                                         previewImage:MemoryImage(widget.profile.imageBytes!),
