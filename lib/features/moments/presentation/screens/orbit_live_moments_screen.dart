@@ -74,6 +74,20 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
   final Set<String> _expandedComments={};
   int _engagementMutation=0;
   final Set<String> _bookmarked={};
+  bool _savedOnly=false,_bookmarkWriting=false;
+  int _savedLimit=30;
+  void _switchSaved(bool value){
+    if(value==_savedOnly||_bookmarkWriting)return;
+    ++_loadEpoch;
+    setState((){
+      _savedOnly=value;_savedLimit=30;_busy=true;_error=null;
+      _evictDecodedMedia();_items=const [];_rail=const [];
+      _activityCheckIns=const [];_bookmarked.clear();_seen.clear();
+      _likes.clear();_names.clear();_clearSponsored();
+      _showingOfflinePreviews=false;_hasMore=false;
+    });
+    unawaited(_load());
+  }
   final Set<String> _seen={};
   bool _busy=true;
   String? _loadedOwner;
@@ -342,6 +356,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
     _feedRequestInFlight=true;
     final epoch=++_loadEpoch;
     final engagementAtStart=_engagementMutation;
+    final savedMode=_savedOnly;
     if(!background&&!_initialLoadComplete){
       setState((){_busy=true;_error=null;});
     }
@@ -369,17 +384,20 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         _pendingWarning=pendingProblem;
       });
       // Fetch one extra item to expose real authenticated cursor continuation.
-      var page=await _repo.feed(maxItems:_feedLimit+1,
+      final savedPage=savedMode?await _repo.savedMoments(limit:_savedLimit,
+        circleId:widget.circleId,profileId:widget.profileId):null;
+      var page=savedPage?.items??await _repo.feed(maxItems:_feedLimit+1,
         circleId:widget.circleId,profileId:widget.profileId);
-      final public=widget.circleId==null&&widget.profileId==null&&await _repo.publicEnabled();
+      final public=!savedMode&&widget.circleId==null&&widget.profileId==null&&await _repo.publicEnabled();
       if(public&&page.length<=_feedLimit){
         final extra=await _repo.publicFeed(maxItems:_feedLimit+1-page.length);
         final seen=page.map((m)=>m.id).toSet();
         page=[...page,...extra.where((m)=>seen.add(m.id))];
       }
-      final hasMore=page.length>_feedLimit;
-      final moments=page.take(_feedLimit).toList(growable:false);
-      var rail=widget.circleId!=null||widget.profileId!=null
+      if(!mounted||epoch!=_loadEpoch)return;
+      final hasMore=savedPage?.hasMore??(page.length>_feedLimit);
+      final moments=savedMode?page:page.take(_feedLimit).toList(growable:false);
+      var rail=savedMode?<OrbitLiveMoment>[]:widget.circleId!=null||widget.profileId!=null
         ? moments.where((m)=>DateTime.now().difference(m.publishedAt)
           <const Duration(hours:24)).take(20).toList(growable:false)
         : await _repo.feed(rail:true,maxItems:20);
@@ -413,7 +431,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       List<({String activityId,OrbitCheckInRecord record,DateTime at})>
           activityCheckIns=const [];
       try {
-        activityCheckIns=await _loadActivityCheckIns();
+        if(!savedMode)activityCheckIns=await _loadActivityCheckIns();
       }on OrbitIdentityException catch(e){
         if(e.statusCode==401||e.statusCode==403||e.statusCode==409)rethrow;
         // An unapplied M18 backend must not break the existing M7 feed.
@@ -529,6 +547,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       // A new authenticated feed is authoritative: evict any stale audience
       // entries before issuing new short server-bound encrypted preview leases.
       try {
+        if(!savedMode){
         await _offline.reconcile(moments
           .map((m)=>'${m.id}|${m.contextId}|${m.audienceRevision}').toSet());
         for(final m in prefetch.take(3)){
@@ -551,6 +570,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
             // Failure to obtain current server lease disables offline reuse.
           }
         }
+        }
       }catch(_){}
       if(!mounted || epoch!=_loadEpoch)return;
       if(await _repo.currentUserId()!=owner)throw OrbitIdentityException('Moment account changed.',401);
@@ -562,7 +582,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         _error=null;
         _items=moments;_rail=rail;
         _activityCheckIns=activityCheckIns;
-        _hasMore=hasMore && _feedLimit<240;
+        _hasMore=hasMore && (savedMode?_savedLimit<250:_feedLimit<240);
         if(engagementAtStart==_engagementMutation){
           _likes..clear()..addAll(moments.where((item)=>item.myReaction=='like').map((item)=>item.id));
           _likeOverrides.clear();_commentOverrides.clear();
@@ -578,12 +598,12 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         _busy=false;
       });
       // A missing/disabled M20 backend never blocks or redesigns M7 Moments.
-      unawaited(_refreshSponsored());
+      if(!savedMode)unawaited(_refreshSponsored());
       if(retryDrafts&&waiting>0)unawaited(_resumeDraftsOnce());
     }on OrbitIdentityException catch(error){
       if(error.statusCode==429)_retryNotBefore=DateTime.now().add(error.retryAfter??const Duration(minutes:1));
       if(orbitTemporaryReadFailure(error)){
-        if(await _showValidOfflinePreviews(epoch))return;
+        if(!savedMode&&await _showValidOfflinePreviews(epoch))return;
       }else{
         // A server authorization denial is never an offline-cache fallback.
         try{
@@ -624,7 +644,8 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
        _showingOfflinePreviews || !OrbitM7Rollout.enabled)return;
     setState((){
       _loadingMore=true;
-      _feedLimit=(_feedLimit+30).clamp(30,240);
+      if(_savedOnly){_savedLimit=(_savedLimit+30).clamp(30,250);}
+      else{_feedLimit=(_feedLimit+30).clamp(30,240);}
     });
     try{
       await _load(incremental:true);
@@ -805,19 +826,35 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
   }
 
   Future<void> _setBookmark(MomentImageFeedItem item,bool saved) async {
-    if(_showingOfflinePreviews)return;
-    OrbitLiveMoment? current;
-    for(final entry in _items)if(entry.id==item.id){current=entry;break;}
-    if(current==null)return;
+    if(_showingOfflinePreviews||_bookmarkWriting)return;
+    final current=_feedMoment(item.id),owner=_loadedOwner;
+    if(current==null||owner==null)return;
+    _bookmarkWriting=true;
     try {
-      await _repo.setBookmark(current,saved:saved);
-      if(mounted)setState((){
+      await _repo.setBookmark(current,saved:saved,expectedOwner:owner);
+      if(!mounted||await _repo.currentUserId()!=owner||_loadedOwner!=owner)return;
+      if(_feedRequestInFlight){
+        ++_loadEpoch;
+        _feedRefreshQueued=true;
+      }
+      setState((){
         if(saved)_bookmarked.add(item.id);
-        else _bookmarked.remove(item.id);
+        else{
+          _bookmarked.remove(item.id);
+          if(_savedOnly){
+            _items=_items.where((m)=>m.id!=item.id).toList();
+            final bytes=_previews.remove(item.id);
+            if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+            _captions.remove(item.id);_places.remove(item.id);
+          }
+        }
       });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(saved?'Moment saved':'Removed from Saved')));
     }catch(_){
-      if(mounted)unawaited(_load());
-    }
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Could not update Saved Moments. Try again.')));
+    }finally{_bookmarkWriting=false;}
   }
 
   MomentCameraScreen _camera() => MomentCameraScreen(
@@ -998,7 +1035,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
     // M20 uses the already approved Moments promo card; no new placement in
     // Circle/profile/private/offline/notifications/messaging/SOS screens.
     final ad=_sponsored;
-    if(ad!=null&&!ad.expired&&!_showingOfflinePreviews&&
+    if(!_savedOnly&&ad!=null&&!ad.expired&&!_showingOfflinePreviews&&
        widget.circleId==null&&widget.profileId==null){
       feed.insert(feed.isEmpty?0:1,MomentPromoFeedItem(
         id:'ad:'+ad.id,
@@ -1018,7 +1055,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       loadingMore:_loadingMore,
       onLoadMore:()=>unawaited(_loadMore()),
       privateReadOnly:_showingOfflinePreviews,
-      privateBookmarking:true,
+      privateBookmarking:true,savedOnly:_savedOnly,onSavedOnlyChanged:_switchSaved,
       privateSharing:true,
       viewState:_busy?MomentsViewState.loading:
         _error!=null?MomentsViewState.error:
