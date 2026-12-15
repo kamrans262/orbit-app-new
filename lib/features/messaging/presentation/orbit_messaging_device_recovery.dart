@@ -19,7 +19,7 @@ Future<void> showOrbitMessagingDeviceRecovery(BuildContext context,
     final confirmed=await showOrbitCircleConfirmation(
       context:context,
       title:'Recover secure messaging?',
-      description:'This will sign you out, retire only this device registration and clear its local encrypted chat data. Messages encrypted to the old keys may not be recoverable. Sign in again to register this device. If you have another trusted device on this account, approve the new registration from that device. Other devices will not be signed out.',
+      description:'This will sign you out, retire only this device registration and clear its local encrypted chat data. Messages and other private content encrypted to the old device keys may not be recoverable. Restore the previous keys instead if you have them. Sign in again to register this device. If you have another trusted device on this account, approve the new registration from that device. Other devices will not be signed out.',
       confirmLabel:'Re-register this device',
       destructive:true,
     );
