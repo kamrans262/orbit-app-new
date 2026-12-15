@@ -250,7 +250,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId
-        ?_messages.where((m)=>m.id.startsWith('local-')&&(m.isSending||m.albumId!=null||_unsentText.containsKey(m.id))).toList():<GroupChatMessage>[];
+        ?_messages.where((m)=>m.text!='orbit:location-share:v1'&&m.id.startsWith('local-')&&(m.isSending||m.albumId!=null||_unsentText.containsKey(m.id))).toList():<GroupChatMessage>[];
       _messages = [...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
       for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scheduleScrollToBottom();
@@ -386,7 +386,8 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     if(widget.liveMode){
       if(_sendingLiveText)return;
       _sendingLiveText=true;
-      setState(()=>_messages.add(message.copyWith(isSending:true)));
+      setState((){_messages.add(message.copyWith(isSending:true));_replyTo=null;});
+      _messageController.clear();
       _scheduleScrollToBottom();
       try{
         if(reply!=null){
@@ -394,13 +395,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         }else{
           await widget.onSendMessage!(text);
         }
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId)return;
         final index=_messages.indexWhere((m)=>m.id==message.id);
         if(index>=0)setState(()=>_messages[index]=message);
-        if(_messageController.text.trim()==text)_messageController.clear();
-        setState(()=>_replyTo=null);
       }on OrbitQueuedMessageException catch(queued){
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId)return;
         final index=_messages.indexWhere((m)=>m.id==message.id);
         final waiting=message.copyWith(id:'local-'+queued.clientId,
           isSending:false,isQueued:!queued.needsReview,
@@ -408,21 +407,17 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         setState((){
           if(index>=0){_messages[index]=waiting;}
           else{_messages.add(waiting);}
-          _replyTo=null;
         });
-        if(_messageController.text.trim()==text)_messageController.clear();
         _scheduleScrollToBottom();
         if(queued.needsReview&&queued.failureReason!=null)_sendError(queued.failureReason!);
       }catch(error){
-        if(!mounted)return;
+        if(!mounted||widget.currentUserId!=message.senderId)return;
         if(widget.currentUserId!=message.senderId)return;
         setState((){
           _unsentText[message.id]=text;
           _messages.removeWhere((m)=>m.id==message.id);
           _messages.add(message.copyWith(isSending:false,isFailed:true));
-          _replyTo=null;
         });
-        if(_messageController.text.trim()==text)_messageController.clear();
         _scheduleScrollToBottom();
         _sendError(orbitMessagingSendError(error));
       }finally{
