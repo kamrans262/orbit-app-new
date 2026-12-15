@@ -708,6 +708,7 @@ class OrbitIdentityClient {
     String username, {
     String? bio,
     String? avatarMediaId,
+    String? profilePhotoBase64,
   }) async {
     final result = await _send('PATCH', '/me/profile', protected: true,
         body: <String, Object?>{
@@ -715,6 +716,7 @@ class OrbitIdentityClient {
           'username': username.trim(),
           if (bio != null) 'bio': bio.trim(),
           if (avatarMediaId != null) 'avatar_media_id': avatarMediaId,
+          if (profilePhotoBase64 != null) 'profile_photo_base64': profilePhotoBase64,
         });
     _startupProfile = null;
     await _storage.delete(key: _profileCacheKey);
