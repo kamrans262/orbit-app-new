@@ -67,7 +67,10 @@ void main(){
       'my_role':'responder','my_response':'pending',
     });
     expect(closed.canAcknowledge,false);
-    expect(event.deliveryDescription,contains('push delivery not confirmed'));
+    expect(event.deliveryDescription,'Alert in Orbit · Awaiting response');
+    expect(OrbitSosIncident.fromJson({...sosRecord(),'push_provider_accepted_jobs':1}).deliveryDescription,'Push sent · Awaiting response');
+    expect(OrbitSosIncident.fromJson({...sosRecord(),'push_delivery_state':'unavailable'}).deliveryDescription,'Alert in Orbit · Push unavailable');
+    expect(OrbitSosIncident.fromJson({...sosRecord(),'push_delivery_state':'pending'}).deliveryDescription,'Alert in Orbit · Sending push');
     expect(event.recordingDescription,'Not recording');
     expect(()=>OrbitSosIncident.fromJson({...sosRecord(),'revision':'1'}),
       throwsFormatException);

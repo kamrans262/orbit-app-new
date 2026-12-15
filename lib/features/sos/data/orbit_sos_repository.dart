@@ -13,10 +13,10 @@ class OrbitSosIncident {
     required this.acknowledgements, required this.pushAccepted,
     required this.inAppAvailable, required this.locationActive,
     required this.recordingConsented, required this.recordingActive,
-    this.initiatorName='Orbit contact',this.initiatorId,this.myResponse});
+    this.initiatorName='Orbit contact',this.initiatorId,this.myResponse,this.pushState});
 
   final String id, status, role, initiatorName;
-  final String? initiatorId;
+  final String? initiatorId,pushState;
   final int revision, acknowledgements, pushAccepted;
   final DateTime createdAt;
   final bool serverAccepted, inAppAvailable, locationActive;
@@ -49,6 +49,7 @@ class OrbitSosIncident {
       responders: people,
       acknowledgements: (data['responder_acknowledgements'] as num?)?.toInt() ?? 0,
       pushAccepted: (data['push_provider_accepted_jobs'] as num?)?.toInt() ?? 0,
+      pushState:data['push_delivery_state'] is String?data['push_delivery_state'] as String:null,
       inAppAvailable: data['in_app_available_for_eligible_responders'] == true,
       locationActive: data['location_sharing_active'] == true,
       recordingConsented: data['recording_consented'] == true,
@@ -66,10 +67,16 @@ class OrbitSosIncident {
       }
       return 'SOS $status · no active responder alert';
     }
-    if (acknowledgements > 0) return '$acknowledgements responder(s) acknowledged';
-    if (pushAccepted > 0) return 'Push accepted by provider; no responder acknowledgement yet';
-    if (inAppAvailable) return 'Available in Orbit; push delivery not confirmed';
-    return 'No eligible responder confirmed. Contact emergency services directly.';
+    if (acknowledgements > 0) return acknowledgements==1?'1 responder acknowledged':'$acknowledgements responders acknowledged';
+    if (pushAccepted > 0) return 'Push sent · Awaiting response';
+    if (inAppAvailable) return switch(pushState){
+      'unavailable'=>'Alert in Orbit · Push unavailable',
+      'failed'=>'Alert in Orbit · Push failed',
+      'no_device'=>'Alert in Orbit · No push-enabled device',
+      'pending'=>'Alert in Orbit · Sending push',
+      _=>'Alert in Orbit · Awaiting response',
+    };
+    return 'No responders available. Contact emergency services directly.';
   }
 
   /// Never let another recipient's acknowledgement turn a pending
@@ -108,9 +115,10 @@ class OrbitSosContact {
 
 class OrbitSosLocation {
   const OrbitSosLocation({required this.latitude, required this.longitude,
-    required this.expiresAt});
+    required this.expiresAt,this.capturedAt});
   final double latitude, longitude;
   final DateTime expiresAt;
+  final DateTime? capturedAt;
   factory OrbitSosLocation.fromJson(Map<String,dynamic> json) {
     final lat = json['latitude'];
     final lng = json['longitude'];
@@ -125,7 +133,8 @@ class OrbitSosLocation {
       throw const FormatException('Invalid SOS location.');
     }
     return OrbitSosLocation(latitude:lat.toDouble(),
-      longitude:lng.toDouble(),expiresAt:until);
+      longitude:lng.toDouble(),expiresAt:until,
+      capturedAt:json['captured_at'] is String?DateTime.tryParse(json['captured_at'] as String)?.toUtc():null);
   }
 }
 

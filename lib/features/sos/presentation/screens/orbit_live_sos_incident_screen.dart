@@ -3,6 +3,7 @@ import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -31,7 +32,7 @@ class _OrbitLiveSosIncidentScreenState extends State<OrbitLiveSosIncidentScreen>
   OrbitSosLocation? _location;
   Timer? _timer,_locationExpiry;
   String? _owner;
-  String? _error,_locationIssue;
+  String? _error,_locationIssue,_placeName;
   int _epoch=0;
   bool _loading=true,_providerReady=false,_recording=false,_hasAudio=false,_playing=false,_captureRequested=false,_audioBusy=false;
   String? _audioStatus;
@@ -65,7 +66,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
     if(state==AppLifecycleState.paused || state==AppLifecycleState.hidden ||
         state==AppLifecycleState.inactive){
       ++_epoch;_foreground=false;_locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
-      if(mounted)setState((){_location=null;_incident=null;_loading=true;_hasAudio=false;});
+      if(mounted)setState((){_location=null;_placeName=null;_incident=null;_loading=true;_hasAudio=false;});
     }else if(state==AppLifecycleState.resumed){_foreground=true;unawaited(_refresh());}
   }
 
@@ -96,10 +97,15 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       final remaining=location?.expiresAt.difference(DateTime.now());
       if(remaining!=null&&remaining<=Duration.zero){location=null;locationIssue='Location expired';}
       if(location!=null&&remaining!=null){
-        _locationExpiry=Timer(remaining,(){if(mounted)setState((){_location=null;_locationIssue='Location expired';});});
+        _locationExpiry=Timer(remaining,(){if(mounted)setState((){_location=null;_placeName=null;_locationIssue='Location expired';});});
       }
+      final old=_location;
+      final same=old!=null&&location!=null&&old.latitude==location.latitude&&
+        old.longitude==location.longitude&&_owner==owner;
       setState((){_owner=owner;_incident=incident;_location=location;
+        if(!same)_placeName=null;
         _locationIssue=locationIssue;_error=null;_loading=false;_hasAudio=hasAudio;});
+      if(location!=null&&_placeName==null)unawaited(_resolvePlace(location,owner,request));
       if(widget.startRecording&&!_captureRequested&&!hasAudio&&incident.status=='active'&&incident.role=='initiator'&&incident.recordingConsented){
         _captureRequested=true;
         WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&_foreground&&ModalRoute.of(context)?.isCurrent==true)unawaited(_record(owner,incident.id));});
@@ -107,9 +113,39 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
     }catch(_) {
       if(!mounted||request!=_epoch)return;
       _locationExpiry?.cancel();_capture?.cancel();unawaited(_stopPlayback());
-      setState((){_location=null;_incident=null;_owner=null;_hasAudio=false;
+      setState((){_location=null;_placeName=null;_incident=null;_owner=null;_hasAudio=false;
         _loading=false;_error='Could not check SOS status. Reconnect and retry.';});
     }
+  }
+
+  Future<void> _resolvePlace(OrbitSosLocation location,String owner,int request) async {
+    // The OS geocoder receives only a coarse locality hint, never the exact
+    // emergency GPS sample, incident ID or account identifier.
+    String? label;
+    try{
+      final value=await const MethodChannel('orbit/location_label').invokeMethod<String>('locality',{
+        'latitude':(location.latitude*100).round()/100,
+        'longitude':(location.longitude*100).round()/100,
+      }).timeout(const Duration(seconds:6));
+      if(value!=null&&value.trim().isNotEmpty&&value.length<=100)label=value.trim();
+    }catch(_){}
+    if(label==null||!mounted||!_foreground||request!=_epoch)return;
+    if(await _repo.owner().catchError((Object _)=>'')!=owner)return;
+    if(!mounted||!_foreground||request!=_epoch||_location!=location||
+        !DateTime.now().isBefore(location.expiresAt))return;
+    setState(()=>_placeName=label);
+  }
+
+  String _locationLabel(OrbitSosIncident incident){
+    final location=_location;
+    if(location==null||!DateTime.now().isBefore(location.expiresAt))
+      return incident.locationActive?(_locationIssue??'Location unavailable'):'Location not shared';
+    final captured=location.capturedAt;
+    final fresh=captured!=null&&DateTime.now().difference(captured).abs()<=const Duration(minutes:2);
+    final name=_placeName??'SOS location';
+    // A point captured at activation is not a live tracking stream.
+    if(fresh)return name;
+    return captured==null?name:'$name · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(captured.toLocal()))}';
   }
 
   bool _audioAuthorized(String owner,String id,{bool active=false})=>mounted&&_foreground&&
@@ -225,8 +261,7 @@ _epoch++;_timer?.cancel();_locationExpiry?.cancel();WidgetsBinding.instance.remo
       responders:records,isOriginator:incident.role=='initiator',
       deliveryLabel:incident.deliveryDescription,
       recordingLabel:incident.role=='initiator'?(_recording?'Recording audio on this device (up to 10 seconds)':_audioStatus??(_hasAudio?'Recording saved privately on this device':incident.recordingConsented?'Recording not available on this device':'Not recording')):'No audio shared with responders',
-      locationLabel:_location!=null ?'Last shared location'
-        :incident.locationActive?(_locationIssue??'SOS location unavailable'):'Location not shared');
+      locationLabel:_locationLabel(incident));
   }
 
   @override
