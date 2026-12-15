@@ -28,7 +28,7 @@ class _FakeProfileRepository extends OrbitProfileSettingsRepository {
   Future<Map<String, dynamic>> loadProfile() async => Map<String, dynamic>.from(record);
 
   @override
-  Future<void> saveProfile(String name, String username, {String? bio, String? avatarMediaId, Uint8List? profilePhotoBytes}) async {
+  Future<void> saveProfile(String name, String username, {String? bio, String? avatarMediaId, Uint8List? profilePhotoBytes,String? expectedOwner}) async {
     record = <String, dynamic>{...record, 'display_name': name,
       'username': username, if (bio != null) 'bio': bio,
       if (avatarMediaId != null) 'avatar_media_id': avatarMediaId};
