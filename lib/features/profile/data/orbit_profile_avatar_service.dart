@@ -8,7 +8,8 @@ import '../../auth/data/orbit_identity_client.dart';
 import '../../media/data/orbit_media_crypto.dart';
 import '../../media/data/orbit_media_repository.dart';
 
-/// Short-lived account/device-scoped avatar cache. No public URL or disk plaintext.
+/// Short-lived account-scoped avatar cache. New photos use authenticated HTTPS;
+/// legacy encrypted photos remain readable through their original grants.
 class OrbitProfileAvatarService with WidgetsBindingObserver {
   OrbitProfileAvatarService._();
   static final instance=OrbitProfileAvatarService._();
@@ -143,21 +144,28 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
   Future<Uint8List> load(String mediaId,{String? expectedOwner}) async{
     if(!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(mediaId))throw const FormatException('Invalid avatar reference');
     final owner=await _account(expectedOwner),generation=_generation;
-    final device=await _trustedDevice();
     await _check(owner,generation);
-    final key='$owner|${device.id}|$mediaId';
+    final key='$owner|$mediaId';
     final cached=_cache[key];
     if(cached!=null&&DateTime.now().difference(cached.verified)<const Duration(seconds:15))return cached.bytes;
     final ongoing=_pending[key];
     if(ongoing!=null)return ongoing;
     final job=()async{
       try{
-        final scope='/media/'+Uri.encodeComponent(mediaId);
         Uint8List bytes;
-        if(cached!=null){
-          await _media.control('GET',scope+'/key-envelope?device_id='+Uri.encodeComponent(device.id)+'&variant=original');
-          bytes=cached.bytes;
-        }else{
+        try{
+          final response=await _identity.socialRequest('GET','/profile-photos/'+Uri.encodeComponent(mediaId));
+          final data=response['data'];
+          if(data is! Map||data['id']!=mediaId||data['mime']!='image/jpeg'||
+            data['image_base64'] is! String||(data['image_base64'] as String).length>350000)throw const FormatException('Invalid profile photo response.');
+          bytes=base64Decode(data['image_base64'] as String);
+          if(bytes.length>262144)throw const FormatException('Profile photo too large.');
+        }on OrbitIdentityException catch(e){
+          if(e.statusCode!=404)rethrow;
+          // A legacy ID still needs its original authenticated envelope.
+          // A denied new ID cannot pass the separate encrypted media policy.
+          final device=await _trustedDevice();
+          await _check(owner,generation);
           bytes=await _media.downloadPhoto(mediaId,deviceId:device.id,
             privateKey:device.privateKey,publicKey:device.publicKey,maxPlainBytes:1024*1024);
         }
@@ -197,6 +205,7 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
       _lastSync=now;
       phase='profile';
       final profile=await _identity.profile();
+      if(profile['avatar_transport']=='https')return;
       final mediaId=profile['avatar_media_id'];
       if(profile['_offline_cached']==true||mediaId is! String||mediaId.length!=36)return;
       phase='trusted_device';
