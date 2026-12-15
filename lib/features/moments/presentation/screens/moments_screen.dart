@@ -202,6 +202,8 @@ class _MomentsScreenState extends State<MomentsScreen> {
   bool get _savedOnly=>widget.savedOnly??_localSavedOnly;
   void _toggleSavedOnly(){
     final next=!_savedOnly;
+    _searchController.close();
+    setState(()=>_searchQuery='');
     final callback=widget.onSavedOnlyChanged;
     if(callback!=null){callback(next);}else{setState(()=>_localSavedOnly=next);}
   }
@@ -422,23 +424,25 @@ class _MomentsScreenState extends State<MomentsScreen> {
 
     return OrbitSearchableHeader(
       title: _savedOnly?'Saved Moments':'Moments',
-      placeholder: 'Search moments',
+      placeholder: _savedOnly?'Search saved moments':'Search moments',
       controller: _searchController,
-      showBack: false,
+      showBack: _savedOnly,
+      compactTitle: _savedOnly,
+      onBack: _savedOnly?_toggleSavedOnly:null,
       onSearchOpened: widget.onSearchPressed,
       onQueryChanged: (value) {
         setState(() => _searchQuery = value);
       },
       searchButtonKey: MomentsKeys.searchButton,
       trailingActions: <Widget>[
-        if(widget.privateMode && widget.privateBookmarking)
+        if(widget.privateMode && widget.privateBookmarking && !_savedOnly)
           AppCircularIconButton(
-            semanticLabel:_savedOnly?'Show all Moments':'Show saved Moments',
+            semanticLabel:'Show saved Moments',
             onPressed:_toggleSavedOnly,
-            icon:_savedOnly?Icons.bookmark_rounded:Icons.bookmarks_outlined,
+            icon:Icons.bookmarks_outlined,
             iconSize:20,size:40,
             iconGradient:AppColors.primaryGradient),
-        if(!widget.privateMode || widget.privateFiltering)Theme(
+        if(!_savedOnly && (!widget.privateMode || widget.privateFiltering))Theme(
           data: noFlashTheme(context),
           child: AppCircularIconButton(
             key: MomentsKeys.filterButton,
@@ -451,7 +455,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
             size: 40,
           ),
         ),
-        if(!widget.privateMode)Theme(
+        if(!_savedOnly && !widget.privateMode)Theme(
           data: noFlashTheme(context),
           child: AppCircularIconButton(
             key: MomentsKeys.messagesButton,
