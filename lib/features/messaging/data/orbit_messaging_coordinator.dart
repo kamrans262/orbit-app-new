@@ -346,6 +346,14 @@ class OrbitMessagingCoordinator {
       utf8.encode(content)));
   }
 
+  /// One location share action uses the same UUID for the visible pending
+  /// card, encrypted outbox and server idempotency key.
+  Future<OrbitMessagingSendResult> sendLocationShare(OrbitConversation thread,
+      {required String clientId,required String expectedOwner}) =>
+    sendEncrypted(thread,kind:'text',data:Uint8List.fromList(
+      utf8.encode('orbit:location-share:v1')),stableClientId:clientId,
+      expectedOwner:expectedOwner);
+
   /// The media access reference and a unique attachment key stay inside
   /// the authenticated E2EE body, never in server-visible metadata.
   /// A stable opaque client ID prevents duplicate publication if the process
