@@ -68,6 +68,7 @@ class GroupChatScreen extends StatefulWidget {
     this.viewState = GroupChatViewState.loaded,
     this.errorMessage = 'Unable to load this group chat.',
     this.onRetry,
+    this.retryLabel = 'Try again',
     this.onSendMessage,
     this.onSendReply,
     this.onSendMedia,
@@ -182,6 +183,7 @@ class GroupChatScreen extends StatefulWidget {
   final GroupChatViewState viewState;
   final String errorMessage;
   final VoidCallback? onRetry;
+  final String retryLabel;
   final VoidCallback onBack;
   final VoidCallback onVideoCall;
   final SendGroupMessageCallback? onSendMessage;
@@ -840,6 +842,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
         return _ErrorState(
           message: widget.errorMessage,
           onRetry: widget.onRetry,
+          retryLabel: widget.retryLabel,
         );
       case GroupChatViewState.loaded:
         if (_messages.isEmpty) {
@@ -1090,10 +1093,11 @@ class _EmptyState extends StatelessWidget {
 }
 
 class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, this.onRetry});
+  const _ErrorState({required this.message, this.onRetry, required this.retryLabel});
 
   final String message;
   final VoidCallback? onRetry;
+  final String retryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1117,7 +1121,7 @@ class _ErrorState extends StatelessWidget {
               TextButton(
                 key: GroupChatScreenKeys.retryButton,
                 onPressed: onRetry,
-                child: const AppGradientActionLabel('Try again'),
+                child: AppGradientActionLabel(retryLabel),
               ),
             ],
           ],
