@@ -29,6 +29,7 @@ import 'orbit_live_typing_runtime.dart';
 import '../../realtime/data/orbit_realtime_contract.dart';
 import 'orbit_private_chat_video_viewer.dart';
 import 'orbit_messaging_conversation_actions.dart';
+import 'orbit_messaging_device_recovery.dart';
 import '../../location/data/orbit_location_repository.dart';
 import '../../location/data/orbit_location_permission_service.dart';
 import '../../location/data/orbit_location_models.dart';
@@ -60,6 +61,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
   bool _initialSubmitted=false;
   final _location=OrbitLocationRepository();
   bool _syncing=false,_syncAgain=false,_openingVideo=false;
+  bool _recoveringDevice=false;
+  bool get _needsDeviceRecovery=>_error==orbitMessagingIdentityChangedMessage;
   int _activeMediaSends=0;
   DateTime? _lastMediaRecovery;
   List<DirectChatMessage> _messages=const [];
@@ -313,8 +316,18 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     return _commitAlbum(thread,albumId,photos);
   }
 
+  Future<void> _retry() async {
+    if(!_needsDeviceRecovery){await _load();return;}
+    final owner=_owner;
+    if(_recoveringDevice||owner==null||!mounted)return;
+    _recoveringDevice=true;
+    ++_epoch;
+    try{await showOrbitMessagingDeviceRecovery(context,expectedOwner:owner);}
+    finally{_recoveringDevice=false;}
+  }
+
   Future<void> _load() async {
-    if(!mounted)return;
+    if(!mounted||_recoveringDevice)return;
     if(_syncing){_syncAgain=true;return;}
     _syncing=true;
     try{await _sync();}finally{
@@ -866,7 +879,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     viewState:_loading?DirectChatViewState.loading:
       _error!=null?DirectChatViewState.error:DirectChatViewState.loaded,
     errorMessage:_error??'This conversation is unavailable.',
-    onRetry:_load,onBack:()=>Navigator.of(context).maybePop(),
+    onRetry:_retry,retryLabel:_needsDeviceRecovery?'Recover secure messaging':'Try again',onBack:()=>Navigator.of(context).maybePop(),
     onMorePressed:_more,
     onOpenVideo:_playVideo,
     onTypingChanged:_setTyping,
