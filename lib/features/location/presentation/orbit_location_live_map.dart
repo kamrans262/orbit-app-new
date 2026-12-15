@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:flutter/material.dart';
+import '../../profile/data/orbit_profile_avatar_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
@@ -15,8 +16,6 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/widgets/app_circular_icon_button.dart';
 import '../../orbit/domain/models/orbit_models.dart';
 import '../../orbit/presentation/widgets/orbit_map_marker.dart';
-import '../../media/data/orbit_media_repository.dart';
-import '../../media/data/orbit_media_crypto.dart';
 import '../../auth/data/orbit_identity_client.dart';
 import '../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import '../../circles/presentation/widgets/orbit_circle_sheet.dart';
@@ -77,7 +76,6 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   final Map<String,String> _avatarMediaIds={};
   List<_OrbitPinGroup> _pinGroups=const [];
   int _projectSerial=0;
-  final OrbitMediaRepository _media=OrbitMediaRepository();
   StreamSubscription<Position>? _locations;
   WebSocketChannel? _realtime;
   StreamSubscription<dynamic>? _realtimeEvents;
@@ -420,15 +418,11 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     final withGrant=markers.where((m)=>m.avatarMediaId!=null).take(40).toList();
     if(withGrant.isEmpty)return;
     try{
-      final trusted=await OrbitIdentityClient.instance.trustedMediaDevice();
       for(final m in withGrant){
         if(!mounted||!_foreground||serial!=_epoch)return;
         if(_avatarBytes.containsKey(m.userId))continue;
         try{
-          final image=await _media.downloadPhoto(m.avatarMediaId!,
-            deviceId:trusted.id,privateKey:trusted.privateKey,
-            publicKey:trusted.publicKey,
-            maxPlainBytes:OrbitMediaFormat.imageLimit);
+          final image=await OrbitProfileAvatarService.instance.load(m.avatarMediaId!);
           // A revoked marker or mismatched grant cannot outlive the request.
           if(!mounted||!_foreground||serial!=_epoch)return;
           if(!(_snapshot?.markers.any((x)=>x.userId==m.userId&&
