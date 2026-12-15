@@ -374,6 +374,18 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       }
       if(!mounted||epoch!=_peopleEpoch||
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
+      // Start authorized avatar widgets immediately after the Friends read.
+      // Moment authorization and encrypted thumbnails are independent work.
+      if(!mounted||epoch!=_peopleEpoch)return;
+      setState((){
+        _friends..clear()..addAll(friends);
+        for(final id in _latest.keys.where((id)=>!friends.containsKey(id)).toList()){
+          _latest.remove(id);
+          final bytes=_photos.remove(id);
+          if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+        }
+        _rebuildAuthorizedPeople();
+      });
       final latest=<String,OrbitLiveMoment>{};
       Set<String> seen={};
       try{

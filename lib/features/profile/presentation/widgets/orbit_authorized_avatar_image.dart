@@ -23,7 +23,7 @@ class _OrbitAuthorizedAvatarImageState extends State<OrbitAuthorizedAvatarImage>
   void _scheduleRetry(){
     _retry?.cancel();
     if(widget.personId==null||_bytes!=null||_retryCount>=3||!_foreground)return;
-    _retry=Timer(const Duration(seconds:20),(){
+    _retry=Timer(Duration(seconds:const [3,8,15][_retryCount]),(){
       if(mounted&&_foreground){++_retryCount;unawaited(_load());}
     });
   }

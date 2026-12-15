@@ -677,6 +677,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           compassEnabled:false,
           zoomControlsEnabled:false,
           onMapCreated:(controller){
+            debugPrint('Orbit native GoogleMap view created');
             _onMapCreated(controller);
             if(mounted)setState(()=>_styleReady=true);
             unawaited(_syncAnnotations());

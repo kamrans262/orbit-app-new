@@ -14,6 +14,22 @@ import workmanager_apple
   private var relayDiscovery: OrbitRelayDiscovery?
   private var billing: OrbitStoreBilling?
   private var mapsKeyConfigured=false
+  private var mapsKeyAttempted=false
+  // Ensure key registration precedes map plugin registration on the scene path.
+  private func configureMapsIfNeeded() {
+    guard !mapsKeyAttempted else { return }
+    mapsKeyAttempted=true
+    // Key is injected from ignored ios/Flutter/GoogleMapsSecrets.xcconfig.
+    if let key = Bundle.main.object(forInfoDictionaryKey: "OrbitGoogleMapsApiKey")
+        as? String,
+       !key.isEmpty, !key.contains("$("),
+       key != "NO_GOOGLE_MAPS_IOS_KEY_CONFIGURED" {
+      mapsKeyConfigured=GMSServices.provideAPIKey(key)
+      #if DEBUG
+      NSLog("Orbit Maps SDK local key registration: %@", mapsKeyConfigured ? "accepted" : "rejected")
+      #endif
+    }
+  }
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -27,16 +43,7 @@ import workmanager_apple
        options.projectID == "orbit-app-4cb36" {
       FirebaseApp.configure(options: options)
     }
-    // Key is injected from ignored ios/Flutter/GoogleMapsSecrets.xcconfig.
-    if let key = Bundle.main.object(forInfoDictionaryKey: "OrbitGoogleMapsApiKey")
-        as? String,
-       !key.isEmpty, !key.contains("$("),
-       key != "NO_GOOGLE_MAPS_IOS_KEY_CONFIGURED" {
-      mapsKeyConfigured=GMSServices.provideAPIKey(key)
-      #if DEBUG
-      NSLog("Orbit Maps SDK local key registration: %@", mapsKeyConfigured ? "accepted" : "rejected")
-      #endif
-    }
+    configureMapsIfNeeded()
     WorkmanagerPlugin.registerLaunchHandlers()
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
@@ -45,6 +52,7 @@ import workmanager_apple
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    configureMapsIfNeeded()
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OrbitRelayDiscovery") {
       relayDiscovery = OrbitRelayDiscovery(messenger: registrar.messenger())

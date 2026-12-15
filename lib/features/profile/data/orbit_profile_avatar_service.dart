@@ -71,7 +71,7 @@ class OrbitProfileAvatarService with WidgetsBindingObserver {
     final owner=await _account(null),generation=_generation;
     final cacheKey='$owner|$personId';
     final cached=_personReferences[cacheKey];
-    if(cached!=null&&DateTime.now().difference(cached.verified)<const Duration(seconds:15))return cached.id;
+    if(cached!=null&&DateTime.now().difference(cached.verified)<Duration(seconds:cached.id==null?2:15))return cached.id;
     final pending=_personPending[cacheKey];
     if(pending!=null)return pending;
     final job=()async{
