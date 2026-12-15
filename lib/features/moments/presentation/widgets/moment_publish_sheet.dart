@@ -14,6 +14,10 @@ import '../../../auth/data/orbit_identity_client.dart';
 import 'orbit_moment_draft_player.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../../core/widgets/app_text_field.dart';
+import '../../../../core/navigation/app_fade_slide_page_route.dart';
+import '../../../plans/presentation/widgets/orbit_plan_place_field.dart';
 import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:uuid/uuid.dart';
 
@@ -168,9 +172,8 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
 
   late MomentFilter _filter;
   double _beautyStrength=0;
-  bool _drawing=false;
+  bool _openingDrawing=false;
   final List<MomentDrawStroke> _strokes=[];
-  List<Offset> _activeStroke=[];
   Uint8List? _editedPreview;
   Size? _photoSize;
 
@@ -200,20 +203,20 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     if(save!=null)_checkpointInFlight=save(_recipe()).catchError((Object _){});
   }
 
-  Future<Uint8List> _encodeImage() async {
+  Future<Uint8List> _encodeImage({bool includeStrokes=true}) async {
     if(widget.mediaKind!='image')return widget.photoBytes;
     // The M6 stager always re-encodes/strips EXIF before upload. For an
     // unedited photo, avoid a second isolate render so confirmation can
     // begin immediately and the user's original preview stays unchanged.
     if(_filter==MomentFilter.natural && _beautyStrength==0 &&
-       _overlayText.text.trim().isEmpty && _strokes.isEmpty && !_dataSaver){
+       _overlayText.text.trim().isEmpty && (!includeStrokes||_strokes.isEmpty) && !_dataSaver){
       return widget.photoBytes;
     }
     final policy=OrbitCameraPolicy.current;
     final edit=MomentPhotoEdit(filter:_filter,
       beautyStrength:_beautyStrength,maxLongSide:policy.photoLimit(_dataSaver),jpegQuality:policy.jpegQuality,
       text:_overlayText.text,
-      strokes:List<MomentDrawStroke>.unmodifiable(_strokes));
+      strokes:includeStrokes?List<MomentDrawStroke>.unmodifiable(_strokes):const []);
     // CPU-heavy image transformations stay off the UI isolate.
     return compute(_renderMomentEdits,(widget.photoBytes,edit));
   }
@@ -256,25 +259,95 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
     }
   }
 
-  void _beginStroke(Offset position,Size size){
-    if(!_drawing || _strokes.length>=48 ||
-        size.width<=0 || size.height<=0)return;
-    setState(()=>_activeStroke=[_normalized(position,size)]);
-  }
-  void _extendStroke(Offset position,Size size){
-    if(!_drawing || _activeStroke.isEmpty || _activeStroke.length>=2000)return;
-    setState(()=>_activeStroke.add(_normalized(position,size)));
-  }
-  Offset _normalized(Offset position,Size size)=>Offset(
-    (position.dx/size.width).clamp(0.0,1.0).toDouble(),
-    (position.dy/size.height).clamp(0.0,1.0).toDouble());
-  void _finishStroke(){
-    if(_activeStroke.length>1){
-      _strokes.add(MomentDrawStroke(List<Offset>.unmodifiable(_activeStroke)));
+  Future<void> _openDrawing() async {
+    if(_openingDrawing||_busy||widget.mediaKind!='image')return;
+    FocusScope.of(context).unfocus();
+    setState(()=>_openingDrawing=true);
+    try{
+      final photo=await _encodeImage(includeStrokes:false);
+      if(!mounted)return;
+      final codec=await ui.instantiateImageCodec(photo);
+      late final Size photoSize;
+      try{
+        final image=(await codec.getNextFrame()).image;
+        try{photoSize=Size(image.width.toDouble(),image.height.toDouble());}
+        finally{image.dispose();}
+      }finally{codec.dispose();}
+      if(!mounted)return;
+      final strokes=List<MomentDrawStroke>.of(_strokes);
+      List<Offset> active=[];
+      Offset normalized(Offset p,Size size)=>Offset(
+        (p.dx/size.width).clamp(0.0,1.0).toDouble(),
+        (p.dy/size.height).clamp(0.0,1.0).toDouble());
+      final result=await Navigator.of(context).push<List<MomentDrawStroke>>(
+        AppFadeSlidePageRoute<List<MomentDrawStroke>>(builder:(route)=>
+          StatefulBuilder(builder:(context,update)=>Scaffold(
+            backgroundColor:AppColors.background,
+            appBar:AppBar(
+              backgroundColor:AppColors.background,
+              foregroundColor:AppColors.textPrimary,
+              title:Text('Draw on photo',style:AppTypography.smallHeading),
+              actions:[TextButton(
+                onPressed:strokes.isEmpty?null:()=>update(()=>strokes.removeLast()),
+                child:const AppGradientActionLabel('Undo'))]),
+            body:SafeArea(child:Column(children:[
+              Expanded(child:LayoutBuilder(builder:(context,bounds){
+                final size=applyBoxFit(BoxFit.contain,photoSize,bounds.biggest).destination;
+                return Center(child:SizedBox.fromSize(size:size,
+                  child:ClipRect(child:GestureDetector(
+                    key:const Key('moment_review_drawing_canvas'),
+                    behavior:HitTestBehavior.opaque,
+                    onPanStart:(d){
+                      if(strokes.length>=48)return;
+                      update(()=>active=[normalized(d.localPosition,size)]);
+                    },
+                    onPanUpdate:(d){
+                      if(active.isEmpty||active.length>=2000)return;
+                      update(()=>active.add(normalized(d.localPosition,size)));
+                    },
+                    onPanEnd:(_)=>update((){
+                      if(active.length>1&&strokes.length<48){
+                        strokes.add(MomentDrawStroke(List<Offset>.unmodifiable(active)));
+                      }
+                      active=[];
+                    }),
+                    onPanCancel:()=>update(()=>active=[]),
+                    child:Stack(fit:StackFit.expand,children:[
+                      Image.memory(photo,fit:BoxFit.contain),
+                      CustomPaint(painter:_MomentStrokePainter([
+                        ...strokes,if(active.isNotEmpty)MomentDrawStroke(active),
+                      ])),
+                    ]),
+                  )),
+                ));
+              })),
+              Padding(padding:const EdgeInsets.all(20),child:AppPrimaryButton(
+                label:'Done',onPressed:()=>Navigator.of(context).pop(
+                  List<MomentDrawStroke>.of(strokes)))),
+            ])),
+          )),
+        ));
+      if(!mounted||result==null)return;
+      setState(()=>_strokes..clear()..addAll(result));
       _queuePreview();
+    }catch(_){
+      if(mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content:Text('Unable to open the photo editor. Try again.')));
+    }finally{
+      if(mounted)setState(()=>_openingDrawing=false);
     }
-    if(mounted)setState(()=>_activeStroke=[]);
   }
+
+  Widget _selectionSurface(Widget child,{bool selected=false})=>Material(
+    color:selected?AppColors.primaryEnd.withValues(alpha:0.07):AppColors.white,
+    shape:RoundedRectangleBorder(
+      borderRadius:BorderRadius.circular(AppTextField.radius),
+      side:BorderSide(color:AppColors.primaryEnd.withValues(alpha:selected?0.65:0.16))),
+    clipBehavior:Clip.antiAlias,child:child);
+
+  BorderSide _selectionBorder(bool selected)=>BorderSide(
+    color:AppColors.primaryEnd.withValues(alpha:selected?0.65:0.16));
+
   final Set<String> _selectedIds = <String>{};
   _PublishStep _step = _PublishStep.review;
   double _progress = 0;
@@ -685,8 +758,6 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                   _PublishStep.finished => _status(isCompact),
                 },
               ),
-              if(_step==_PublishStep.review && keyboard==0)
-                _reviewFooter(),
               if (keyboard == 0)
                 SizedBox(height: MediaQuery.paddingOf(context).bottom),
             ],
@@ -763,17 +834,6 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                     fit:BoxFit.contain,
                     errorBuilder:(_,error,stack)=>const Center(
                       child:Text('Unable to preview this photo'))),
-                  if(_drawing && _photoSize!=null)GestureDetector(
-                    behavior:HitTestBehavior.opaque,
-                    onPanStart:(details)=>_beginStroke(
-                      details.localPosition,size.biggest),
-                    onPanUpdate:(details)=>_extendStroke(
-                      details.localPosition,size.biggest),
-                    onPanEnd:(_)=>_finishStroke(),
-                    child:CustomPaint(
-                      painter:_MomentStrokePainter([
-                        MomentDrawStroke(_activeStroke)]),
-                    )),
                   if(_previewBusy)const Align(
                     alignment:Alignment.topRight,
                     child:Padding(padding:EdgeInsets.all(8),
@@ -817,7 +877,11 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               child:ChoiceChip(
                 label:Text(filter.label,style:AppTypography.body),
                 selected:_filter==filter,
-                selectedColor:AppColors.background,
+                backgroundColor:AppColors.white,
+                selectedColor:AppColors.primaryEnd.withValues(alpha:0.09),
+                checkmarkColor:AppColors.primaryEnd,
+                side:_selectionBorder(_filter==filter),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(AppTextField.radius)),
                 onSelected:(_){
                   if(!OrbitCameraToolCatalog.current.allowsFilter(filter.name))return;
                    setState(()=>_filter=filter);
@@ -838,21 +902,23 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               _queuePreview();
             }),
           const SizedBox(height:8),
-          TextField(
+          AppTextField(
             key:MomentPublishKeys.overlayText,
-            controller:_overlayText,
-            maxLength:80,maxLines:1,
-            decoration:const InputDecoration(
-              hintText:'Text on photo (optional)'),
-            style:AppTypography.body,
+            label:'Text on photo',controller:_overlayText,
+            hintText:'Text on photo (optional)',showOutline:true,
+            inputFormatters:[LengthLimitingTextInputFormatter(80)],
             onChanged:(_)=>_queuePreview(),
           ),
+          const SizedBox(height:10),
           Row(children:[
             OutlinedButton.icon(
               key:MomentPublishKeys.photoDrawing,
-              onPressed:()=>setState(()=>_drawing=!_drawing),
-              icon:Icon(_drawing?Icons.check:Icons.draw_outlined),
-              label:Text(_drawing?'Finish drawing':'Draw on photo')),
+              onPressed:_openingDrawing?null:()=>unawaited(_openDrawing()),
+              icon:const Icon(Icons.draw_outlined),
+              label:const Text('Draw on photo'),
+              style:OutlinedButton.styleFrom(foregroundColor:AppColors.primaryEnd,
+                side:_selectionBorder(true),shape:RoundedRectangleBorder(
+                  borderRadius:BorderRadius.circular(AppTextField.radius)))),
             const SizedBox(width:8),
             if(_strokes.isNotEmpty)TextButton(
               onPressed:(){
@@ -863,26 +929,12 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
           ]),
         ],
         const SizedBox(height: 16),
-        TextField(
-          key: MomentPublishKeys.caption,
-          controller: _caption,
-          maxLength: 200,
-          maxLines: 2,
-          textCapitalization: TextCapitalization.sentences,
-          style: AppTypography.body,
-          decoration: InputDecoration(
-            hintText: 'Add a caption (optional)',
-            filled: true,
-            fillColor: AppColors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(18),
-              borderSide: BorderSide.none,
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-          ),
+        AppTextField(
+          key:MomentPublishKeys.caption,
+          label:'Caption',controller:_caption,
+          hintText:'Add a caption (optional)',showOutline:true,maxLines:2,
+          textCapitalization:TextCapitalization.sentences,
+          inputFormatters:[LengthLimitingTextInputFormatter(200)],
         ),
         if(_canPublish&&_audienceKind=='everyone') ...[
           const SizedBox(height:8),
@@ -890,15 +942,12 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
         ],
         if(_canPublish&&_audienceKind!='everyone') ...[
            const SizedBox(height:8),
-           TextField(
-             controller:_placeLabel,
-            maxLength:90,maxLines:1,
-            style:AppTypography.body,
-            decoration:const InputDecoration(
-              hintText:'Add a place (optional)'),
-            onChanged:(_){setState(()=>_locationConsent=false);_checkpoint();},
-          ),
-          CheckboxListTile(
+           OrbitPlanPlaceField(controller:_placeLabel,label:'Place',
+             hintText:'Add a place (optional)',maxLength:90,
+             onChanged:(_){if(!mounted)return;
+               setState(()=>_locationConsent=false);_checkpoint();}),
+           const SizedBox(height:10),
+          _selectionSurface(CheckboxListTile(
               value:_locationConsent,
               title:Text('Share this place',
                 style:AppTypography.body),
@@ -907,8 +956,9 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               activeColor:AppColors.primaryEnd,
               contentPadding:EdgeInsets.zero,
               onChanged:_placeLabel.text.trim().isEmpty?null:
-                (value)=>setState(()=>_locationConsent=value==true),
-            ),
+                (value){setState(()=>_locationConsent=value==true);_checkpoint();},
+            ),selected:_locationConsent),
+          const SizedBox(height:12),
           if(widget.friends.isNotEmpty && _audienceKind!='only_me') ...[
             Text('Tag friends (optional)',style:AppTypography.body),
             const SizedBox(height:8),
@@ -916,6 +966,11 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               children:widget.friends.map((friend)=>FilterChip(
                 label:Text(friend.name,style:AppTypography.body),
                 selected:_taggedPeople.contains(friend.id),
+                backgroundColor:AppColors.white,
+                selectedColor:AppColors.primaryEnd.withValues(alpha:0.09),
+                checkmarkColor:AppColors.primaryEnd,
+                side:_selectionBorder(_taggedPeople.contains(friend.id)),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(AppTextField.radius)),
                 onSelected:(selected)=>setState((){
                   if(selected)_taggedPeople.add(friend.id);
                   else _taggedPeople.remove(friend.id);
@@ -924,16 +979,16 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             ),
           ],
         ],
+        const SizedBox(height:20),
+        _reviewFooter(),
       ],
     );
   }
 
-  /// Keeps the real audience scope, Publish and safe private-save action
-  /// visible while the photo/video editing controls scroll. This is the
-  /// existing Orbit button styling, not a second camera or publish flow.
+  /// The existing publishing actions scroll with the reviewed content.
   Widget _reviewFooter(){
     return Padding(
-      padding:const EdgeInsets.fromLTRB(20,8,20,8),
+      padding:const EdgeInsets.symmetric(vertical:8),
       child:Column(mainAxisSize:MainAxisSize.min,children:[
         if(!_canPublish && !_canSavePrivate)
           Text('UI preview only. No upload or notification is sent.',
@@ -1009,10 +1064,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             ),
             for(final type in types)
               Padding(padding:const EdgeInsets.only(bottom:8),
-                child:Material(
-                  color:AppColors.white,
-                  borderRadius:BorderRadius.circular(20),
-                  child:RadioListTile<String>(
+                child:_selectionSurface(RadioListTile<String>(
                     value:type.$1,groupValue:_audienceKind,
                     title:Text(type.$2,style:AppTypography.body),
                      subtitle:type.$1=='everyone'?const Text('All signed-in Orbit users. Public media is service-readable.'):null,
@@ -1024,8 +1076,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                          if(v=='everyone'){_locationConsent=false;_placeLabel.clear();}
                       });
                     },
-                  ),
-                )),
+                  ),selected:_audienceKind==type.$1)),
             if(!live || _audienceKind=='selected_circles' ||
                 _audienceKind=='selected_friends')
               if(choices.isEmpty)
@@ -1035,10 +1086,8 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
               else
                 for(final item in choices)Padding(
                   padding:const EdgeInsets.only(bottom:8),
-                  child:Material(key:MomentPublishKeys.circle(item.id),
-                    color:AppColors.white,
-                    borderRadius:BorderRadius.circular(20),
-                    child:CheckboxListTile(
+                  child:KeyedSubtree(key:MomentPublishKeys.circle(item.id),
+                    child:_selectionSurface(CheckboxListTile(
                       title:Text(item.name,style:AppTypography.body),
                       value:_selectedIds.contains(item.id),
                       activeColor:AppColors.primaryEnd,
@@ -1048,7 +1097,7 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
                         if(v==true)_selectedIds.add(item.id);
                         else _selectedIds.remove(item.id);
                       }),
-                    ),
+                    ),selected:_selectedIds.contains(item.id)),
                   ),
                 ),
           ],
