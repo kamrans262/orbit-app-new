@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../navigation/orbit_moment_link.dart';
+import '../navigation/orbit_invite_link_runtime.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../app/theme/app_typography.dart';
 
@@ -46,6 +48,17 @@ class ChatRichText extends StatelessWidget {
     unicode:true);
   @override
   Widget build(BuildContext context){
+    final uri=Uri.tryParse(text.trim());
+    final id=uri==null?null:OrbitMomentLink.parse(uri);
+    if(id!=null){
+      return Semantics(button:true,label:'Watch shared Moment',
+        child:GestureDetector(
+          behavior:HitTestBehavior.opaque,
+          onTap:()=>OrbitInviteLinkRuntime.instance.openMomentFromChat(context,id),
+          child:Text('Watch Moment',style:style.copyWith(
+            decoration:TextDecoration.underline,fontWeight:FontWeight.w600),
+            textAlign:textAlign,maxLines:maxLines,overflow:overflow)));
+    }
     final spans=<InlineSpan>[];
     var cursor=0;
     for(final match in _emoji.allMatches(text)){
