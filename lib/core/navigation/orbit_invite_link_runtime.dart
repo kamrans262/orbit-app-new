@@ -39,6 +39,29 @@ class OrbitInviteLinkRuntime extends NavigatorObserver {
     }).catchError((Object _){});
   }
 
+  bool _openingChatReference=false;
+
+  /// Open an explicit chat tap in the existing authenticated viewer.
+  Future<void> openMomentFromChat(BuildContext context,String id) async {
+    if(_openingChatReference)return;
+    _openingChatReference=true;
+    try{
+      final repository=OrbitMomentRepository();
+      final owner=await repository.currentUserId();
+      if(owner==null)throw StateError('Signed out');
+      final moment=await repository.authorizedMoment(id);
+      final author=await repository.name(moment.creatorId);
+      if(!context.mounted||await repository.currentUserId()!=owner)return;
+      if(!context.mounted||!await repository.remainsAuthorized(moment))throw StateError('Access changed');
+      if(!context.mounted)return;
+      await Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
+        builder:(_)=>OrbitLiveMomentViewer(moment:moment,repository:repository,author:author)));
+    }catch(_){
+      if(context.mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content:Text('This Moment is unavailable or you do not have access.')));
+    }finally{_openingChatReference=false;}
+  }
+
   void _received(Uri uri) {
     final moment=OrbitMomentLink.parse(uri);
     if(moment!=null){
