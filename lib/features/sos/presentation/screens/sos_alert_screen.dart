@@ -261,13 +261,17 @@ class _SosAlertScreenState extends State<SosAlertScreen> {
                         ),
                       ),
                       const SizedBox(height: 30),
-                      SosQuickActions(onAction: _handleQuickAction),
+                      SosQuickActions(
+                        onAction: _handleQuickAction,
+                        shareLocationSelected: widget.shareLocationSelected,
+                        recordingConsentSelected: widget.recordingConsentSelected,
+                      ),
                       if(widget.shareLocationSelected || widget.recordingConsentSelected) ...<Widget>[
                         const SizedBox(height: 12),
                         Text(
                           [
-                            if(widget.shareLocationSelected)'SOS location opted in',
-                            if(widget.recordingConsentSelected)'Recording consent saved (not recording)',
+                            if(widget.shareLocationSelected)'Location enabled',
+                            if(widget.recordingConsentSelected)'Recording enabled (not recording)',
                           ].join(' · '),
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontFamily: AppTypography.fontFamily,

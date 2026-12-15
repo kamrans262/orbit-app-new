@@ -51,6 +51,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('SOS selected options use red styling only after confirmed selection',
+      (tester) async {
+    var location = false;
+    var recording = false;
+    var calls = 0;
+    await pumpAtSize(tester, const Size(390, 844), StatefulBuilder(
+      builder: (context, setState) => SosAlertScreen(
+        shareLocationSelected: location,
+        recordingConsentSelected: recording,
+        onShareLocation: () => setState(() => location = !location),
+        onRecordAudio: () => setState(() => recording = !recording),
+        onCallEmergency: () => calls++,
+      ),
+    ));
+    final locationCheck = find.byKey(const ValueKey('sos-action-selected-shareLocation'));
+    final recordingCheck = find.byKey(const ValueKey('sos-action-selected-recordAudio'));
+    final locationIcon = find.byKey(const ValueKey('sos-action-icon-shareLocation'));
+    BoxDecoration decoration(Finder finder) =>
+      tester.widget<AnimatedContainer>(finder).decoration! as BoxDecoration;
+    expect(locationCheck, findsNothing);
+    expect(decoration(locationIcon).gradient, isNull);
+    await tester.ensureVisible(locationIcon);
+    await tester.tap(locationIcon);
+    await tester.pumpAndSettle();
+    expect(locationCheck, findsOneWidget);
+    expect(decoration(locationIcon).gradient, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('sos-action-icon-recordAudio')));
+    await tester.pumpAndSettle();
+    expect(recordingCheck, findsOneWidget);
+    expect(locationCheck, findsOneWidget);
+    await tester.tap(locationIcon);
+    await tester.pumpAndSettle();
+    expect(locationCheck, findsNothing);
+    expect(decoration(locationIcon).gradient, isNull);
+    await tester.tap(find.byKey(const ValueKey('sos-action-icon-callEmergency')));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.byKey(const ValueKey('sos-action-selected-callEmergency')), findsNothing);
+    expect(recordingCheck, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('hold progress stays below the outer pulse ring and resets on early release',
       (tester) async {
     var triggered = 0;
