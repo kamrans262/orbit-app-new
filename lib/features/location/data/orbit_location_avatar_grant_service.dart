@@ -28,9 +28,6 @@ class OrbitLocationAvatarGrantService {
 
   Future<String?> currentPrivateAvatarId() async {
     final profile=await _identity.profile();
-    // HTTPS profile photos are already subject to the live friend policy;
-    // no location-specific encrypted key envelope is needed for them.
-    if(profile['avatar_transport']=='https')return null;
     final id=profile['avatar_media_id'];
     return id is String && id.length==36 && profile['_offline_cached']!=true
         ?id:null;
@@ -39,8 +36,13 @@ class OrbitLocationAvatarGrantService {
   Future<void> shareWithFriend(OrbitLocationShare share,String friendId) async {
     if(share.audienceType!='person'||share.audienceId!=friendId||
        !share.active)throw const FormatException('Invalid avatar audience.');
-    final mediaId=await currentPrivateAvatarId();
-    if(mediaId==null)throw StateError('No private profile photo was available.');
+    final profile=await _identity.profile();
+    final mediaId=profile['avatar_media_id'];
+    if(profile['_offline_cached']==true||mediaId is! String||mediaId.length!=36)throw StateError('No private profile photo was available.');
+    if(profile['avatar_transport']=='https'){
+      await _location.attachProfilePhoto(shareId:share.id,photoId:mediaId);
+      return;
+    }
     final device=await _identity.trustedMediaDevice();
     final reference=Uri.encodeComponent(mediaId);
     final envelope=await _media.control('GET','/media/'+reference+
