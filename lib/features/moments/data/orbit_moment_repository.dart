@@ -790,12 +790,46 @@ class OrbitMomentRepository {
         .map((m)=>m.id).toSet();
   }
 
-  Future<void> setBookmark(OrbitLiveMoment item,{required bool saved}) async {
+  /// Resolve saved references independently of the feed's current page.
+  /// Expired/revoked items never receive a preview or an offline entitlement.
+  Future<({List<OrbitLiveMoment> items,bool hasMore})> savedMoments({
+      int limit=30,String? circleId,String? profileId}) async {
+    final owner=await currentUserId();
+    if(owner==null)throw StateError('Sign in to view saved Moments.');
+    final refs=(await _bookmarks.savedReferences(expectedOwner:owner))
+      .where((r)=>circleId==null||r.context=='circle:$circleId').toList();
+    final items=<OrbitLiveMoment>[];
+    final seen=<String>{};
+    final window=refs.take(limit).toList();
+    for(var i=0;i<window.length;i+=3){
+      if(await currentUserId()!=owner)throw StateError('Bookmark account changed.');
+      final batch=await Future.wait(window.skip(i).take(3).map((ref)async{
+        try{
+          final m=await notificationMoment(ref.id,ref.context);
+          if(m.id!=ref.id||m.contextId!=ref.context||
+             (profileId!=null&&m.creatorId!=profileId))return null;
+          return m;
+        }on OrbitIdentityException catch(e){
+          if(e.statusCode==403||e.statusCode==404||e.statusCode==410)return null;
+          rethrow;
+        }
+      }));
+      for(final m in batch){if(m!=null&&seen.add(m.id))items.add(m);}
+    }
+    if(await currentUserId()!=owner)throw StateError('Bookmark account changed.');
+    final valid=await bookmarkedMomentIds(items);
+    return (items:items.where((m)=>valid.contains(m.id)).toList(),
+      hasMore:refs.length>window.length);
+  }
+
+  Future<void> setBookmark(OrbitLiveMoment item,{required bool saved,String? expectedOwner}) async {
+    final owner=await currentUserId();
+    if(owner==null||(expectedOwner!=null&&owner!=expectedOwner))throw StateError('Bookmark account changed.');
     if(saved && !await remainsAuthorized(item)) {
       throw StateError('This Moment is no longer available.');
     }
     await _bookmarks.setSaved(item.id,item.contextId,item.publishedAt,
-      saved:saved);
+      saved:saved,expectedOwner:owner);
   }
 
   Future<Set<String>> seenMomentIds(Iterable<String> ids) async {
