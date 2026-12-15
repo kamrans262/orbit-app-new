@@ -65,6 +65,7 @@ class DirectChatScreen extends StatefulWidget {
     this.hasMoreOlder = false,
     this.onBack,
     this.onRetry,
+    this.retryLabel = 'Try again',
     this.onSendMessage,
     this.onLoadOlder,
     this.onReactionChanged,
@@ -213,6 +214,7 @@ class DirectChatScreen extends StatefulWidget {
   final bool hasMoreOlder;
   final VoidCallback? onBack;
   final VoidCallback? onRetry;
+  final String retryLabel;
   final DirectSendMessageCallback? onSendMessage;
   final DirectLoadOlderCallback? onLoadOlder;
   final DirectReactionCallback? onReactionChanged;
@@ -1051,6 +1053,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       return _DirectErrorState(
         message: widget.errorMessage,
         onRetry: widget.onRetry,
+          retryLabel: widget.retryLabel,
       );
     }
 
@@ -1447,10 +1450,11 @@ class _DirectLiveLocationMapScreen extends StatelessWidget {
 }
 
 class _DirectErrorState extends StatelessWidget {
-  const _DirectErrorState({required this.message, this.onRetry});
+  const _DirectErrorState({required this.message, this.onRetry, required this.retryLabel});
 
   final String message;
   final VoidCallback? onRetry;
+  final String retryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1471,7 +1475,7 @@ class _DirectErrorState extends StatelessWidget {
             ),
             if (onRetry != null) ...<Widget>[
               const SizedBox(height: 12),
-              TextButton(onPressed: onRetry, child: const AppGradientActionLabel('Try again')),
+              TextButton(onPressed: onRetry, child: AppGradientActionLabel(retryLabel)),
             ],
           ],
         ),
