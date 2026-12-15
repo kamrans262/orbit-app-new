@@ -18,7 +18,7 @@ class _OfflineFakeClient extends OrbitIdentityClient {
   Future<OrbitRestoreState> restoreSession() async => next;
 
   @override
-  Future<void> clearSession() async { cleared = true; }
+  Future<void> clearSession({bool preserveMessagingIdentity=false}) async { cleared = true; }
 }
 
 void main() {
