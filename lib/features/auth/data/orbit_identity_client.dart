@@ -66,6 +66,7 @@ class OrbitIdentityClient {
   static const _publicKey = 'orbit.identity.public_key.v1';
   static const _privateKey = 'orbit.identity.private_key.v1';
   static const _userIdKey = 'orbit.identity.user_id.v1';
+  static const _retainedMessagingOwnerKey = 'orbit.messaging.retained_owner.v1';
   static const _profileCacheKey = 'orbit.profile.encrypted_cache.v1';
   static const _friendsCacheKey = 'orbit.social.friends_snapshot.v1';
   static const _launchedKey = 'orbit.app.has_launched.v1';
@@ -307,6 +308,13 @@ class OrbitIdentityClient {
     if (user is Map && user['id'] is String) {
       final nextUser = user['id'] as String;
       final lastUser = await _storage.read(key: _userIdKey);
+      // A voluntary logout may retain only the same owner's encrypted chat
+      // vault and ratchets. Purge before another account gets a session.
+      final retainedOwner = await _storage.read(key: _retainedMessagingOwnerKey);
+      if (retainedOwner != null && retainedOwner != nextUser) {
+        await _purgeMessagingState(retainedOwner);
+        await _storage.delete(key: _retainedMessagingOwnerKey);
+      }
       if (lastUser != nextUser) {
         // M16: never carry a previous account's encrypted uncertain SOS
         // request/coordinates into another identity session.
@@ -349,6 +357,7 @@ class OrbitIdentityClient {
     await _storage.delete(key: _dashboardSafeKey);
       }
       await _storage.write(key: _userIdKey, value: nextUser);
+      await _storage.delete(key: _retainedMessagingOwnerKey);
     }
     await _storage.write(key: _refreshKey, value: refreshToken);
     _billingAccessOwner=user is Map&&user['id'] is String?user['id'] as String:null;
@@ -452,7 +461,13 @@ class OrbitIdentityClient {
         body: <String, Object?>{'confirm': true});
   }
 
-  Future<void> clearSession() async {
+  Future<void> _purgeMessagingState(String owner) async {
+    await OrbitMessagingLocalVault().purge(owner);
+    await OrbitMessagingCipherRegistry.instance.purge(owner);
+    await OrbitVodozemacStateStore().purgeOwner(owner);
+  }
+
+  Future<void> clearSession({bool preserveMessagingIdentity = false}) async {
     OrbitProfileAvatarService.instance.clear();
     await OrbitRealtimeRuntime.instance.stop();
     // Stop notification listeners before deleting this account's credentials.
@@ -466,6 +481,15 @@ class OrbitIdentityClient {
     try { await OrbitSosAudioVault.clear(); } catch (_) {}
     try { await OrbitModerationPendingVault().clearAll(); } catch (_) {}
     final oldMediaOwner=await _storage.read(key:_userIdKey);
+    final retainedOwner=await _storage.read(key:_retainedMessagingOwnerKey);
+    final keepMessaging=preserveMessagingIdentity && oldMediaOwner!=null && oldMediaOwner.isNotEmpty;
+    if (retainedOwner!=null && (!keepMessaging || retainedOwner!=oldMediaOwner)) {
+      await _purgeMessagingState(retainedOwner);
+      await _storage.delete(key:_retainedMessagingOwnerKey);
+    }
+    if (keepMessaging) {
+      await _storage.write(key:_retainedMessagingOwnerKey,value:oldMediaOwner);
+    }
     await OrbitM5FirebaseChangeSource.instance.stop();
     if(oldMediaOwner != null && oldMediaOwner.isNotEmpty) {
       try { await OrbitMediaOutbox().purge(oldMediaOwner); }
@@ -481,12 +505,14 @@ class OrbitIdentityClient {
       try { await OrbitMessagingMediaBridge.purgePendingForOwner(oldMediaOwner); }
       catch (_) { /* Best effort private artifact cleanup. */ }
       try { await OrbitRelayVault().purge(oldMediaOwner); }catch(_){}
-          try { await OrbitMessagingLocalVault().purge(oldMediaOwner); }catch(_){}
-      try { await OrbitMessagingCipherRegistry.instance.purge(oldMediaOwner); }catch(_){}
-          // Independently wipe the OS-protected native ratchet snapshot even
-          // when an app update has the E2EE release gate disabled and the
-          // active cipher registry is therefore unconfigured.
-          try { await OrbitVodozemacStateStore().purgeOwner(oldMediaOwner); }catch(_){}
+      // Ordinary confirmed sign-out preserves the encrypted device-bound
+      // chat vault and ratchet together; other security teardown paths wipe
+      // them. The owner marker prevents retention across account switches.
+      if (!keepMessaging) {
+        try { await OrbitMessagingLocalVault().purge(oldMediaOwner); }catch(_){}
+        try { await OrbitMessagingCipherRegistry.instance.purge(oldMediaOwner); }catch(_){}
+        try { await OrbitVodozemacStateStore().purgeOwner(oldMediaOwner); }catch(_){}
+      }
     }
     abandonStandardSignup();
     _access = null; _billingAccessOwner=null;
@@ -509,11 +535,35 @@ class OrbitIdentityClient {
 
   Future<void> signOut() async {
     await OrbitRealtimeRuntime.instance.stop(disconnect:true);
+    var confirmed=false;
     try {
       await _send('POST', '/auth/logout', body: <String, Object?>{}, protected: true);
+      confirmed=true;
     } finally {
-      await clearSession();
+      await clearSession(preserveMessagingIdentity:confirmed);
     }
+  }
+
+  /// Explicit recovery only: retire the affected trusted device, then use
+  /// normal login and fresh registration. Never rotate another device's keys
+  /// or approve the new installation without the existing server trust flow.
+  Future<void> reEnrollMessagingDevice({required String expectedOwner,
+      required String expectedDevice}) async {
+    if (await currentLocalSocialOwner()!=expectedOwner) {
+      throw OrbitIdentityException('Messaging account changed.',401);
+    }
+    final current=await trustedMediaDevice();
+    if (current.id!=expectedDevice || await currentLocalSocialOwner()!=expectedOwner) {
+      throw OrbitIdentityException('Trusted device changed. Review recovery again.',409);
+    }
+    await _send('DELETE','/me/devices/${Uri.encodeComponent(current.id)}',
+      protected:true,allowRetry:false);
+    // Retire only this installation. Other trusted devices and their
+    // encryption keys are untouched. A new login must establish trust again.
+    await _storage.delete(key:_publicKey);
+    await _storage.delete(key:_privateKey);
+    await _storage.write(key:_idKey,value:const Uuid().v4());
+    await clearSession();
   }
 
 
