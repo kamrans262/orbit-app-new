@@ -68,6 +68,8 @@ class MomentsScreen extends StatefulWidget {
     this.privateReadOnly=false,
     this.privateFiltering=false,
     this.privateBookmarking=false,
+    this.savedOnly,
+    this.onSavedOnlyChanged,
     this.privateSharing=false,
     this.onRefresh,
     this.commentsBuilder,
@@ -179,6 +181,8 @@ class MomentsScreen extends StatefulWidget {
   final bool privateReadOnly;
   final bool privateFiltering;
   final bool privateBookmarking;
+  final bool? savedOnly;
+  final ValueChanged<bool>? onSavedOnlyChanged;
   final bool privateSharing;
   final Future<void> Function()? onRefresh;
   final Widget? Function(MomentImageFeedItem)? commentsBuilder;
@@ -194,7 +198,13 @@ class MomentsScreen extends StatefulWidget {
 class _MomentsScreenState extends State<MomentsScreen> {
   final OrbitSearchController _searchController = OrbitSearchController();
   String _searchQuery = '';
-  bool _savedOnly=false;
+  bool _localSavedOnly=false;
+  bool get _savedOnly=>widget.savedOnly??_localSavedOnly;
+  void _toggleSavedOnly(){
+    final next=!_savedOnly;
+    final callback=widget.onSavedOnlyChanged;
+    if(callback!=null){callback(next);}else{setState(()=>_localSavedOnly=next);}
+  }
 
   static const double _horizontalPadding = 20;
   static const double _sectionGap = 20;
@@ -270,7 +280,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
                 sliver: SliverToBoxAdapter(child: _buildHeader()),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: _sectionGap)),
-              if(widget.pendingCard!=null && widget.viewState!=MomentsViewState.error)SliverPadding(
+              if(!_savedOnly&&widget.pendingCard!=null && widget.viewState!=MomentsViewState.error)SliverPadding(
                 padding:const EdgeInsets.fromLTRB(20,0,20,16),
                 sliver:SliverToBoxAdapter(child:widget.pendingCard!),
               ),
@@ -308,7 +318,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
   }
 
   bool get _shouldShowNoMomentsPopup =>
-      !widget.managedTabs && !_cameraOpening && widget.pendingCard == null &&
+      !_savedOnly && !widget.managedTabs && !_cameraOpening && widget.pendingCard == null &&
       (widget.viewState == MomentsViewState.empty ||
       (!widget.privateMode && widget.viewState == MomentsViewState.populated &&
           widget.feedItems.isEmpty));
@@ -411,7 +421,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
     }
 
     return OrbitSearchableHeader(
-      title: 'Moments',
+      title: _savedOnly?'Saved Moments':'Moments',
       placeholder: 'Search moments',
       controller: _searchController,
       showBack: false,
@@ -424,7 +434,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
         if(widget.privateMode && widget.privateBookmarking)
           AppCircularIconButton(
             semanticLabel:_savedOnly?'Show all Moments':'Show saved Moments',
-            onPressed:()=>setState(()=>_savedOnly=!_savedOnly),
+            onPressed:_toggleSavedOnly,
             icon:_savedOnly?Icons.bookmark_rounded:Icons.bookmarks_outlined,
             iconSize:20,size:40,
             iconGradient:AppColors.primaryGradient),
@@ -550,7 +560,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
   }
 
   List<Widget> _buildPopulatedSlivers() {
-    final stories = _visibleStories;
+    final stories = _savedOnly?<MomentStoryData>[]:_visibleStories;
     final feedItems = _visibleFeedItems;
 
     final slivers = <Widget>[];
@@ -569,20 +579,20 @@ class _MomentsScreenState extends State<MomentsScreen> {
 
     if (feedItems.isEmpty) {
       slivers.add(
-        const SliverFillRemaining(
+        SliverFillRemaining(
           hasScrollBody: false,
           child: _MomentsMessageState(
             key: MomentsKeys.emptyState,
-            icon: Icons.photo_library_outlined,
-            title: 'No moments yet',
-            message: 'New moments from your circle will appear here.',
+            icon: _savedOnly?Icons.bookmark_border_rounded:Icons.photo_library_outlined,
+            title: _savedOnly?(_searchQuery.trim().isNotEmpty?'No matching saved Moments':widget.hasMore?'No saved Moments in this page':'No saved Moments yet'):'No moments yet',
+            message: _savedOnly?(widget.hasMore?'Load more to check older saved Moments.':'Tap the save icon on a Moment to find it here.'):'New moments from your circle will appear here.',
           ),
         ),
       );
-      return slivers;
+      if(!widget.hasMore||widget.onLoadMore==null)return slivers;
     }
 
-    final childCount = feedItems.length * 2 - 1;
+    final childCount = feedItems.isEmpty?0:feedItems.length * 2 - 1;
     slivers.add(
       SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
@@ -609,7 +619,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
         sliver:SliverToBoxAdapter(child:OutlinedButton(
           key:const Key('moments_load_more'),
           onPressed:widget.loadingMore?null:widget.onLoadMore,
-          child:Text(widget.loadingMore?'Loading more…':'Load more Moments'),
+          child:Text(widget.loadingMore?'Loading more…':_savedOnly?'Load more saved Moments':'Load more Moments'),
         )),
       ));
     }
@@ -815,7 +825,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
   void _toggleBookmark(MomentImageFeedItem item) {
     if(widget.privateReadOnly)return;
     final nextValue = !(_bookmarkedById[item.id] ?? item.isBookmarked);
-    setState(() => _bookmarkedById[item.id] = nextValue);
+    if(widget.onSavedOnlyChanged==null)setState(() => _bookmarkedById[item.id] = nextValue);
     widget.onBookmarkChanged(item, nextValue);
   }
 }
