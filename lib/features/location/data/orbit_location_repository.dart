@@ -17,15 +17,24 @@ class OrbitLocationRepository {
   Future<OrbitLocationMapSnapshot> map({String? circleId})=>
     _data('GET',circleId==null?'/location/map':'/location/map?circle_id='+Uri.encodeQueryComponent(circleId))
     .then(OrbitLocationMapSnapshot.fromJson);
-  Future<OrbitChatLocationPreview?> chatPreview({required String senderId,String? peerId,String? circleId}) async {
+  Future<OrbitChatLocationPreview?> chatPreview({required String senderId,String? peerId,String? circleId,String? snapshotId}) async {
     if((peerId==null)==(circleId==null))return null;
     final query=Uri(queryParameters:{
       'chat_sender_id':senderId,
       if(peerId!=null)'chat_peer_id':peerId,
       if(circleId!=null)'circle_id':circleId,
+      if(snapshotId!=null)'chat_share_id':snapshotId,
     }).query;
     final data=await _data('GET','/location/map?$query');
-    return OrbitChatLocationPreview.parse(data,senderId);
+    return OrbitChatLocationPreview.parse(data,senderId,snapshotOnly:snapshotId!=null);
+  }
+  Future<OrbitLocationShare> createChatSnapshot({required String peerId,
+    required double latitude,required double longitude,required double accuracy,
+    required DateTime observedAt}) async {
+    return OrbitLocationShare.fromJson(await _data('POST','/me/location/chat-snapshot',body:{
+      'peer_id':peerId,'reviewed':true,'latitude':latitude,'longitude':longitude,
+      'accuracy_m':accuracy,'observed_at':observedAt.toUtc().toIso8601String(),
+    }));
   }
   Future<List<OrbitLocationShare>> shares() async {
     final d=await _data('GET','/me/location/shares'),raw=d['shares'];

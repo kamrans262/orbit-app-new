@@ -16,6 +16,7 @@ import '../../presence/presentation/orbit_presence_runtime.dart';
 import '../../moments/data/orbit_moment_repository.dart';
 import '../../direct_chat/domain/models/direct_chat_models.dart';
 import '../../direct_chat/presentation/screens/direct_chat_screen.dart';
+import '../../direct_chat/presentation/widgets/live_location_card.dart';
 import '../data/orbit_messaging_api.dart';
 import '../data/orbit_messaging_coordinator.dart';
 import '../data/orbit_messaging_local_vault.dart';
@@ -777,13 +778,13 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     try{
       final cap=await _location.capabilities();
       if(!mounted)return;
-      if(!cap.global.allowsAudience('person')){
-        notice('Turn off Ghost Mode, enable location sharing and choose Friends, Selected People or Everyone in Privacy Settings.');
+      if(!cap.global.sharing){
+        notice('Enable Location Sharing in Privacy Settings.');
         return;
       }
       final confirmed=await showOrbitCircleConfirmation(context:context,
         title:'Share your location',
-        description:'Share your approximate location with ${widget.peerName} only, for up to one hour. Location is visible only while fresh and authorized. You can stop sharing in Orbit.',
+        description:'Share your approximate location with ${widget.peerName} only, for up to one hour. You can stop sharing in Orbit.',
         confirmLabel:'Share location');
       if(!confirmed||!mounted||!_foreground)return;
       const gps=OrbitLocationPermissionService();
@@ -792,13 +793,14 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       }
       final position=await gps.current();
       if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
-      created=await _location.create(audienceType:'person',audienceId:widget.peerId,
-        precision:'approximate',duration:'one_hour');
-      if(!mounted||!_foreground||await _api.owner!=owner)throw const FormatException('Location sharing interrupted.');
-      sampleAccepted=await _location.sample(latitude:position.latitude,longitude:position.longitude,
-        accuracy:position.accuracy,observedAt:position.timestamp,speed:position.speed,heading:position.heading);
-      if(!sampleAccepted)throw const FormatException('Location sample not accepted.');
-      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner)return;
+      created=await _location.createChatSnapshot(peerId:widget.peerId,
+        latitude:position.latitude,longitude:position.longitude,
+        accuracy:position.accuracy,observedAt:position.timestamp);
+      if(!mounted||!_foreground||_thread?.id!=thread.id||await _api.owner!=owner){
+        if(await _api.owner==owner)await _location.revoke(created.id);
+        return;
+      }
+      sampleAccepted=true;
       // Suppress stale mailbox snapshots while promoting this one card
       // from the local outbox ID to the canonical server ID.
       _publishingLocation=true;
@@ -807,11 +809,11 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
       final now=DateTime.now();
       preview=DirectChatMessage(id:'local-'+clientId,
         conversationId:thread.id,type:DirectChatMessageType.sentText,
-        senderId:owner,senderName:'You',isMine:true,text:'orbit:location-share:v1',
+        senderId:owner,senderName:'You',isMine:true,text:OrbitChatLocationReference.encode(created.id),
         timestamp:_time(now),createdAt:now,showDeliveryStatus:true,
         deliveryStatus:DirectChatDeliveryStatus.sending);
       showPreview(preview!);
-      final result=await _messenger.sendLocationShare(thread,clientId:clientId,expectedOwner:owner);
+      final result=await _messenger.sendLocationShare(thread,clientId:clientId,expectedOwner:owner,snapshotId:created.id);
       if(!sameChat()||await _api.owner!=owner||!sameChat())return;
       if(result.queued&&result.clientId!=null){
         showPreview(preview!.copyWith(id:'local-'+result.clientId!,
@@ -831,6 +833,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         unawaited(_load());
       }
     }catch(error){
+      debugPrint('Orbit direct location: ${error.runtimeType} HTTP ${error is OrbitIdentityException?error.statusCode:'n/a'}');
       if(created!=null&&!sampleAccepted){
         try{if(await _api.owner==owner)await _location.revoke(created.id);}catch(_){}
       }
@@ -839,7 +842,8 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
         notice('Location shared. '+orbitMessagingSendError(error));
         unawaited(_load());
       }else if(!sampleAccepted){
-        notice('Location sharing was not confirmed. Check permissions and Sharing in Orbit.');
+        notice(error is OrbitIdentityException&&[403,409,422,429].contains(error.statusCode)
+          ?error.message:'Could not obtain or share your location. Check GPS permission and try again.');
       }
     }finally{
       _sharingLocation=false;
@@ -849,16 +853,26 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     }
   }
 
-  Future<OrbitChatLocationPreview?> _chatLocationPreview(String senderId) async{
+  Future<OrbitChatLocationPreview?> _chatLocationPreview(String senderId,{String? snapshotId}) async{
     final owner=_owner,thread=_thread;
     if(owner==null||thread==null||!_cryptoReady||!_foreground)return null;
     if(await _api.owner!=owner)return null;
-    final preview=await _location.chatPreview(senderId:senderId,peerId:widget.peerId);
+    final preview=await _location.chatPreview(senderId:senderId,peerId:widget.peerId,snapshotId:snapshotId);
     if(!mounted||!_foreground||!_cryptoReady||_owner!=owner||_thread?.id!=thread.id||await _api.owner!=owner)return null;
     return preview;
   }
 
   void _openSharedLocation(DirectChatMessage message){
+    final id=OrbitChatLocationReference.snapshotId(message.text);
+    if(id!=null){
+      Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(builder:(_)=>Scaffold(
+        appBar:AppBar(title:const Text('Shared location')),
+        body:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:LiveLocationCard(
+          title:'Shared location',subtitle:'Location unavailable or expired',expandedMap:true,
+          previewExpiresAt:message.createdAt.add(const Duration(hours:1)),
+          previewLoader:()=>_chatLocationPreview(message.senderId,snapshotId:id),onViewMap:(){}))))));
+      return;
+    }
     // The chat body never contains coordinates. M10 performs current
     // authorization, expiry and freshness checks before any marker appears.
     Navigator.of(context).push<void>(AppFadeSlidePageRoute<void>(
@@ -910,6 +924,7 @@ class _OrbitLiveDirectChatScreenState extends State<OrbitLiveDirectChatScreen>
     onShareLocation:_shareLocation,
     onOpenSharedLocation:_openSharedLocation,
     locationPreviewLoader:_chatLocationPreview,
+    locationSnapshotLoader:(sender,id)=>_chatLocationPreview(sender,snapshotId:id),
     onReactionChanged:_react,
     liveMode:true,encryptedTransportReady:_cryptoReady,
     hasMoreOlder:_cryptoReady && _owner!=null && _thread!=null &&

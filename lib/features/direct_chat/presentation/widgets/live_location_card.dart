@@ -13,7 +13,7 @@ class LiveLocationCard extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.onViewMap,
-    this.previewLoader,this.previewExpiresAt,
+    this.previewLoader,this.previewExpiresAt,this.expandedMap=false,
     super.key,
   });
 
@@ -23,6 +23,7 @@ class LiveLocationCard extends StatefulWidget {
   final VoidCallback onViewMap;
   final Future<OrbitChatLocationPreview?> Function()? previewLoader;
   final DateTime? previewExpiresAt;
+  final bool expandedMap;
 
   @override
   State<LiveLocationCard> createState()=>_LiveLocationCardState();
@@ -109,8 +110,8 @@ class _LiveLocationCardState extends State<LiveLocationCard> with WidgetsBinding
     final preview=_eligible?_preview:null;
     final marker=preview?.marker;
     final title=marker==null?widget.title:
-      marker.state=='updated'?'Sharing live location':'Location sharing paused';
-    final subtitle=marker==null?widget.subtitle:'Approximate · '+marker.freshness;
+      marker.state=='snapshot'?'Shared location':marker.state=='updated'?'Sharing live location':'Location sharing paused';
+    final subtitle=marker==null?widget.subtitle:marker.state=='snapshot'?'Approximate · Sent location':'Approximate · '+marker.freshness;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: DecoratedBox(
@@ -129,18 +130,18 @@ class _LiveLocationCardState extends State<LiveLocationCard> with WidgetsBinding
               ),
             ),
             if(widget.mapImagePath==null)
-              SizedBox(width:double.infinity,height:118,
+              SizedBox(width:double.infinity,height:widget.expandedMap?380:118,
                 child:marker!=null&&_provider
-                  ?AbsorbPointer(child:gl.GoogleMap(
+                  ?AbsorbPointer(absorbing:!widget.expandedMap,child:gl.GoogleMap(
                     key:ValueKey('chat-map-'+marker.latitude.toString()+'-'+marker.longitude.toString()),
                     initialCameraPosition:gl.CameraPosition(
                       target:gl.LatLng(marker.latitude,marker.longitude),zoom:12),
                     markers:{gl.Marker(markerId:const gl.MarkerId('shared'),
                       position:gl.LatLng(marker.latitude,marker.longitude))},
-                    liteModeEnabled:Theme.of(context).platform==TargetPlatform.android,
+                    liteModeEnabled:!widget.expandedMap&&Theme.of(context).platform==TargetPlatform.android,
                     myLocationEnabled:false,myLocationButtonEnabled:false,
                     mapToolbarEnabled:false,compassEnabled:false,zoomControlsEnabled:false,
-                    scrollGesturesEnabled:false,zoomGesturesEnabled:false,
+                    scrollGesturesEnabled:widget.expandedMap,zoomGesturesEnabled:widget.expandedMap,
                     tiltGesturesEnabled:false,rotateGesturesEnabled:false,
                   ))
                   :const ColoredBox(color:Color(0xFFF1EAFB),
@@ -199,7 +200,7 @@ class _LiveLocationCardState extends State<LiveLocationCard> with WidgetsBinding
                     ),
                   ),
                   const SizedBox(width: 8),
-                  DecoratedBox(
+                  if(!widget.expandedMap)DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: <Color>[Color(0xFFC857D6), Color(0xFF7C5CFC)],

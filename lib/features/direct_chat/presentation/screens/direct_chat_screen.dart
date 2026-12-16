@@ -74,6 +74,7 @@ class DirectChatScreen extends StatefulWidget {
     this.onShareLocation,
     this.onOpenSharedLocation,
     this.locationPreviewLoader,
+    this.locationSnapshotLoader,
     this.onMorePressed,
     this.onOpenVideo,
     this.onTypingChanged,
@@ -223,6 +224,7 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function()? onShareLocation;
   final ValueChanged<DirectChatMessage>? onOpenSharedLocation;
   final Future<OrbitChatLocationPreview?> Function(String senderId)? locationPreviewLoader;
+  final Future<OrbitChatLocationPreview?> Function(String senderId,String snapshotId)? locationSnapshotLoader;
   final VoidCallback? onMorePressed;
   final ValueChanged<String>? onOpenVideo;
   final ValueChanged<bool>? onTypingChanged;
@@ -276,7 +278,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       final previousIds=_messages.map((m)=>m.id).toSet();
       final hasNew=widget.messages.any((m)=>!previousIds.contains(m.id));
       final pending=widget.encryptedTransportReady && oldWidget.currentUserId==widget.currentUserId && oldWidget.conversationId==widget.conversationId
-        ?_messages.where((m)=>m.text!='orbit:location-share:v1'&&m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null||_unsentTextIds.contains(m.id))).toList():<DirectChatMessage>[];
+        ?_messages.where((m)=>!OrbitChatLocationReference.isLocation(m.text)&&m.id.startsWith('local-')&&(m.deliveryStatus==DirectChatDeliveryStatus.sending||m.albumId!=null||_unsentTextIds.contains(m.id))).toList():<DirectChatMessage>[];
       _messages=[...widget.messages,...pending.where((p)=>!widget.messages.any((m)=>m.id==p.id||(p.albumId!=null&&m.albumId==p.albumId&&m.senderId==p.senderId)))];
       for(final m in widget.messages){if(m.albumId!=null)_albumErrors.remove(m.albumId);}
       if(nearBottom&&hasNew)_scrollToLatest();
@@ -1201,7 +1203,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   Widget _buildMessageBubble(DirectChatMessage message) {
-    if(widget.liveMode&&message.text=='orbit:location-share:v1'&&widget.onOpenSharedLocation!=null){
+    if(widget.liveMode&&OrbitChatLocationReference.isLocation(message.text)&&widget.onOpenSharedLocation!=null){
+      final snapshotId=OrbitChatLocationReference.snapshotId(message.text);
       final receipt=message.isMine?switch(message.deliveryStatus){
         DirectChatDeliveryStatus.sending=>' · Sending',
         DirectChatDeliveryStatus.waiting=>' · Waiting for connection',
@@ -1219,8 +1222,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 key:ValueKey('live-location-'+widget.currentUserId+'-'+message.id),
                 title:'Shared location',subtitle:'Location available when authorized',
                 previewExpiresAt:message.createdAt.add(const Duration(hours:1)),
-                previewLoader:widget.encryptedTransportReady&&widget.locationPreviewLoader!=null
-                  ?()=>widget.locationPreviewLoader!(message.senderId):null,
+                previewLoader:!widget.encryptedTransportReady?null:snapshotId!=null
+                  ?(widget.locationSnapshotLoader==null?null:()=>widget.locationSnapshotLoader!(message.senderId,snapshotId))
+                  :(widget.locationPreviewLoader==null?null:()=>widget.locationPreviewLoader!(message.senderId)),
                 onViewMap:()=>widget.onOpenSharedLocation!(message)),
               const SizedBox(height:5),
               Text(message.timestamp+receipt,style:const TextStyle(

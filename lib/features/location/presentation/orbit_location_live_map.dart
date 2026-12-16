@@ -257,7 +257,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     }
   }
 
-  bool get _active => _cap?.global.canShare==true && _shares.any((s)=>s.active);
+  bool get _active => _cap?.global.canShare==true && _shares.any((s)=>s.active&&s.duration!='chat_snapshot');
   Future<void> _refresh({bool silent=false,bool reportFailure=false}) async{
     if(!OrbitM10Rollout.enabled||!_foreground)return;
     if(_loading){if(!silent||reportFailure)_refreshAgain=true;return;}

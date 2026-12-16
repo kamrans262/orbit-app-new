@@ -349,9 +349,9 @@ class OrbitMessagingCoordinator {
   /// One location share action uses the same UUID for the visible pending
   /// card, encrypted outbox and server idempotency key.
   Future<OrbitMessagingSendResult> sendLocationShare(OrbitConversation thread,
-      {required String clientId,required String expectedOwner}) =>
+      {required String clientId,required String expectedOwner,String? snapshotId}) =>
     sendEncrypted(thread,kind:'text',data:Uint8List.fromList(
-      utf8.encode('orbit:location-share:v1')),stableClientId:clientId,
+      utf8.encode(snapshotId==null?'orbit:location-share:v1':'orbit:location-share:v2:'+snapshotId)),stableClientId:clientId,
       expectedOwner:expectedOwner);
 
   /// The media access reference and a unique attachment key stay inside
