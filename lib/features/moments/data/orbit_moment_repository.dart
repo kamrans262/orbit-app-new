@@ -978,6 +978,71 @@ class OrbitMomentRepository {
       purpose:material.purpose,variant:variant);
   }
 
+  /// Owner-device reconciliation. Only the server's pending All Friends
+  /// tasks may be processed. No plaintext download or audience replacement.
+  Future<int> syncAllFriends({required String owner,required bool Function() active}) async {
+    Future<void> guard() async {
+      if(!active()||await currentUserId()!=owner||!active()){
+        throw StateError('Moment sync account or lifecycle changed.');
+      }
+    }
+    await guard();
+    final pending=await _api('GET','/me/moments/friend-sync');
+    await guard();
+    final rows=pending['items'];
+    if(rows is! List||rows.length>10)throw const FormatException('Invalid Moment friend sync tasks.');
+    var added=0;
+    for(final row in rows){
+      await guard();
+      if(row is! Map || row['moment_id'] is! String || row['recipient_id'] is! String ||
+          row['revision'] is! int)throw const FormatException('Invalid Moment friend sync task.');
+      final id=row['moment_id'] as String,recipient=row['recipient_id'] as String;
+      final revision=row['revision'] as int;
+      if(recipient==owner)continue;
+      OrbitSealedMedia? original,secondary;
+      try{
+        final item=await authorizedMoment(id);
+        await guard();
+        if(item.creatorId!=owner||item.audienceKind!='accepted_friends'||
+            item.audienceRevision!=revision)continue;
+        final derivative=switch(item.mediaKind){
+          'video'=>'poster','audio'=>'waveform',_=>'thumbnail'
+        };
+        final people=await _keys.discover(audienceKind:'selected_friends',recipientIds:[recipient]);
+        await guard();
+        original=await _ownerSealForGrant(item,'original');
+        await guard();
+        secondary=await _ownerSealForGrant(item,derivative);
+        await guard();
+        final envelopes=[...await _keys.encryptEnvelopes(original,people),
+          ...await _keys.encryptEnvelopes(secondary,people)];
+        await guard();
+        final response=await _api('POST','/moments/${Uri.encodeComponent(id)}/friend-sync',
+          body:{'recipient_id':recipient,'revision':revision,'key_envelopes':envelopes});
+        await guard();
+        if(response['recipient_keys_confirmed']!=true)throw StateError('Moment keys not confirmed.');
+        if(response['added']==true)added++;
+      }on OrbitIdentityException catch(e){
+        if(e.statusCode==401||e.statusCode==429)rethrow;
+        // A deleted Moment, changed audience, or revoked friendship is not
+        // a grant. Continue other eligible tasks; the next poll revalidates.
+      }catch(_){
+        await guard();
+      }finally{
+        if(original!=null)original.key.fillRange(0,original.key.length,0);
+        if(secondary!=null)secondary.key.fillRange(0,secondary.key.length,0);
+      }
+    }
+    return added;
+  }
+
+  Future<String> revisionToken() async {
+    final response=await _api('GET','/moments/revisions');
+    final token=response['revision_token'];
+    if(token is! String||token.isEmpty)throw const FormatException('Invalid Moments revision.');
+    return token;
+  }
+
   Future<int> updateAudience(OrbitLiveMoment item,String kind,
       List<String> targets,{int? revision}) async {
     final owner=await currentUserId();

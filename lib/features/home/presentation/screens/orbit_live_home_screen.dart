@@ -135,6 +135,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   bool _refreshingUnread=false;
   int _epoch=0;
   OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
+  bool _momentFriendSyncBusy=false,_momentRevisionBusy=false;
+  String? _momentSyncOwner,_momentRevisionOwner,_momentRevision;
+  DateTime? _momentSyncAt;
   bool? _tabActive;
   @override
   void didChangeDependencies(){
@@ -191,6 +194,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     unawaited(OrbitNotificationPushRuntime.instance.configure());
     unawaited(_refreshNotificationUnread());
     _revalidation=Timer.periodic(const Duration(seconds:25),(_){
+      if(mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
+        if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
+        if(OrbitM7Rollout.enabled && OrbitRealtimeRefresh.current(this)){
+          final realtime=OrbitRealtimeRuntime.instance;
+          if(!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
+            unawaited(_pollMomentRevision());
+          }
+        }
+      }
       if(mounted && !_loading &&
           WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent==true) {
@@ -374,6 +386,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     } else if(state==AppLifecycleState.resumed && mounted){
       if(OrbitM7Rollout.enabled) {
         unawaited(OrbitMomentPushRuntime.instance.configure());
+        unawaited(_syncOwnMomentFriends());
       }
       unawaited(OrbitNotificationPushRuntime.instance.configure());
       unawaited(_refreshNotificationUnread());
@@ -406,6 +419,43 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _clearProtected();
     super.dispose();
+  }
+
+  bool get _momentSyncActive=>mounted &&
+    (WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed);
+
+  Future<void> _syncOwnMomentFriends() async {
+    if(!_momentSyncActive||_momentFriendSyncBusy||!OrbitM7Rollout.enabled)return;
+    _momentFriendSyncBusy=true;
+    try{
+      final owner=await _identity.currentLocalSocialOwner();
+      if(owner==null||!_momentSyncActive)return;
+      if(_momentSyncOwner!=owner){_momentSyncOwner=owner;_momentSyncAt=null;}
+      final now=DateTime.now();
+      if(_momentSyncAt!=null&&now.difference(_momentSyncAt!)<const Duration(seconds:25))return;
+      _momentSyncAt=now;
+      await _moments.syncAllFriends(owner:owner,active:()=>_momentSyncActive&&_momentSyncOwner==owner);
+    }on OrbitIdentityException catch(e){
+      if(e.statusCode==429)_momentSyncAt=DateTime.now().add(e.retryAfter??const Duration(minutes:1));
+    }catch(_){/* Retry on a future foreground tick; never widen access locally. */}
+    finally{_momentFriendSyncBusy=false;}
+  }
+
+  Future<void> _pollMomentRevision() async {
+    if(_momentRevisionBusy||!_momentSyncActive||!OrbitRealtimeRefresh.current(this))return;
+    _momentRevisionBusy=true;
+    try{
+      final owner=await _identity.currentLocalSocialOwner();
+      if(owner==null||owner!=_owner||!_momentSyncActive)return;
+      final token=await _moments.revisionToken();
+      if(!_momentSyncActive||!OrbitRealtimeRefresh.current(this)||owner!=_owner||
+          await _identity.currentLocalSocialOwner()!=owner)return;
+      if(_momentRevisionOwner!=owner||_momentRevision!=token){
+        _momentRevisionOwner=owner;_momentRevision=token;
+        await _reload();
+      }
+    }catch(_){/* Existing authorization checks and manual refresh remain. */}
+    finally{_momentRevisionBusy=false;}
   }
 
   bool _denied(Object e)=>e is OrbitIdentityException &&
@@ -441,6 +491,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
       }
       unawaited(OrbitProfileAvatarService.instance.syncOwn());
+      if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
       unawaited(_warmMessaging(owner));
       // Plans have independent authorization; do not wait for media decryption.
       unawaited(_refreshPlans());
