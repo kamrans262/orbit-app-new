@@ -6,7 +6,7 @@ import 'package:orbit_ui/core/popups/orbit_popup_modal.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('renders all eight More Menu actions from the reusable list', (
+  testWidgets('renders all nine More Menu actions from the reusable list', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
@@ -21,6 +21,7 @@ void main() {
     expect(find.text('Help Center'), findsOneWidget);
     expect(find.text('Terms of services'), findsOneWidget);
     expect(find.text('Privacy policy'), findsOneWidget);
+    expect(find.text('Backup & Restore'),findsOneWidget);
     expect(find.text('Delete Account'), findsOneWidget);
     expect(find.text('Log Out'), findsOneWidget);
     expect(tester.takeException(), isNull);

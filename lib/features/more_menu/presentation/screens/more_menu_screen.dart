@@ -7,6 +7,7 @@ import '../../../../core/navigation/app_fade_slide_page_route.dart';
 import '../../../../core/widgets/app_screen_header.dart';
 import '../widgets/more_menu_tile.dart';
 import 'more_menu_destination_screen.dart';
+import '../../../backup/presentation/orbit_backup_screen.dart';
 import '../../../help_center/presentation/screens/help_center_screen.dart'
     as help_center;
 import '../../../app_update/presentation/orbit_update_runtime.dart';
@@ -185,6 +186,11 @@ class MoreMenuScreen extends StatelessWidget {
         iconColor: const Color(0xFFF59E0B),
         iconBackgroundColor: const Color(0xFFFFF0C7),
         onTap: () => _handlePrivacy(context),
+      ),
+      _MoreMenuItemData(
+        id:'backup',title:'Backup & Restore',icon:Icons.backup_outlined,
+        iconColor:const Color(0xFF7C3AED),iconBackgroundColor:const Color(0xFFF2EAFE),
+        onTap:()=>_push(context,const OrbitBackupScreen()),
       ),
       _MoreMenuItemData(
         id: 'delete_account',

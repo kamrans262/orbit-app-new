@@ -376,6 +376,37 @@ class OrbitMessagingLocalVault {
     },conflictAlgorithm:ConflictAlgorithm.ignore).then((_){}));
   }
 
+  /// Snapshot only completed text messages for encrypted portable backups.
+  /// The caller must immediately seal the returned records; never write
+  /// them to a plaintext file. Pending sends and native keys are excluded.
+  Future<List<Map<String,dynamic>>> backupText(String owner) async {
+    await _sameOwner(owner);
+    if(!await File(await _path(owner)).exists())return [];
+    return _db(owner,(db)async{
+      final result=<Map<String,dynamic>>[];
+      var after=0,bytes=0;
+      while(true){
+        final rows=await db.rawQuery('SELECT rowid,message_id,blob_enc FROM history '
+            'WHERE rowid > ? ORDER BY rowid LIMIT 128',[after]);
+        if(rows.isEmpty)break;
+        for(final row in rows){
+          final data=Map<String,dynamic>.from(jsonDecode(await _unseal(owner,
+            row['message_id'] as String,row['blob_enc'] as String)) as Map);
+          if(data['kind']!='text'||(data['message_id'] as String).startsWith('local-'))continue;
+          final item=<String,dynamic>{'id':data['message_id'],'text':data['text']};
+          bytes+=utf8.encode(jsonEncode(item)).length;
+          if(result.length>=5000||bytes>8*1024*1024){
+            throw StateError('Text history exceeds this backup version’s size limit.');
+          }
+          result.add(item);
+        }
+        after=rows.last['rowid'] as int;
+        await _sameOwner(owner);
+      }
+      return result;
+    });
+  }
+
   /// Preserve complete local history independently of the server's bounded
   /// 30-day encrypted-envelope mailbox. Only the requested page of decrypted
   /// records is retained in memory. SQLite stores neither timestamps nor

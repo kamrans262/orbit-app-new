@@ -1,0 +1,27 @@
+name: Orbit backup focused verification
+on:
+  push:
+    branches: [feature/m19-billing-flutter-2026-11-24]
+    paths:
+      - 'lib/features/backup/**'
+      - 'lib/features/messaging/data/orbit_messaging_local_vault.dart'
+      - 'lib/features/more_menu/**'
+      - 'test/features/backup/**'
+      - '.github/workflows/orbit-backup-focused.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart analyze lib/features/backup lib/features/more_menu/presentation/screens/more_menu_screen.dart lib/features/messaging/data/orbit_messaging_local_vault.dart test/features/backup
+      - run: flutter test test/features/backup test/features/more_menu/presentation/more_menu_screen_test.dart
