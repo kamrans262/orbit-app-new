@@ -100,6 +100,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   HomeSectionStatus _plansStatus=HomeSectionStatus.loading,
       _circlesStatus=HomeSectionStatus.loading,_friendsStatus=HomeSectionStatus.loading,
       _momentsStatus=HomeSectionStatus.loading;
+  // Individual encrypted preview failures are local to Recent Moments.
+  bool _momentPreviewOnlyFailure=false;
   final Set<String> _queuedSections=<String>{};
   bool _emptyActionOpen=false;
   List<FavoritePersonData> _people=const [];
@@ -205,7 +207,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
         if(OrbitM7Rollout.enabled && OrbitRealtimeRefresh.current(this)){
           final realtime=OrbitRealtimeRuntime.instance;
-          if(!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
+          if(_momentPreviewOnlyFailure){
+            if(!_loading&&_momentSyncActive)unawaited(_reload(section:'moments'));
+          }else if(!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
             unawaited(_pollMomentRevision());
           }
         }
@@ -363,6 +367,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _upcomingPlans=const [];
     _planUnavailable=true;
     _plansStatus=_circlesStatus=_friendsStatus=_momentsStatus=HomeSectionStatus.loading;
+    _momentPreviewOnlyFailure=false;
     _queuedSections.clear();
     for(final person in _people){_evictAvatar(person.avatarBytes);}
     _people=const [];
@@ -650,13 +655,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       if(includes('moments')){
       final visible=<MomentData>[];
       var momentsVerified=!dashboardFailed && snapshot?.moments.state!=DashboardState.unavailable;
+      var momentFeedUnavailable=!momentsVerified;
       final authorized=<String,OrbitLiveMoment>{};
       final authors=<String,String>{};
       try {
         final canRead=_showMoments && OrbitM7Rollout.enabled &&
           (snapshot==null || snapshot.can('moments'));
         if(snapshot?.moments.state==DashboardState.unavailable||(_showMoments&&!canRead)){
-          partialUnavailable=true;momentsVerified=false;
+          partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
         }else if(canRead) {
           final allowed=snapshot==null ? null :
             {for(final m in snapshot.moments.items)m.id:m.revision};
@@ -667,12 +673,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             if(visible.length>=(snapshot==null?hints.dashboardMoments:3))break;
             if(moment.audienceKind!='everyone'&&allowed!=null && allowed[moment.id]!=moment.audienceRevision)continue;
             try {
-              if(!await _moments.remainsAuthorized(moment)){momentsVerified=false;partialUnavailable=true;continue;}
+              if(!await _moments.remainsAuthorized(moment)){momentsVerified=false;continue;}
               // M7 photo() chooses image thumbnail, video poster or voice waveform.
               final thumbnail=await _moments.photo(moment);
               if(!await _moments.remainsAuthorized(moment)) {
                 unawaited(MemoryImage(thumbnail).evict());
-                momentsVerified=false;partialUnavailable=true;continue;
+                momentsVerified=false;continue;
               }
               final supplied=moment.creatorDisplayName?.trim();
               final author=supplied!=null&&supplied.isNotEmpty?supplied:await _moments.name(moment.creatorId);
@@ -683,7 +689,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
               }
               if(!await _moments.remainsAuthorized(moment)){
                 _evictAvatar(avatar);unawaited(MemoryImage(thumbnail).evict());
-                momentsVerified=false;partialUnavailable=true;continue;
+                momentsVerified=false;continue;
               }
               final elapsed=DateTime.now().difference(moment.publishedAt);
               final time=elapsed.inMinutes<1 ? 'Just now' :
@@ -695,9 +701,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
               authorized[moment.id]=moment;
               authors[moment.id]=author;
             }catch(e){
-              // A media 404 is not necessarily an empty authorized feed.
+              // Preview failures are local; session expiry is not.
+              if(e is OrbitIdentityException&&e.statusCode==401)rethrow;
               if(e is! OrbitIdentityException||e.statusCode!=404||await _moments.remainsAuthorized(moment)){
-                momentsVerified=false;partialUnavailable=true;
+                momentsVerified=false;
                 debugPrint('[OrbitMomentSync] Home preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
               }
             }
@@ -705,7 +712,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
       }catch(e){
         if(_denied(e))rethrow;
-        partialUnavailable=true;momentsVerified=false;
+        partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
       }
       if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
         for(final data in visible){
@@ -717,6 +724,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
       setState((){
         _momentsStatus=momentsVerified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;
+        _momentPreviewOnlyFailure=!momentsVerified&&!momentFeedUnavailable;
         for(final item in _recent) {
           final bytes=item.encryptedImageBytes;
           if(bytes!=null)unawaited(MemoryImage(bytes).evict());
@@ -730,7 +738,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       if(mounted&&serial==_epoch&&_owner==owner)setState((){
         if(full||partialUnavailable)_notice=partialUnavailable?'Some Home sections could not be verified.':null;
         else if(_notice=='Some Home sections could not be verified.'&&
-            ![_circlesStatus,_friendsStatus,_momentsStatus].contains(HomeSectionStatus.unavailable))_notice=null;
+            ![_circlesStatus,_friendsStatus].contains(HomeSectionStatus.unavailable)&&
+            (_momentsStatus!=HomeSectionStatus.unavailable||_momentPreviewOnlyFailure))_notice=null;
       });
     }catch(e){
       if(mounted && serial==_epoch) {
@@ -739,7 +748,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           if(full||_denied(e)){_plansStatus=HomeSectionStatus.unavailable;_planUnavailable=true;}
           if(includes('circles')||_denied(e))_circlesStatus=HomeSectionStatus.unavailable;
           if(includes('friends')||_denied(e))_friendsStatus=HomeSectionStatus.unavailable;
-          if(includes('moments')||_denied(e))_momentsStatus=HomeSectionStatus.unavailable;
+          if(includes('moments')||_denied(e)){
+            _momentsStatus=HomeSectionStatus.unavailable;
+            _momentPreviewOnlyFailure=false;
+          }
           _notice=_denied(e) ?
             'Home access must be verified. Please sign in or retry.' :
             'Unable to verify Home. Reconnect and retry.';
@@ -1077,6 +1089,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     notificationUnreadCount:_notificationUnread,
     dashboardNotice:_notice,
     onDashboardRetry:()=>unawaited(_reload()),
+     onMomentsRetry:()=>unawaited(_reload(section:'moments')),
     plansStatus:_plansStatus,circlesStatus:_circlesStatus,friendsStatus:_friendsStatus,momentsStatus:_momentsStatus,
     onCreatePlan:()=>unawaited(_createFirstPlan()),onCreateCircle:()=>unawaited(_createFirstCircle()),
     onFindFriends:()=>unawaited(_findFirstFriend()),onCreateMoment:_createFirstMoment,
