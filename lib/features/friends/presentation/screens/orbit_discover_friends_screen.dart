@@ -51,6 +51,8 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
   final _gps=const OrbitLocationPermissionService();
   final _location=OrbitLocationRepository();
   List<NearbyPerson> _nearby=const [];
+  final Set<String> _nearbySending=<String>{};
+  final Set<String> _nearbySent=<String>{};
   bool _nearbyEnabled=false,_nearbyBusy=false,_nearbyLimited=false;
   int _nearbyGeneration=0;
   String? _nearbyMessage;
@@ -106,7 +108,7 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
   }
 
   Future<void> _loadNearby({bool userInitiated=false}) async {
-    if(!mounted||_nearbyBusy||_query.isNotEmpty||
+    if(!mounted||_nearbyBusy||_nearbySending.isNotEmpty||_query.isNotEmpty||
         (!_nearbyEnabled&&!userInitiated))return;
     final serial=++_nearbyGeneration;
     setState((){_nearbyBusy=true;_nearby=const [];_nearbyMessage=null;_nearbyLimited=false;});
@@ -153,6 +155,8 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
       final result=await _repo.nearby(latitude:position.latitude,longitude:position.longitude);
       if(!valid()||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       if(valid())setState((){
+        // A fresh server result can reintroduce a person after a request is cancelled.
+        _nearbySent.removeWhere((id)=>result.people.any((p)=>p.id==id));
         _nearby=result.people;_nearbyLimited=result.limited;
         _nearbyMessage=result.people.isEmpty
           ?(result.limited?'No matches in this limited search. Try again.':
@@ -231,10 +235,39 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
     }
   }
 
+  Future<void> _sendNearbyRequest(NearbyPerson nearby) async {
+    final id=nearby.id;
+    if(!mounted || id==null || id.isEmpty ||
+        _nearbySending.contains(id) || _nearbySent.contains(id))return;
+    setState(()=>_nearbySending.add(id));
+    try {
+      // The authenticated request endpoint rechecks current recipient
+      // permissions, blocks, pending requests and rate limits.
+      await _repo.sendRequest(id);
+      if(!mounted)return;
+      setState(()=>_nearbySent.add(id));
+      _notice('Friend request sent.');
+    } on OrbitIdentityException catch(e) {
+      if(!mounted)return;
+      final message=switch(e.statusCode){
+        404 || 403 => 'This person is not accepting friend requests or is unavailable.',
+        409 => 'A friendship or pending request already exists. Check Friend Requests.',
+        429 => 'Friend request limit reached. Please try again later.',
+        401 => 'Please sign in again to send a friend request.',
+        _ => 'Could not confirm the friend request. Check Friend Requests or retry.',
+      };
+      _notice(message);
+    } catch (_) {
+      if(mounted)_notice('Could not confirm the friend request. Check Friend Requests or retry.');
+    } finally {
+      if(mounted)setState(()=>_nearbySending.remove(id));
+    }
+  }
+
   List<NearbyPerson> get _verifiedNearbyPeople =>
       (_nearbyEnabled?_nearby:widget.nearbyPeople).where((person) =>
           person.id != null && person.id!.isNotEmpty &&
-          person.distance.trim().isNotEmpty).toList(growable: false);
+          !_nearbySent.contains(person.id) && person.distance.trim().isNotEmpty).toList(growable: false);
 
   Future<String?> _ask(String title, String hint) =>
       showOrbitPopupModal<String>(
@@ -482,7 +515,11 @@ class _OrbitDiscoverFriendsScreenState extends State<OrbitDiscoverFriendsScreen>
                     return NearbyPersonTile(
                       tileKey: Key('find_friends_nearby_person_${nearby.id}'),
                       person: nearby,
-                      onAdd: () => _openNearbyPerson(nearby),
+                      addButtonKey: Key('find_friends_nearby_add_${nearby.id}'),
+                      enabled: !_nearbySending.contains(nearby.id),
+                      sending: _nearbySending.contains(nearby.id),
+                      onPersonTap: () => _openNearbyPerson(nearby),
+                      onAdd: () => unawaited(_sendNearbyRequest(nearby)),
                     );
                   },
                   separatorBuilder: (context, index) => const Padding(

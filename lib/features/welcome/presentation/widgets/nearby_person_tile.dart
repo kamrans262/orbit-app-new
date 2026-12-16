@@ -13,6 +13,8 @@ class NearbyPersonTile extends StatelessWidget {
     this.imageKey,
     this.addButtonKey,
     this.enabled = true,
+    this.sending = false,
+    this.onPersonTap,
     super.key,
   });
 
@@ -28,6 +30,8 @@ class NearbyPersonTile extends StatelessWidget {
   final Key? imageKey;
   final Key? addButtonKey;
   final bool enabled;
+  final bool sending;
+  final VoidCallback? onPersonTap;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +62,10 @@ class NearbyPersonTile extends StatelessWidget {
           ),
           const SizedBox(width: imageToTextGap),
           Expanded(
-            child: Column(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onPersonTap,
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -98,13 +105,13 @@ class NearbyPersonTile extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
+            )),
           ),
           const SizedBox(width: 12),
           Semantics(
             button: true,
             enabled: enabled,
-            label: 'Add ${person.name}',
+            label: sending ? 'Sending request to ${person.name}' : 'Add ${person.name}',
             child: Material(
               key: addButtonKey,
               color: const Color(0xFF7C3AED),
@@ -113,9 +120,11 @@ class NearbyPersonTile extends StatelessWidget {
               child: InkWell(
                 onTap: enabled ? onAdd : null,
                 customBorder: const CircleBorder(),
-                child: const SizedBox.square(
+                child: SizedBox.square(
                   dimension: addButtonSize,
-                  child: Icon(Icons.add_rounded, size: 26, color: Colors.white),
+                  child: sending ? const Center(child: SizedBox.square(
+                    dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)))
+                    : const Icon(Icons.add_rounded, size: 26, color: Colors.white),
                 ),
               ),
             ),
