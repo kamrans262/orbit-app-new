@@ -96,12 +96,11 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
     WidgetsBinding.instance.addObserver(this);
     _index=widget.playlist.isEmpty?0:widget.initialIndex.clamp(0,widget.playlist.length-1);
     _revalidation=Timer.periodic(const Duration(seconds:20),(_){
-      if(!mounted || _loading ||
+      if(!mounted || _loading || _error!=null ||
           (WidgetsBinding.instance.lifecycleState==AppLifecycleState.paused ||
            WidgetsBinding.instance.lifecycleState==AppLifecycleState.inactive ||
            WidgetsBinding.instance.lifecycleState==AppLifecycleState.hidden) ||
           ModalRoute.of(context)?.isCurrent!=true)return;
-      if(_error!=null){unawaited(_retryAuthorizedMedia());return;}
       if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{
       unawaited(_checkAuthorization());
       }
@@ -229,14 +228,6 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
     if(widget.playlist.isEmpty||_commentsOpen)return;
     _move(tap.localPosition.dx<constraints.maxWidth/2?-1:1);
   }
-  Future<void> _retryAuthorizedMedia() async {
-    final epoch=_loadEpoch,current=_current;
-    if(await widget.repository.remainsAuthorized(current)&&mounted&&
-        epoch==_loadEpoch&&!_loading&&_error!=null&&ModalRoute.of(context)?.isCurrent==true){
-      await _load();
-    }
-  }
-
   Future<void> _load() async {
     final epoch=++_loadEpoch;
     if(!mounted)return;
@@ -299,8 +290,7 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       }else{
         unawaited(MemoryImage(photo).evict());
       }
-    }catch(e){
-      debugPrint('[OrbitMomentSync] Viewer unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
+    }catch(_){
       if(mounted && epoch==_loadEpoch)setState((){
         _forgetPhoto();
         _error='This encrypted Moment is unavailable or access has changed.';

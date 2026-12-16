@@ -205,7 +205,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
         if(OrbitM7Rollout.enabled && OrbitRealtimeRefresh.current(this)){
           final realtime=OrbitRealtimeRuntime.instance;
-          if(_momentsStatus==HomeSectionStatus.unavailable||!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
+          if(!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
             unawaited(_pollMomentRevision());
           }
         }
@@ -459,7 +459,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       final token=await _moments.revisionToken();
       if(!_momentSyncActive||!OrbitRealtimeRefresh.current(this)||owner!=_owner||
           await _identity.currentLocalSocialOwner()!=owner)return;
-      if(_momentRevisionOwner!=owner||_momentRevision!=token||_momentsStatus==HomeSectionStatus.unavailable){
+      if(_momentRevisionOwner!=owner||_momentRevision!=token){
         _momentRevisionOwner=owner;_momentRevision=token;
         await _reload(section:'moments');
       }
@@ -695,12 +695,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
               authorized[moment.id]=moment;
               authors[moment.id]=author;
             }catch(e){
-              // Metadata can be authorized while the new device has no wrap.
-              // A media 404 is not proof that the authorized rail is empty.
-              if(e is! OrbitIdentityException||e.statusCode!=404||await _moments.remainsAuthorized(moment)){
-                momentsVerified=false;partialUnavailable=true;
-                debugPrint('[OrbitMomentSync] Home preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
-              }
+              // A revoked/deleted Moment is absent, never replaced by a demo tile.
+              if(e is! OrbitIdentityException||e.statusCode!=404){momentsVerified=false;partialUnavailable=true;}
             }
           }
         }

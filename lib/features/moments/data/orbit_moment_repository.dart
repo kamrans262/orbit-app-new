@@ -1,6 +1,5 @@
 import '../../profile/data/orbit_profile_avatar_service.dart';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -993,7 +992,6 @@ class OrbitMomentRepository {
     final rows=pending['items'];
     if(rows is! List||rows.length>10)throw const FormatException('Invalid Moment friend sync tasks.');
     var added=0;
-    if(rows.isNotEmpty)debugPrint('[OrbitMomentSync] pending tasks: ${rows.length}');
     for(final row in rows){
       await guard();
       if(row is! Map || row['moment_id'] is! String || row['recipient_id'] is! String ||
@@ -1005,7 +1003,7 @@ class OrbitMomentRepository {
       try{
         final item=await authorizedMoment(id);
         await guard();
-        if(item.creatorId!=owner||!['accepted_friends','selected_friends'].contains(item.audienceKind)||
+        if(item.creatorId!=owner||item.audienceKind!='accepted_friends'||
             item.audienceRevision!=revision)continue;
         final derivative=switch(item.mediaKind){
           'video'=>'poster','audio'=>'waveform',_=>'thumbnail'
@@ -1023,14 +1021,12 @@ class OrbitMomentRepository {
           body:{'recipient_id':recipient,'revision':revision,'key_envelopes':envelopes});
         await guard();
         if(response['recipient_keys_confirmed']!=true)throw StateError('Moment keys not confirmed.');
-        if(response['added']==true){added++;debugPrint('[OrbitMomentSync] device keys repaired');}
+        if(response['added']==true)added++;
       }on OrbitIdentityException catch(e){
-        debugPrint('[OrbitMomentSync] repair HTTP ${e.statusCode}');
         if(e.statusCode==401||e.statusCode==429)rethrow;
         // A deleted Moment, changed audience, or revoked friendship is not
         // a grant. Continue other eligible tasks; the next poll revalidates.
-      }catch(e){
-        debugPrint('[OrbitMomentSync] repair failed: ${e.runtimeType}');
+      }catch(_){
         await guard();
       }finally{
         if(original!=null)original.key.fillRange(0,original.key.length,0);
