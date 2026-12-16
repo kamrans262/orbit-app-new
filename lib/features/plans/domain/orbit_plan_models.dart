@@ -18,17 +18,21 @@ class OrbitPlan {
     required this.status,required this.revision,required this.organizerId,
     required this.organizerName,required this.myRsvp,required this.canEdit,
     this.description='',this.endsAt,this.placeLabel,this.placeRef,
-    this.latitude,this.longitude,this.participants=const [],this.visibility='private'});
+    this.latitude,this.longitude,this.participants=const [],this.visibility='private',this.unscheduled=false});
   final String id,title,description,status,organizerId,organizerName,visibility;
   final String? myRsvp,placeLabel,placeRef;
   final DateTime startsAt;
   final DateTime? endsAt;
   final double? latitude,longitude;
   final int revision;
-  final bool canEdit;
+  final bool canEdit,unscheduled;
   final List<OrbitPlanPerson> participants;
 
-  bool get isUpcoming=>status=='scheduled' && startsAt.isAfter(DateTime.now());
+  bool get isUpcoming=>status=='scheduled' && (visibility=='public'
+    ?unscheduled || (endsAt??startsAt).isAfter(DateTime.now())
+    :startsAt.isAfter(DateTime.now()));
+  bool get isOngoing=>visibility=='public' && !unscheduled && endsAt!=null &&
+    !startsAt.isAfter(DateTime.now()) && isUpcoming;
   bool get canRespond=>isUpcoming && myRsvp!=null && myRsvp!='organizer'
     && myRsvp!='left';
 
@@ -52,6 +56,7 @@ class OrbitPlan {
       organizerId:organizer['id'] as String,
       organizerName:organizer['display_name'] as String? ?? 'Orbit member',
       myRsvp:j['my_rsvp'] as String?,canEdit:j['can_edit']==true,visibility:j['visibility']=='public'?'public':'private',
+      unscheduled:j['visibility']=='public' && j['unscheduled']==true,
       placeLabel:place['label'] as String?,placeRef:place['ref'] as String?,
       latitude:(place['latitude'] as num?)?.toDouble(),
       longitude:(place['longitude'] as num?)?.toDouble(),

@@ -46,6 +46,24 @@ class FakePlanIdentity extends OrbitIdentityClient {
 }
 
 void main(){
+  test('unscheduled public plans stay open with a past storage timestamp', () {
+    final p=OrbitPlan.fromJson({...record(),'visibility':'public','unscheduled':true,
+      'starts_at':'2000-01-01T00:00:00Z','ends_at':null,'status':'scheduled'});
+    expect(p.unscheduled,isTrue);
+    expect(p.isUpcoming,isTrue);
+    final closed=OrbitPlan.fromJson({...record(),'visibility':'public','unscheduled':true,
+      'starts_at':'2000-01-01T00:00:00Z','status':'cancelled'});
+    expect(closed.isUpcoming,isFalse);
+  });
+  test('scheduled public plans stay ongoing until their end', () {
+    final now=DateTime.now();
+    final p=OrbitPlan.fromJson({...record(),'visibility':'public',
+      'starts_at':now.subtract(const Duration(hours:1)).toIso8601String(),
+      'ends_at':now.add(const Duration(hours:1)).toIso8601String()});
+    expect(p.isUpcoming,isTrue);
+    expect(p.isOngoing,isTrue);
+  });
+
   testWidgets('Plans empty state centered and existing tab style', (tester)async{
     FlutterSecureStorage.setMockInitialValues({});
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

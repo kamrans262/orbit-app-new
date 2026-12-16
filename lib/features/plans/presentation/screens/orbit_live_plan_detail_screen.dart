@@ -164,12 +164,12 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(p.title,style:AppTypography.smallHeading),
                 const SizedBox(height:8),
-                Text(p.status=='cancelled'?'Cancelled':p.isUpcoming?'Upcoming':'Past',
+                Text(p.status=='cancelled'?'Cancelled':p.unscheduled?'Open':p.isOngoing?'Ongoing':p.isUpcoming?'Upcoming':'Past',
                   style:AppTypography.bodyMuted),
                 const SizedBox(height:12),
                 _info(Icons.person_outline,'Organized by',p.organizerName),
                 _info(Icons.schedule_outlined,'Date & time',
-                  MaterialLocalizations.of(context).formatMediumDate(p.startsAt)+
+                  p.unscheduled?'No schedule · Open until cancelled':MaterialLocalizations.of(context).formatMediumDate(p.startsAt)+
                   ' · '+MaterialLocalizations.of(context).formatTimeOfDay(
                     TimeOfDay.fromDateTime(p.startsAt))),
                 if(p.endsAt!=null)_info(Icons.event_available_outlined,'Ends',

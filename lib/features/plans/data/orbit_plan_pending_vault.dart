@@ -8,16 +8,18 @@ class OrbitPlanPendingDraft {
     required this.owner,required this.clientId,required this.title,
     required this.description,required this.placeLabel,required this.startsAt,
     required this.endsAt,required this.inviteeIds,required this.circleIds,
-    required this.savedAt,this.visibility='private',
+    required this.savedAt,this.visibility='private',this.unscheduled=false,
   });
   final String owner,clientId,title,description,placeLabel,visibility;
   final DateTime startsAt,savedAt;
+  final bool unscheduled;
   final DateTime? endsAt;
   final List<String> inviteeIds,circleIds;
   Map<String,dynamic> toJson()=>{
     'owner':owner,'client_id':clientId,'title':title,
     'description':description,'place_label':placeLabel,'visibility':visibility,
     'starts_at':startsAt.toUtc().toIso8601String(),
+    'unscheduled':unscheduled,
     'ends_at':endsAt?.toUtc().toIso8601String(),
     'invitee_ids':inviteeIds,'circle_ids':circleIds,
     'saved_at':savedAt.toUtc().toIso8601String(),
@@ -36,6 +38,7 @@ class OrbitPlanPendingDraft {
         inviteeIds:(data['invitee_ids'] as List).cast<String>(),
         circleIds:(data['circle_ids'] as List).cast<String>(),
         savedAt:saved,visibility:data['visibility']=='public'?'public':'private',
+        unscheduled:data['visibility']=='public' && data['unscheduled']==true,
       );
     }catch(_){return null;}
   }

@@ -43,7 +43,8 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
   int _friendsPage=1,_circlesPage=1;
   bool _hasMoreFriends=false,_hasMoreCircles=false,_paging=false;
   String _clientId=const Uuid().v4();
-  bool _public=false;
+  bool _public=false,_hasSchedule=false;
+  bool get _unscheduled=>_public && !_hasSchedule;
   String? _error,_owner;
   OrbitPlan? _original;
   late DateTime _start=DateTime.now().add(const Duration(days:1));
@@ -108,13 +109,14 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
           _title.text=plan.title;_description.text=plan.description;
           _location.text=plan.placeLabel??'';
           _start=plan.startsAt;_end=plan.endsAt;_public=plan.visibility=='public';
+          _hasSchedule=!plan.unscheduled;
         }
         if(pending!=null){
           _clientId=pending.clientId;_public=pending.visibility=='public';
           _title.text=pending.title;
           _description.text=pending.description;
           _location.text=pending.placeLabel;
-          _start=pending.startsAt;_end=pending.endsAt;
+          _start=pending.startsAt;_end=pending.endsAt;_hasSchedule=!pending.unscheduled;
           _selectedPeople..clear()..addAll(pending.inviteeIds);
           _selectedCircles..clear()..addAll(pending.circleIds);
           _frozen=true;
@@ -170,16 +172,17 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
 
   Future<void> _pickStart() async {
     final now=DateTime.now();
-    final initial=_start.isBefore(now)?now:_start;
+    final initial=_unscheduled || _start.isBefore(now)?now:_start;
     final date=await showDatePicker(context:context,
       initialDate:initial,firstDate:DateTime(now.year,now.month,now.day),
       lastDate:DateTime(now.year+5),builder:_pickerTheme);
     if(date==null||!mounted)return;
     final time=await showTimePicker(context:context,
-      initialTime:TimeOfDay.fromDateTime(_start),builder:_pickerTheme);
+      initialTime:TimeOfDay.fromDateTime(initial),builder:_pickerTheme);
     if(time==null||!mounted)return;
     setState((){
       _start=DateTime(date.year,date.month,date.day,time.hour,time.minute);
+      _hasSchedule=true;
       if(_end!=null && !_end!.isAfter(_start))_end=null;
     });
   }
@@ -212,7 +215,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
           Text(_public?'Public · Anyone can discover and join':'Private · Invited participants only',style:AppTypography.bodyMuted),
           if(_public)Text('Your title, description, schedule and meeting-place label will be visible to other Orbit users.',style:AppTypography.bodyMuted),
           const SizedBox(height:8),
-          Text(_label(_start),style:AppTypography.bodyMuted),
+          Text(_unscheduled?'No schedule · Open until cancelled':_label(_start),style:AppTypography.bodyMuted),
           if(_end!=null)Text('Ends '+_label(_end!),style:AppTypography.bodyMuted),
           if(_location.text.trim().isNotEmpty)
             Text(_location.text.trim(),style:AppTypography.bodyMuted),
@@ -232,7 +235,9 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
   Future<void> _submit() async {
     if(_saving||_loading||_owner==null)return;
     if(!_frozen && !(_form.currentState?.validate()??false))return;
-    if(!_frozen && (!_start.isAfter(DateTime.now())||
+    final ongoing=_original?.isOngoing==true && _start.isAtSameMomentAs(_original!.startsAt)
+        && _end!=null && _end!.isAfter(DateTime.now());
+    if(!_frozen && !_unscheduled && ((!_start.isAfter(DateTime.now()) && !ongoing)||
         (_end!=null && !_end!.isAfter(_start)))){
       setState(()=>_error='Choose a future start, and an end after the start.');
       return;
@@ -251,17 +256,17 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
           title:_title.text.trim(),description:_description.text.trim(),
           placeLabel:_location.text.trim(),startsAt:_start,endsAt:_end,
           inviteeIds:_selectedPeople.toList(),circleIds:_selectedCircles.toList(),
-          savedAt:DateTime.now().toUtc(),visibility:_public?'public':'private'));
+          savedAt:DateTime.now().toUtc(),visibility:_public?'public':'private',unscheduled:_unscheduled));
       }
       final plan=_editing
         ?await _repo.update(widget.planId!,revision:_original!.revision,
           title:_title.text,description:_description.text,
-          startsAt:_start,endsAt:_end,placeLabel:_location.text,
+          startsAt:_start,endsAt:_end,placeLabel:_location.text,unscheduled:_public?_unscheduled:null,
           inviteeIds:_selectedPeople.toList(),circleIds:_selectedCircles.toList())
         :await _repo.create(clientId:_clientId,title:_title.text,
           description:_description.text,startsAt:_start,endsAt:_end,
           placeLabel:_location.text,inviteeIds:_selectedPeople.toList(),
-          circleIds:_selectedCircles.toList(),visibility:_public?'public':'private');
+          circleIds:_selectedCircles.toList(),visibility:_public?'public':'private',unscheduled:_unscheduled);
       if(!mounted||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       if(!_editing)await _vault.clearIfMatches(owner,_clientId);
       if(mounted)Navigator.of(context).pop(plan.id);
@@ -341,7 +346,7 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
             child:ListView(children:[
               Text('Plan visibility',style:AppTypography.smallHeading),
               const SizedBox(height:8),
-              if(!_editing)AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,onChanged:(value)=>setState(()=>_public=value))
+              if(!_editing)AppTwoOptionSegmentedControl(firstLabel:'Public',secondLabel:'Private',firstSelected:_public,onChanged:(value)=>setState((){_public=value;if(_unscheduled)_end=null;}))
               else Text(_public?'Public':'Private',style:AppTypography.body),
               const SizedBox(height:8),
               Text(_public?'Anyone can discover and join. Use a public meeting place.':'Only invited or approved participants can access this Plan.',style:AppTypography.bodyMuted),
@@ -353,11 +358,12 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
                   enabled:!_saving&&!_frozen)),
               _selectionSurface(ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),
                 leading:const Icon(Icons.event_outlined,color:AppColors.primaryEnd),
-                title:Text('Starts',style:AppTypography.bodyMuted),
-                subtitle:Text(_label(_start),style:AppTypography.body),
-                trailing:const Icon(Icons.chevron_right_rounded),
+                title:Text(_public?'Starts (optional)':'Starts',style:AppTypography.bodyMuted),
+                subtitle:Text(_unscheduled?'Not set · Open until cancelled':_label(_start),style:AppTypography.body),
+                trailing:_public&&!_unscheduled?IconButton(icon:const Icon(Icons.close_rounded),
+                  onPressed:()=>setState((){_hasSchedule=false;_end=null;})):const Icon(Icons.chevron_right_rounded),
                 onTap:()=>unawaited(_pickStart()))),
-              _selectionSurface(ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),
+              if(!_unscheduled)_selectionSurface(ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:16),
                 leading:const Icon(Icons.event_available_outlined,
                     color:AppColors.primaryEnd),
                 title:Text('Ends (optional)',style:AppTypography.bodyMuted),

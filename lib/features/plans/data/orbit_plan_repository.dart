@@ -131,10 +131,11 @@ class OrbitPlanRepository {
   Future<OrbitPlan> create({required String clientId,required String title,
     required DateTime startsAt,DateTime? endsAt,String description='',
     String? placeLabel,List<String> inviteeIds=const [],
-    List<String> circleIds=const [],String visibility='private'}) async=>OrbitPlan.fromJson(
+    List<String> circleIds=const [],String visibility='private',bool unscheduled=false}) async=>OrbitPlan.fromJson(
     await _data('POST','/plans',body:{
       'client_id':clientId,'title':title.trim(),if(visibility=='public')'visibility':'public',
-      'starts_at':startsAt.toUtc().toIso8601String(),
+      if(visibility=='public' && unscheduled)'unscheduled':true,
+      if(!unscheduled)'starts_at':startsAt.toUtc().toIso8601String(),
       if(endsAt!=null)'ends_at':endsAt.toUtc().toIso8601String(),
       'description':description.trim(),
       if(placeLabel!=null && placeLabel.trim().isNotEmpty)
@@ -144,12 +145,13 @@ class OrbitPlanRepository {
 
   Future<OrbitPlan> update(String id,{required int revision,String? title,
     String? description,DateTime? startsAt,DateTime? endsAt,
-    String? placeLabel,List<String>? inviteeIds,List<String>? circleIds}) async=>
+    String? placeLabel,List<String>? inviteeIds,List<String>? circleIds,bool? unscheduled}) async=>
     OrbitPlan.fromJson(await _data('PATCH','/plans/'+Uri.encodeComponent(id),body:{
       'revision':revision,
       if(title!=null)'title':title.trim(),
       if(description!=null)'description':description.trim(),
-      if(startsAt!=null)'starts_at':startsAt.toUtc().toIso8601String(),
+      if(unscheduled!=null)'unscheduled':unscheduled,
+      if(startsAt!=null && unscheduled!=true)'starts_at':startsAt.toUtc().toIso8601String(),
       'ends_at':endsAt?.toUtc().toIso8601String(),
       if(placeLabel!=null)'place_label':placeLabel.trim(),
       if(inviteeIds!=null)'invitee_ids':inviteeIds,

@@ -126,10 +126,11 @@ WidgetsBinding.instance.addObserver(this);unawaited(_load());}
     if(mounted)unawaited(_load(pull:true));
   }
   String _schedule(OrbitPlan p) {
+    if(p.unscheduled)return 'No schedule · Open until cancelled';
     final d=p.startsAt.toLocal();
     final date=MaterialLocalizations.of(context).formatMediumDate(d);
     final time=MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(d));
-    return '$date · $time';
+    return '${p.isOngoing?'Ongoing · ':''}$date · $time';
   }
   @override
   Widget build(BuildContext context)=>Scaffold(

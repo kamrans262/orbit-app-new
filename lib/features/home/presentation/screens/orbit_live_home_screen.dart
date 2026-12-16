@@ -764,9 +764,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         final start=plan.startsAt.toLocal();
         return UpcomingPlanData(
           id:plan.id,title:plan.title,
-          schedule:(public?'Public · ':'')+MaterialLocalizations.of(context).formatMediumDate(start)+
+          schedule:(public?'Public · ':'')+(plan.unscheduled?'No schedule · Open':
+            (plan.isOngoing?'Ongoing · ':'')+MaterialLocalizations.of(context).formatMediumDate(start)+
             ' · '+MaterialLocalizations.of(context).formatTimeOfDay(
-              TimeOfDay.fromDateTime(start)),
+              TimeOfDay.fromDateTime(start))),
           location:plan.placeLabel,participants:plan.participants.map((p)=>ParticipantData(id:p.id,name:p.name,imagePath:'',lookupAvatar:true)).toList());
       }).toList(growable:false);
       setState((){_upcomingPlans=items.take(5).toList();_publicPlanIds=public?plans.map((p)=>p.id).toSet():{};_planUnavailable=false;});
