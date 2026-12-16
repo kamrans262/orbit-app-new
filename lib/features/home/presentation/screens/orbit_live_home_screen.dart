@@ -655,8 +655,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       try {
         final canRead=_showMoments && OrbitM7Rollout.enabled &&
           (snapshot==null || snapshot.can('moments'));
-        if(snapshot?.moments.state==DashboardState.unavailable){
-          partialUnavailable=true;
+        if(snapshot?.moments.state==DashboardState.unavailable||(_showMoments&&!canRead)){
+          partialUnavailable=true;momentsVerified=false;
         }else if(canRead) {
           final allowed=snapshot==null ? null :
             {for(final m in snapshot.moments.items)m.id:m.revision};
@@ -1039,7 +1039,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     var created=false;
     try{
       await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>
-        OrbitLiveCreateCircleScreen(repository:_circles,onCreated:(_){created=true;})));
+        OrbitLiveCreateCircleScreen(repository:_circles,onCreated:(_){created=true;},
+          onDetailClosed:(){
+            // The create route is replaced by the Circle detail route. Recheck
+            // after detail closes as well, in case the new Circle was removed.
+            if(mounted&&_owner==owner)unawaited(_reload(section:'circles'));
+          })));
       if(created&&mounted&&_owner==owner&&await _identity.currentLocalSocialOwner()==owner)await _reload(section:'circles');
     }finally{_emptyActionOpen=false;}
   }

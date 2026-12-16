@@ -111,7 +111,7 @@ void main(){
       update=setState;
       return emptyActionHome(populated:populated,open:(kind) async {
         final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(routeContext)=>
-          Scaffold(body:Column(children:[
+          Scaffold(appBar:AppBar(),body:Column(children:[
             Text('Existing $kind workflow'),
             TextButton(onPressed:()=>Navigator.of(routeContext).pop(true),child:const Text('Complete')),
           ]))));

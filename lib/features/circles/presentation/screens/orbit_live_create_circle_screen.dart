@@ -6,9 +6,10 @@ import '../../data/orbit_circle_repository.dart';
 import 'orbit_live_circle_detail_screen.dart';
 
 class OrbitLiveCreateCircleScreen extends StatefulWidget {
-  const OrbitLiveCreateCircleScreen({super.key,this.repository,this.onCreated});
+  const OrbitLiveCreateCircleScreen({super.key,this.repository,this.onCreated,this.onDetailClosed});
   final OrbitCircleRepository? repository;
   final ValueChanged<OrbitCircle>? onCreated;
+  final VoidCallback? onDetailClosed;
   @override
   State<OrbitLiveCreateCircleScreen> createState()=>_OrbitLiveCreateCircleScreenState();
 }
@@ -46,10 +47,11 @@ class _OrbitLiveCreateCircleScreenState extends State<OrbitLiveCreateCircleScree
     onNext:(){
       final circle=_created;
       if(circle==null)return;
+      final onDetailClosed=widget.onDetailClosed;
       Navigator.of(context).pushReplacement<void,void>(
         AppFadeSlidePageRoute<void>(builder:(_)=>
           OrbitLiveCircleDetailScreen(circleId:circle.id,repository:_repo)),
-      );
+      ).then((_)=>onDetailClosed?.call());
     },
   );
 }
