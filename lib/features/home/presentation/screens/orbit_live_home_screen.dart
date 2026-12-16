@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -78,6 +79,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   List<UpcomingPlanData> _upcomingPlans=const [];
   bool _planUnavailable=true;
   List<FavoritePersonData> _people=const [];
+  List<FavoritePersonData> _projectedPeople=const [];
   List<HomeCircleSummaryData> _circleCards=const [];
   final Map<String,OrbitPerson> _peopleById={};
   final Map<String,OrbitLiveMoment> _byId={};
@@ -245,9 +247,20 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _presenceCircles.clear();
   }
 
+  bool _samePeople(List<FavoritePersonData> a,List<FavoritePersonData> b) {
+    if(a.length!=b.length)return false;
+    for(var i=0;i<a.length;i++){
+      final x=a[i],y=b[i];
+      if(x.id!=y.id||x.name!=y.name||x.status!=y.status||
+          x.imagePath!=y.imagePath||x.isFavorite!=y.isFavorite||
+          x.isOnline!=y.isOnline)return false;
+    }
+    return true;
+  }
+
   List<FavoritePersonData> get _peopleWithPresence {
     if (!OrbitPresenceRollout.enabled) return _people;
-    return _people.map((person) {
+    final projected=_people.map((person) {
       final state=OrbitPresenceRuntime.instance
           .memberInCircles(_presenceCircles,person.id);
       return FavoritePersonData(id:person.id,name:person.name,
@@ -255,6 +268,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         status:state?.labelAt(DateTime.now()) ?? person.status,
         isOnline:state?.state=='active_now' ? true : null);
     }).toList(growable:false);
+    if(!_samePeople(_projectedPeople,projected))_projectedPeople=projected;
+    return _projectedPeople;
   }
 
   void _clearProtected(){
@@ -274,6 +289,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _upcomingPlans=const [];
     _planUnavailable=true;
     _people=const [];
+    _projectedPeople=const [];
     _circleCards=const [];
     _showCircles=false;
     _peopleById.clear();
@@ -426,13 +442,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           snapshot.people.items.map((p)=>p.id).toSet();
         final items=page.items.where((p)=>allowed==null||allowed.contains(p.id))
           .take(12).toList(growable:false);
-        if(mounted&&serial==_epoch&&_owner==owner)setState((){
-          _people=items.map((p)=>FavoritePersonData(id:p.id,name:p.name,
+        if(mounted&&serial==_epoch&&_owner==owner){
+          final next=items.map((p)=>FavoritePersonData(id:p.id,name:p.name,
             status:'Friend',imagePath:'',isOnline:null)).toList(growable:false);
           _peopleById
             ..clear()
             ..addEntries(items.map((p)=>MapEntry(p.id,p)));
-        });
+          if(!_samePeople(_people,next))setState(()=>_people=next);
+        }
       }catch(e){
         if(_denied(e))rethrow;
         partialUnavailable=true;
@@ -489,17 +506,45 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
         return;
       }
-      setState((){
-        for(final item in _recent) {
-          final bytes=item.encryptedImageBytes;
-          if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+      // All candidates have completed the existing authorization and
+      // media retrieval checks. Preserve identical image providers so a
+      // successful background refresh does not restart their decode.
+      final previous={for(final item in _recent)item.id:item};
+      final stable=visible.map((item){
+        final old=previous[item.id];
+        final oldMoment=_byId[item.id],newMoment=authorized[item.id];
+        if(old==null||oldMoment==null||newMoment==null||
+            oldMoment.contextId!=newMoment.contextId||
+            oldMoment.mediaId!=newMoment.mediaId||
+            oldMoment.audienceRevision!=newMoment.audienceRevision||
+            oldMoment.publishVersion!=newMoment.publishVersion||
+            !listEquals(old.encryptedImageBytes,item.encryptedImageBytes)){
+          return item;
         }
-        _recent=visible;
-        _byId..clear()..addAll(authorized);
-        _authors..clear()..addAll(authors);
-        _notice=partialUnavailable
+        if(old.name==item.name&&old.timeLabel==item.timeLabel&&
+            old.mediaKind==item.mediaKind)return old;
+        return MomentData(id:item.id,name:item.name,timeLabel:item.timeLabel,
+          imagePath:item.imagePath,mediaKind:item.mediaKind,
+          encryptedImageBytes:old.encryptedImageBytes,
+          senderAvatarPath:item.senderAvatarPath,isSenderOnline:item.isSenderOnline);
+      }).toList(growable:false);
+      for(final item in _recent){
+        final bytes=item.encryptedImageBytes;
+        if(bytes!=null&&!stable.any((next)=>
+            identical(next.encryptedImageBytes,bytes))){
+          unawaited(MemoryImage(bytes).evict());
+        }
+      }
+      _byId..clear()..addAll(authorized);
+      _authors..clear()..addAll(authors);
+      final notice=partialUnavailable
           ? 'Some Home sections could not be verified. Retry.' : null;
-      });
+      if(!listEquals(_recent,stable)||_notice!=notice){
+        setState((){
+          _recent=stable;
+          _notice=notice;
+        });
+      }
     }catch(e){
       if(mounted && serial==_epoch) {
         setState((){
