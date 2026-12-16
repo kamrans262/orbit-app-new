@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_typography.dart';
+import '../../../advertising/presentation/orbit_ad_image_contrast.dart';
 import '../../domain/models/home_models.dart';
 import 'home_media_image.dart';
 
@@ -9,20 +10,62 @@ abstract final class PromoBannerKeys {
   static const title = Key('promo_banner_title');
 }
 
-class PromoBannerCard extends StatelessWidget {
+class PromoBannerCard extends StatefulWidget {
   const PromoBannerCard({required this.data, required this.onTap, super.key});
 
   final PromoBannerData data;
   final VoidCallback onTap;
 
   @override
+  State<PromoBannerCard> createState() => _PromoBannerCardState();
+}
+
+class _PromoBannerCardState extends State<PromoBannerCard> {
+  Future<OrbitAdImageContrast>? _contrast;
+
+  @override
+  void initState() {
+    super.initState();
+    _analyzeImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant PromoBannerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.data.imageBytes, widget.data.imageBytes)) {
+      _analyzeImage();
+    }
+  }
+
+  void _analyzeImage() {
+    final bytes = widget.data.imageBytes;
+    _contrast = bytes == null || bytes.isEmpty
+        ? null
+        : OrbitAdImageContrast.analyze(bytes);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final analysis = _contrast;
+    if (analysis == null) return _buildBanner(null);
+    return FutureBuilder<OrbitAdImageContrast>(
+      future: analysis,
+      builder: (context, snapshot) => _buildBanner(
+        snapshot.connectionState == ConnectionState.done
+            ? snapshot.data ?? OrbitAdImageContrast.pending
+            : OrbitAdImageContrast.pending,
+      ),
+    );
+  }
+
+  Widget _buildBanner(OrbitAdImageContrast? contrast) {
+    final data = widget.data;
     return Material(
       color: const Color(0xFFF4F0FF),
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Stack(
           children: <Widget>[
             Positioned.fill(
@@ -34,6 +77,36 @@ class PromoBannerCard extends StatelessWidget {
                 fallback: const ColoredBox(color: Color(0xFFF4F0FF)),
               ),
             ),
+            if (contrast != null && contrast.scrimOpacity > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Keep contrast across the full text column, then fade
+                      // towards the existing 32px CTA and right-hand image.
+                      final width = constraints.maxWidth;
+                      final textStop = width > 0
+                          ? ((width - 60) / width).clamp(0.0, 1.0).toDouble()
+                          : 1.0;
+                      final shade = contrast.scrim.withValues(
+                        alpha: contrast.scrimOpacity,
+                      );
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: <Color>[
+                              shade,
+                              shade,
+                              contrast.scrim.withValues(alpha: 0),
+                            ],
+                            stops: <double>[0, textStop, 1],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: ConstrainedBox(
@@ -45,14 +118,14 @@ class PromoBannerCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Text(
+                          Text(
                             'Sponsored',
                             key: PromoBannerKeys.logo,
                             style: TextStyle(
                               fontFamily: AppTypography.fontFamily,
                               fontSize: 12,
                               fontWeight: FontWeight.w400,
-                              color: Color(0xFF818A9D),
+                              color: contrast?.foreground ?? const Color(0xFF818A9D),
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -61,7 +134,7 @@ class PromoBannerCard extends StatelessWidget {
                             key: PromoBannerKeys.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: AppTypography.fontFamily,
                               fontFamilyFallback: const <String>[
                                 'Noto Color Emoji',
@@ -71,7 +144,7 @@ class PromoBannerCard extends StatelessWidget {
                               fontSize: 16,
                               height: 1.2,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF0F1724),
+                              color: contrast?.foreground ?? const Color(0xFF0F1724),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -79,7 +152,7 @@ class PromoBannerCard extends StatelessWidget {
                             data.subtitle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: AppTypography.fontFamily,
                               fontFamilyFallback: const <String>[
                                 'Noto Color Emoji',
@@ -89,7 +162,7 @@ class PromoBannerCard extends StatelessWidget {
                               fontSize: 12,
                               height: 1.2,
                               fontWeight: FontWeight.w500,
-                              color: Color(0xFF4A4A6A),
+                              color: contrast?.foreground ?? const Color(0xFF4A4A6A),
                             ),
                           ),
                         ],
