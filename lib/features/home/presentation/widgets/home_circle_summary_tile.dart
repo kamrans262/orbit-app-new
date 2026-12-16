@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/app_circular_icon_button.dart';
+
 import '../../../more_menu/presentation/widgets/more_menu_tile.dart';
 import '../../domain/models/home_models.dart';
 import 'home_media_image.dart';
@@ -40,7 +42,16 @@ class HomeCircleSummaryTile extends StatelessWidget {
           fallback: HomeAvatar(imagePath: '', name: data.name, size: 42),
         ),
       ),
-      trailingWidget: data.role=='visitor'?const Text('Join',style:TextStyle(color:Color(0xFF7C3AED),fontWeight:FontWeight.w600)):IconButton(
+      trailingWidget: data.role=='visitor'?AppCircularIconButton(
+        key:ValueKey('home_join_circle_${data.id}'),
+        onPressed:onTap,
+        icon:Icons.add_rounded,
+        size:36,
+        iconSize:26,
+        iconColor:Colors.white,
+        backgroundColor:const Color(0xFF7C3AED),
+        semanticLabel:'Join ${data.name}',
+      ):IconButton(
         tooltip: data.isFavorite?'Remove from favorites':'Add to favorites',
         onPressed:onFavoritePressed,
         icon:Icon(data.isFavorite?Icons.favorite_rounded:Icons.favorite_border_rounded,

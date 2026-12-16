@@ -84,6 +84,26 @@ const _emptyKeys=<String,Key>{
 };
 
 void main(){
+  testWidgets('Public Circle uses existing rounded plus and preserves row join action', (tester) async {
+    var joins=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:HomeCircleSummaryTile(
+      data:const HomeCircleSummaryData(id:'public1',name:'Public Circle',memberCount:2,role:'visitor'),
+      onTap:()=>joins++,
+    ))));
+    final plus=find.byKey(const ValueKey('home_join_circle_public1'));
+    expect(plus,findsOneWidget);
+    final button=tester.widget<AppCircularIconButton>(plus);
+    expect(button.icon,Icons.add_rounded);
+    expect(button.size,36);
+    expect(button.backgroundColor,const Color(0xFF7C3AED));
+    expect(button.semanticLabel,'Join Public Circle');
+    expect(find.text('Join'),findsNothing);
+    await tester.tap(plus);
+    expect(joins,1);
+    await tester.tap(find.text('Public Circle'));
+    expect(joins,2);
+  });
+
   testWidgets('Verified empty sections show compact gradient actions and no See all', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,1600));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
