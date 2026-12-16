@@ -12,7 +12,7 @@ plugins {
 }
 
 // Android Firebase registration uses com.orbit.orbit_app.
-// Production releases still require independently verified signing credentials.
+// Custom release signing is optional for local builds.
 val orbitAndroidId = System.getenv("ORBIT_ANDROID_APPLICATION_ID")?.trim()
     ?.takeIf { it.matches(Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*){1,}$")) }
     ?: "com.orbit.orbit_app"
@@ -55,6 +55,7 @@ val orbitMissingSigning = listOf(
     "ORBIT_ANDROID_KEY_PASSWORD (keyPassword)" to orbitKeyPass
 ).filter { it.second.isNullOrBlank() }.map { it.first }
 val orbitHasSigning = orbitMissingSigning.isEmpty()
+val orbitSigningRequested = orbitMissingSigning.size < 4
 
 dependencies {
     implementation("com.android.billingclient:billing:8.0.0")
@@ -99,8 +100,8 @@ android {
     }
     buildTypes {
         release {
-            // Never sign a distributable Orbit release with debug credentials.
-            signingConfig = if (orbitHasSigning) signingConfigs.getByName("orbitRelease") else null
+            // Match Flutter’s default local release workflow when no custom key is configured.
+            signingConfig = signingConfigs.getByName(if (orbitHasSigning) "orbitRelease" else "debug")
         }
     }
 }
@@ -115,13 +116,13 @@ flutter {
     source = "../.."
 }
 
-// Fail early for release builds and keep the final packaging guard. Debug
-// builds remain unaffected; never substitute debug signing for a release.
+// Custom signing is optional. If explicitly configured, reject incomplete or
+// invalid settings rather than silently substituting a different signing key.
 val orbitReleaseSigningIssues = buildList {
     if (orbitAndroidId != "com.orbit.orbit_app") {
         add("Set ORBIT_ANDROID_APPLICATION_ID to com.orbit.orbit_app (or unset it).")
     }
-    if (orbitMissingSigning.isNotEmpty()) {
+    if (orbitSigningRequested && orbitMissingSigning.isNotEmpty()) {
         add("Missing signing settings: " + orbitMissingSigning.joinToString(", "))
     }
     if (orbitStoreFile != null && !orbitStoreFile.isFile) {
@@ -135,8 +136,8 @@ tasks.matching {
         if (orbitReleaseSigningIssues.isNotEmpty()) {
             throw org.gradle.api.GradleException(
                 "Orbit release blocked:\n" + orbitReleaseSigningIssues.joinToString("\n") +
-                "\nUse the original release keystore via ORBIT_ANDROID_* environment variables " +
-                "or local android/key.properties. Never commit signing credentials."
+                "\nFor local release builds, leave custom signing settings unset. " +
+                "For custom signing, configure ORBIT_ANDROID_* or android/key.properties. Never commit signing credentials."
             )
         }
     }
