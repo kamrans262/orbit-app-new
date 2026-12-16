@@ -89,6 +89,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   String? _notice;
   bool _showCircles=false,_loading=false;
   Timer? _revalidation;
+  bool _checkingVisibleAccess=false;
   bool _refreshingPing=false;
   final Set<String> _shownPings=<String>{};
   StreamSubscription<void>? _pushEvents;
@@ -108,7 +109,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       OrbitPresenceRuntime.instance.addListener(_presenceChanged);
     }
     _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
-      if(mounted)unawaited(_reload());
+      if(mounted)unawaited(_revalidateVisibleAccess());
     });
     if(OrbitM7Rollout.enabled) {
       unawaited(OrbitMomentPushRuntime.instance.configure());
@@ -135,7 +136,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       if(mounted && !_loading &&
           WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent==true) {
-        unawaited(_reload());
+        // Never reload Home or download thumbnails on a timer.
+        unawaited(_revalidateVisibleAccess());
         unawaited(_refreshPings());
         unawaited(_refreshSos());
         unawaited(_refreshNotificationUnread());
@@ -344,6 +346,109 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   bool _denied(Object e)=>e is OrbitIdentityException &&
     (e.statusCode==401 || e.statusCode==403 || e.statusCode==409);
+
+  // Background access checks may remove invalid cards, but never insert new
+  // cards, rebuild an unchanged list or fetch/decrypt media. New content is
+  // loaded by the user's pull-to-refresh (or an initial/session-resume load).
+  Future<void> _revalidateVisibleAccess() async {
+    if(!mounted||_loading||_checkingVisibleAccess||
+        WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
+    _checkingVisibleAccess=true;
+    final serial=_epoch, owner=_owner;
+    bool current()=>mounted&&!_loading&&serial==_epoch&&owner==_owner;
+    try{
+      final localOwner=await _identity.currentLocalSocialOwner();
+      if(!current())return;
+      if(localOwner==null||localOwner!=owner){
+        setState((){
+          _clearProtected(); _owner=''; _name='';
+        });
+        _dropHomePresence();
+        return;
+      }
+      if(_people.isEmpty&&_recent.isEmpty&&_circleCards.isEmpty)return;
+
+      OrbitDashboardSnapshot? snapshot;
+      if(OrbitM8Rollout.enabled){
+        try{snapshot=await _dashboard.summary();}
+        on OrbitIdentityException catch(e){
+          if(e.statusCode!=404)rethrow;
+        }
+      }
+      if(!current())return;
+
+      final validPeople=<String>{};
+      final validCircles=<String>{};
+      final validMoments=<String>{};
+      if(_people.isNotEmpty){
+        try{
+          final page=await _social.friends();
+          final allowed=snapshot?.people.items.map((p)=>p.id).toSet();
+          validPeople.addAll(page.items.where((p)=>
+            allowed==null||allowed.contains(p.id)).map((p)=>p.id));
+        }catch(e){if(_denied(e))rethrow;}
+      }
+      if(!current())return;
+      if(_circleCards.isNotEmpty){
+        try{
+          if(snapshot!=null){
+            validCircles.addAll(snapshot.circles.items.map((c)=>c.id));
+          }else{
+            final page=await _circles.list();
+            validCircles.addAll(page.items.map((c)=>c.id));
+          }
+        }catch(e){if(_denied(e))rethrow;}
+      }
+      if(!current())return;
+      if(OrbitM7Rollout.enabled&&(snapshot==null||snapshot.can('moments'))){
+        final allowed=snapshot==null?null:
+          {for(final m in snapshot.moments.items)m.id:m.revision};
+        for(final item in _recent){
+          if(!current())return;
+          final moment=_byId[item.id];
+          if(moment==null||(allowed!=null&&
+              allowed[moment.id]!=moment.audienceRevision))continue;
+          if(await _moments.remainsAuthorized(moment))validMoments.add(item.id);
+        }
+      }
+      if(!current())return;
+      final nextPeople=_people.where((p)=>validPeople.contains(p.id)).toList();
+      final nextCircles=_circleCards.where((c)=>validCircles.contains(c.id)).toList();
+      final nextMoments=_recent.where((m)=>validMoments.contains(m.id)).toList();
+      final circlesChanged=nextCircles.length!=_circleCards.length;
+      if(nextPeople.length!=_people.length||circlesChanged||
+          nextMoments.length!=_recent.length){
+        setState((){
+          for(final item in _recent){
+            if(!validMoments.contains(item.id)){
+              final bytes=item.encryptedImageBytes;
+              if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+            }
+          }
+          _people=nextPeople;
+          _peopleById.removeWhere((id,_)=>!validPeople.contains(id));
+          _circleCards=nextCircles;
+          _recent=nextMoments;
+          _byId.removeWhere((id,_)=>!validMoments.contains(id));
+          _authors.removeWhere((id,_)=>!validMoments.contains(id));
+        });
+        if(circlesChanged)_syncPresenceCircles();
+      }
+    }catch(e){
+      // Keep the existing fail-closed policy for private content.
+      if(current()){
+        setState((){
+          _clearProtected();
+          if(_denied(e)){_owner='';_name='';}
+          _notice='Unable to verify Home. Pull to refresh.';
+        });
+        _dropHomePresence();
+        if(_denied(e)){
+          try{await _identity.clearDashboardSafeShell();}catch(_){}
+        }
+      }
+    }finally{_checkingVisibleAccess=false;}
+  }
 
   Future<void> _reload() async {
     if(_loading)return;
@@ -702,15 +807,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(moment==null||!mounted)return;
     try{
       if(!await _moments.remainsAuthorized(moment)){
-        if(mounted)unawaited(_reload());
+        if(mounted)unawaited(_revalidateVisibleAccess());
         return;
       }
-    }catch(_){if(mounted)unawaited(_reload());return;}
+    }catch(_){if(mounted)unawaited(_revalidateVisibleAccess());return;}
     if(!mounted)return;
     await Navigator.of(context).push<void>(MaterialPageRoute(
       builder:(_)=>OrbitLiveMomentViewer(moment:moment,
         repository:_moments,author:_authors[data.id]??'Orbit member')));
-    if(mounted)unawaited(_reload());
+    if(mounted)unawaited(_revalidateVisibleAccess());
   }
 
   Future<void> _refreshNotificationUnread() async {
@@ -755,6 +860,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     notificationUnreadCount:_notificationUnread,
     dashboardNotice:_notice,
     onDashboardRetry:()=>unawaited(_reload()),
+    onRefresh:_reload,
     showCircleSection:_showCircles,circleSummaries:_circleCards,
     onCirclePressed:(c) => Navigator.of(context).push<void>(MaterialPageRoute(
       builder:(_)=>OrbitLiveCircleDetailScreen(circleId:c.id))),
