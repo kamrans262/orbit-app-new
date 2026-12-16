@@ -79,10 +79,13 @@ class _OrbitBackupScreenState extends State<OrbitBackupScreen>{
     await _run(()async{
       final payload=_payload,challenge=_challenge;
       if(payload==null||challenge==null)return;
+      // A mistyped OTP should not force a new email. Only consume the
+      // UI challenge after successful server verification.
+      final ticket=await _service.verifyOtp(payload,challenge,_code.text);
       try{
-        final result=await _service.restore(payload,challenge,_code.text);
+        final result=await _service.restore(payload,ticket);
         if(mounted)setState((){_payload?.clear();_payload=null;_challenge=null;
-          _notice='Processed ${result.messages} eligible text messages and ${result.keys} media keys. ${result.skipped} records could not be restored. Reopen chats and refresh Moments.';});
+          _notice='Restored ${result.messages} new text messages and ${result.keys} media keys. ${result.skipped} records could not be restored. Reopen chats and refresh Moments.';});
       }finally{_code.clear();if(mounted)setState(()=>_challenge=null);}
     });
   }

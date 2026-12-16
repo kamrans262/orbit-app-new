@@ -81,13 +81,17 @@ class OrbitBackupService {
       'source_device_id':payload['source_device_id'],'email':email.trim()});
     return data['challenge_id'] as String;
   }
+  Future<String> verifyOtp(Map<String,dynamic> payload,String challenge,String code)async{
+    await _guard(payload['owner'] as String);
+    final verified=await _request('POST','/verify',body:{'challenge_id':challenge,'code':code.trim()});
+    return verified['restore_ticket'] as String;
+  }
   Future<({int messages,int keys,int skipped})> restore(Map<String,dynamic> payload,
-      String challenge,String code)async{
+      String ticket)async{
     final owner=payload['owner'] as String;
     await _guard(owner);
     final device=await _identity.trustedMediaDevice();
-    final verified=await _request('POST','/verify',body:{'challenge_id':challenge,'code':code.trim()});
-    final auth=<String,Object?>{'backup_id':payload['backup_id'],'restore_ticket':verified['restore_ticket']};
+    final auth=<String,Object?>{'backup_id':payload['backup_id'],'restore_ticket':ticket};
     var messages=0,keys=0,skipped=0;
     final rawMessages=payload['messages'] as List;
     final byId=<String,String>{};
@@ -106,10 +110,10 @@ class OrbitBackupService {
         final row=Map<String,dynamic>.from(raw as Map),id=row['id'] as String;
         if(!batch.contains(id))throw const FormatException('Unexpected message receipt.');
         await _guard(owner);
-        await _vault.saveDecrypted(OrbitLocalDecryptedMessage(id:id,conversationId:row['conversation_id'] as String,
+        final inserted=await _vault.restoreBackupText(owner,OrbitLocalDecryptedMessage(id:id,conversationId:row['conversation_id'] as String,
           senderId:row['sender_id'] as String,kind:'text',text:byId[id]!,
           createdAt:DateTime.parse(row['created_at'] as String)));
-        messages++;
+        if(inserted)messages++;
       }
       skipped+=batch.length-items.length;
     }

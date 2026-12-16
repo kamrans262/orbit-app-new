@@ -407,6 +407,31 @@ class OrbitMessagingLocalVault {
     });
   }
 
+  /// Restore only into the explicitly authenticated backup owner. No native
+  /// delivery receipt, ratchet state or existing message row is imported.
+  Future<bool> restoreBackupText(String owner,OrbitLocalDecryptedMessage message) async {
+    await _sameOwner(owner);
+    if(message.kind!='text'||message.envelopeId!=null||message.id.startsWith('local-')){
+      throw const FormatException('Invalid backup message.');
+    }
+    final index=await _index(owner,message.id);
+    final conversationIndex=await _index(owner,message.conversationId);
+    final encrypted=await _seal(owner,index,jsonEncode({
+      'message_id':message.id,'conversation_id':message.conversationId,
+      'sender_id':message.senderId,'kind':'text','text':message.text,
+      'created_at':message.createdAt.toUtc().toIso8601String(),
+    }));
+    return _db(owner,(db)=>db.transaction((txn)async{
+      await _sameOwner(owner);
+      final exists=await txn.query('history',columns:['message_id'],
+        where:'message_id = ?',whereArgs:[index],limit:1);
+      if(exists.isNotEmpty)return false;
+      await txn.insert('history',{'message_id':index,'conversation_id':conversationIndex,
+        'sender_id':'sealed','kind':'sealed','blob_enc':encrypted,'created_at':0});
+      return true;
+    }));
+  }
+
   /// Preserve complete local history independently of the server's bounded
   /// 30-day encrypted-envelope mailbox. Only the requested page of decrypted
   /// records is retained in memory. SQLite stores neither timestamps nor
