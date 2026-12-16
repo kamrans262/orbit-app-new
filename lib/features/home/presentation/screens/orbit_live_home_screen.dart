@@ -102,6 +102,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       _momentsStatus=HomeSectionStatus.loading;
   // Individual encrypted preview failures are local to Recent Moments.
   bool _momentPreviewOnlyFailure=false;
+  // Negative cache is account-scoped, memory-only and reset by a full
+  // manual/initial load. Changed media or audience revisions get a new key.
+  final _missingMomentPreviews=<(String,String,String,int,int,String)>{};
   final Set<String> _queuedSections=<String>{};
   bool _emptyActionOpen=false;
   List<FavoritePersonData> _people=const [];
@@ -371,6 +374,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _planUnavailable=true;
     _plansStatus=_circlesStatus=_friendsStatus=_momentsStatus=HomeSectionStatus.loading;
     _momentPreviewOnlyFailure=false;
+    _missingMomentPreviews.clear();
     _queuedSections.clear();
     for(final person in _people){_evictAvatar(person.avatarBytes);}
     _people=const [];
@@ -589,6 +593,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(_loading){if(section==null){_reloadQueued=true;}else{_queuedSections.add(section);}return;}
     _loading=true;
     final full=section==null;
+    if(full)_missingMomentPreviews.clear();
     bool includes(String name)=>full||section==name;
     final serial=full?++_epoch:_epoch;
     try {
@@ -783,21 +788,42 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             if(moment.audienceKind!='everyone'&&allowed!=null && allowed[moment.id]!=moment.audienceRevision)continue;
             try {
               if(!await _moments.remainsAuthorized(moment)){momentsVerified=false;continue;}
-              // M7 photo() chooses image thumbnail, video poster or voice waveform.
-              final thumbnail=await _moments.photo(moment);
+              // A missing preview is not a missing Moment. Keep its authorized
+              // card with the existing image fallback, and do not request the
+              // same absent resource again on a section-only reload.
+              final previewKey=(moment.id,moment.contextId,moment.mediaId,
+                moment.publishVersion,moment.audienceRevision,moment.mediaKind);
+              Uint8List? thumbnail;
+              if(!_missingMomentPreviews.contains(previewKey)){
+                try{
+                  thumbnail=await _moments.photo(moment);
+                }on OrbitIdentityException catch(e){
+                  if(e.statusCode!=404)rethrow;
+                  if(!mounted||serial!=_epoch||_owner!=owner)return;
+                  _missingMomentPreviews.add(previewKey);
+                }
+              }
+              if(thumbnail==null)momentsVerified=false;
               if(!await _moments.remainsAuthorized(moment)) {
-                unawaited(MemoryImage(thumbnail).evict());
+                _evictAvatar(thumbnail);
                 momentsVerified=false;continue;
               }
               final supplied=moment.creatorDisplayName?.trim();
-              final author=supplied!=null&&supplied.isNotEmpty?supplied:await _moments.name(moment.creatorId);
+              var author=supplied!=null&&supplied.isNotEmpty?supplied:'Orbit member';
+              if(supplied==null||supplied.isEmpty){
+                try{author=await _moments.name(moment.creatorId);}
+                on OrbitIdentityException catch(e){
+                  if(e.statusCode!=404)rethrow;
+                  // Optional profile preview must not discard the Moment.
+                }
+              }
               Uint8List? avatar;
               final avatarId=moment.creatorAvatarMediaId;
               if(avatarId!=null&&avatarId.isNotEmpty){
                 try{avatar=await _moments.authorAvatar(avatarId);}catch(_){}
               }
               if(!await _moments.remainsAuthorized(moment)){
-                _evictAvatar(avatar);unawaited(MemoryImage(thumbnail).evict());
+                _evictAvatar(avatar);_evictAvatar(thumbnail);
                 momentsVerified=false;continue;
               }
               final elapsed=DateTime.now().difference(moment.publishedAt);
