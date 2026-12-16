@@ -86,7 +86,6 @@ class HomeScreen extends StatefulWidget {
     this.onCreateMoment,
     this.dashboardNotice,
     this.onDashboardRetry,
-    this.onMomentsRetry,
     this.onRefresh,
     this.managedTabs=false,
     this.onSeeAllPlansPressed,
@@ -247,7 +246,6 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onCreatePlan,onCreateCircle,onFindFriends,onCreateMoment;
   final String? dashboardNotice;
   final VoidCallback? onDashboardRetry;
-  final VoidCallback? onMomentsRetry;
   final VoidCallback? onSeeAllPlansPressed;
   final VoidCallback? onSeeAllFriendsPressed;
   final VoidCallback? onSeeAllMomentsPressed;
@@ -544,7 +542,10 @@ class _HomeScreenState extends State<HomeScreen> {
           child: SizedBox(height: HomeScreen._sectionGap),
         ),
         ],
-        if(widget.showMomentsSection) ...<Widget>[
+        // Keep Home clean: omit an unavailable rail with no verified previews.
+        // Verified empty feeds still show the normal first-Moment action.
+        if(widget.showMomentsSection &&
+            (widget.momentsStatus!=HomeSectionStatus.unavailable || widget.recentMoments.isNotEmpty)) ...<Widget>[
         SliverPadding(
           padding: const EdgeInsets.symmetric(
             horizontal: HomeScreen._horizontalPadding,
@@ -560,11 +561,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: SizedBox(height: HomeScreen._sectionGap),
         ),
         SliverToBoxAdapter(child: _buildMoments()),
-        if(widget.momentsStatus==HomeSectionStatus.unavailable)
-          SliverPadding(
-            padding:const EdgeInsets.symmetric(horizontal:HomeScreen._horizontalPadding),
-            sliver:SliverToBoxAdapter(child:_buildMomentsRetry()),
-          ),
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 20)),
       ],
@@ -981,13 +977,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildMomentsRetry()=>_HomeEmptyState(
-    'Some Moments are temporarily unavailable.',
-    action:widget.onMomentsRetry==null?null:'Retry Moments',
-    onAction:widget.onMomentsRetry,actionKey:const Key('home_retry_moments'),
-    actionPrefix:'',
-  );
-
   Widget _buildMoments() {
     if (widget.recentMoments.isEmpty) {
       if(widget.momentsStatus==HomeSectionStatus.unavailable)return const SizedBox.shrink();
@@ -1093,13 +1082,12 @@ class _HomeSectionHeading extends StatelessWidget {
 }
 
 class _HomeEmptyState extends StatelessWidget {
-  const _HomeEmptyState(this.message,{this.action,this.onAction,this.actionKey,this.actionPrefix='+ '});
+  const _HomeEmptyState(this.message,{this.action,this.onAction,this.actionKey});
 
   final String message;
   final String? action;
   final VoidCallback? onAction;
   final Key? actionKey;
-  final String actionPrefix;
 
   @override
   Widget build(BuildContext context) {
@@ -1136,7 +1124,7 @@ class _HomeEmptyState extends StatelessWidget {
             minimumSize:const Size(0,44),
             padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
             tapTargetSize:MaterialTapTargetSize.shrinkWrap),
-          child:AppGradientActionLabel(actionPrefix+action!,textAlign:TextAlign.center,
+          child:AppGradientActionLabel('+ '+action!,textAlign:TextAlign.center,
             style:const TextStyle(fontFamily:AppTypography.fontFamily,fontSize:13,fontWeight:FontWeight.w500)))),
       ]),
     );

@@ -1089,7 +1089,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     notificationUnreadCount:_notificationUnread,
     dashboardNotice:_notice,
     onDashboardRetry:()=>unawaited(_reload()),
-     onMomentsRetry:()=>unawaited(_reload(section:'moments')),
     plansStatus:_plansStatus,circlesStatus:_circlesStatus,friendsStatus:_friendsStatus,momentsStatus:_momentsStatus,
     onCreatePlan:()=>unawaited(_createFirstPlan()),onCreateCircle:()=>unawaited(_createFirstCircle()),
     onFindFriends:()=>unawaited(_findFirstFriend()),onCreateMoment:_createFirstMoment,

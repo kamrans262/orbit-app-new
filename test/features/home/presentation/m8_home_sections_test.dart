@@ -58,11 +58,10 @@ Widget buildHome({
 // route return/cancel and content transitions without network or native hardware.
 Widget emptyActionHome({required void Function(String) open,
     Set<String> populated=const {},HomeSectionStatus status=HomeSectionStatus.ready,
-    HomeSectionStatus? momentStatus,VoidCallback? onMomentsRetry}) {
+    HomeSectionStatus? momentStatus}) {
   return HomeScreen(greetingName:'Orbit member',showCircleSection:true,
     peopleSectionTitle:'Friends',quickActions:const [],promoBanner:null,
     plansStatus:status,circlesStatus:status,friendsStatus:status,momentsStatus:momentStatus??status,
-    onMomentsRetry:onMomentsRetry,
     upcomingPlans:populated.contains('plan')?const [
       UpcomingPlanData(id:'p1',title:'Test Plan',schedule:'Tomorrow',participants:[])]:const [],
     circleSummaries:populated.contains('circle')?const [
@@ -183,31 +182,31 @@ void main(){
     expect(tester.takeException(),isNull);
   });
 
-  testWidgets('Moment preview failure offers only scoped retry and retains healthy sections', (tester) async {
+  testWidgets('Unavailable Moment previews remain silent and retain healthy sections', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,1600));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
-    var retries=0;
     for(final populated in [<String>{'plan','circle','friend'},<String>{'plan','circle','friend','moment'}]){
       await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:(_){},
-        populated:populated,momentStatus:HomeSectionStatus.unavailable,
-        onMomentsRetry:()=>retries++)));
+        populated:populated,momentStatus:HomeSectionStatus.unavailable)));
       await tester.pumpAndSettle();
       expect(find.text('Test Plan'),findsOneWidget);
       expect(find.text('Test Circle'),findsOneWidget);
       expect(find.text('Test Friend'),findsOneWidget);
-      expect(find.text('Some Moments are temporarily unavailable.'),findsOneWidget);
+      expect(find.text('Some Moments are temporarily unavailable.'),findsNothing);
+      expect(find.text('Retry Moments'),findsNothing);
+      expect(find.text('Recent Moments'),populated.contains('moment')?findsOneWidget:findsNothing);
       expect(find.text('No recent moments yet.'),findsNothing);
       expect(find.byKey(_emptyKeys['moment']!),findsNothing);
       expect(find.text('Some Home sections could not be verified.'),findsNothing);
       expect(find.byKey(const ValueKey<String>('moment_m1')),populated.contains('moment')?findsOneWidget:findsNothing);
-      final retry=find.byKey(const Key('home_retry_moments'));
-      await tester.ensureVisible(retry);await tester.tap(retry);await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home_retry_moments')),findsNothing);
     }
-    expect(retries,2);
     await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:(_){},
-      populated:const {'plan','circle','friend','moment'},onMomentsRetry:()=>retries++)));
+      populated:const {'plan','circle','friend','moment'})));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('home_retry_moments')),findsNothing);
+    expect(find.text('Recent Moments'),findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('moment_m1')),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
 
