@@ -78,7 +78,7 @@ class MomentStoryAvatar extends StatelessWidget {
               )),
             ),
             if(data.isUnseen&&!data.isAddStory)Positioned(
-              right:0,bottom:0,
+              right:6,bottom:0,
               child:Semantics(label:'Unseen private Moment',child:Container(
                 width:12,height:12,
                 decoration:BoxDecoration(
