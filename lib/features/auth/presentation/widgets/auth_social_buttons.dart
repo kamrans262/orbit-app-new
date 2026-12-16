@@ -8,6 +8,7 @@ class AuthSocialButtons extends StatelessWidget {
     required this.onGooglePressed,
     this.appleKey,
     this.googleKey,
+    this.googleBusy=false,
     super.key,
   });
 
@@ -15,6 +16,7 @@ class AuthSocialButtons extends StatelessWidget {
   final VoidCallback onGooglePressed;
   final Key? appleKey;
   final Key? googleKey;
+  final bool googleBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -23,8 +25,10 @@ class AuthSocialButtons extends StatelessWidget {
         final stackVertically = constraints.maxWidth < 260;
         final google = AppSocialButton(
           key: googleKey,
-          label: 'Google',
-          icon: const GoogleGMark(size: 20),
+          label: googleBusy?'Signing in...':'Google',
+          icon: googleBusy?const SizedBox.square(dimension:18,
+            child:CircularProgressIndicator(strokeWidth:2)):
+            const GoogleGMark(size: 20),
           onPressed: onGooglePressed,
         );
 

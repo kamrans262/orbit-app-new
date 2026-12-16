@@ -162,6 +162,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             AuthSocialButtons(
               appleKey: SignUpKeys.appleButton,
               googleKey: SignUpKeys.googleButton,
+              googleBusy: _googleSubmitting,
               onApplePressed: widget.onAppleSignUp,
               onGooglePressed: _submitGoogle,
             ),

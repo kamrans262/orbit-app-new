@@ -21,11 +21,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(LoginKeys.googleButton));
     await tester.pump();
+    expect(find.text('Signing in...'),findsOneWidget);
+    expect(find.byType(CircularProgressIndicator),findsOneWidget);
     await tester.tap(find.byKey(LoginKeys.googleButton),warnIfMissed:false);
     await tester.tap(find.byKey(LoginKeys.loginButton),warnIfMissed:false);
     await tester.pump();
     expect(google,1);expect(standard,0);
     pending.complete();await tester.pumpAndSettle();
+    expect(find.text('Signing in...'),findsNothing);
+    expect(find.text('Google'),findsOneWidget);
     await tester.tap(find.byKey(LoginKeys.loginButton));await tester.pump();
     expect(standard,1);
   });

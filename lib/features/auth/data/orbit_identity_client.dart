@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -270,15 +271,19 @@ class OrbitIdentityClient {
   }
 
   Future<void> exchangeGoogleToken(String token) async {
+    final timer=Stopwatch()..start();
     final result=await _send('POST','/auth/google',body:<String,Object?>{
       'id_token':token,
       'device_public_id':await installationId,
       'platform':Platform.isIOS?'ios':'android',
       'device_name':Platform.isIOS?'My iPhone':'My Android',
     });
+    debugPrint('[OrbitGoogleTiming] laravel_google_exchange: ${timer.elapsedMilliseconds} ms');
+    timer.reset();
     final data=Map<String,dynamic>.from(result['data'] as Map);
     abandonStandardSignup();
     await _storeTokens(data);
+    debugPrint('[OrbitGoogleTiming] secure_session_storage: ${timer.elapsedMilliseconds} ms');
     if(data['profile_required']==true){
       _pendingSignupName=data['profile_name'] is String?data['profile_name'] as String:'';
     }
@@ -390,12 +395,21 @@ class OrbitIdentityClient {
 
   /// Validate the server session, including trust and registration state, at boot.
   /// An expired or revoked token cannot take the user to the authenticated home.
-  Future<OrbitRestoreState> restoreSession() async {
+  Future<OrbitRestoreState> restoreSession() => _verifySession(rotate:true);
+
+  /// Call only after a successful Google exchange. /me still authenticates
+  /// the new access token and enforces registration, approval and deletion.
+  /// Normal startup and reconnect continue to rotate the refresh token.
+  Future<OrbitRestoreState> verifyFreshGoogleSession() => _verifySession(rotate:false);
+
+  Future<OrbitRestoreState> _verifySession({required bool rotate}) async {
     try {
       final token = await _storage.read(key: _refreshKey);
       if (token == null || token.isEmpty) return OrbitRestoreState.signedOut;
-      await refresh();
+      if(rotate || _access==null)await refresh();
+      final timer=Stopwatch()..start();
       _restoreGoogleProfile(await currentUser());
+      if(!rotate)debugPrint('[OrbitGoogleTiming] verified_profile: ${timer.elapsedMilliseconds} ms');
       return OrbitRestoreState.authenticated;
     } on OrbitIdentityException catch (error) {
       if (error.statusCode == 403) {

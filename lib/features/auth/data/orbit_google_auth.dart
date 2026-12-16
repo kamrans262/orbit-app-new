@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -20,6 +21,11 @@ abstract final class OrbitGoogleAuth {
     }
     _busy=true;
     FirebaseAuth? auth;
+    final timer=Stopwatch()..start();
+    void mark(String stage){
+      debugPrint('[OrbitGoogleTiming] $stage: ${timer.elapsedMilliseconds} ms');
+      timer.reset();
+    }
     try{
       final app=Firebase.apps.where((a)=>a.name=='[DEFAULT]').firstOrNull
         ??await Firebase.initializeApp();
@@ -32,19 +38,27 @@ abstract final class OrbitGoogleAuth {
       final google=GoogleSignIn.instance;
       await (_initialization??=google.initialize(
         clientId:Platform.isIOS?_iosClientId:null,serverClientId:_webClientId));
+      mark('initialize');
       await auth.signOut();
       await google.signOut();
+      mark('pre_sign_out');
       final account=await google.authenticate();
+      mark('account_picker_including_user_selection');
       final googleToken=account.authentication.idToken;
       if(googleToken==null||googleToken.isEmpty){
         throw OrbitIdentityException('Google did not return an identity proof.');
       }
       final result=await auth.signInWithCredential(GoogleAuthProvider.credential(idToken:googleToken));
-      final token=await result.user?.getIdToken(true);
+      mark('firebase_credential');
+      // This is a newly authenticated, isolated Firebase session. Its ID token
+      // is already fresh; the backend still verifies auth_time and replay.
+      final token=await result.user?.getIdToken();
+      mark('firebase_id_token');
       if(token==null||token.isEmpty){
         throw OrbitIdentityException('Firebase could not verify your Google account.');
       }
       await exchange(token);
+      mark('orbit_exchange_and_secure_storage');
       return true;
     } on GoogleSignInException catch(e){
       if(e.code==GoogleSignInExceptionCode.canceled)return false;
@@ -54,8 +68,10 @@ abstract final class OrbitGoogleAuth {
     } on FirebaseException{
       throw OrbitIdentityException('Firebase is not configured for this app build.');
     } finally{
+      mark('before_provider_cleanup');
       if(auth!=null){try{await auth.signOut();}catch(_){}}
       if(_initialization!=null){try{await GoogleSignIn.instance.signOut();}catch(_){}}
+      mark('provider_cleanup');
       _busy=false;
     }
   }

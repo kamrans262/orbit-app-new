@@ -155,6 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
             AuthSocialButtons(
               appleKey: LoginKeys.appleButton,
               googleKey: LoginKeys.googleButton,
+              googleBusy: _googleSubmitting,
               onApplePressed: widget.onAppleLogin,
               onGooglePressed: _submitGoogle,
             ),

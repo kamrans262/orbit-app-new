@@ -110,7 +110,7 @@ class _OrbitAppState extends State<OrbitApp> {
         await identity.exchangeGoogleToken(token);
       });
       if(!completed||!context.mounted)return;
-      final state=await identity.restoreSession();
+      final state=await identity.verifyFreshGoogleSession();
       if(!context.mounted)return;
       if(state==OrbitRestoreState.signedOut){
         throw OrbitIdentityException('Unable to confirm this session. Please try again.');
@@ -122,7 +122,10 @@ class _OrbitAppState extends State<OrbitApp> {
         OrbitRestoreState.offlineProfile=>AppRoutes.offlineProfile,
         OrbitRestoreState.signedOut=>AppRoutes.login,
       };
-      Navigator.of(context).pushNamedAndRemoveUntil(route,(_)=>false);
+      // The just-completed /me request passed the same protected Home gate.
+      // Reuse the private verified-entry marker rather than rotate again.
+      Navigator.of(context).pushNamedAndRemoveUntil(route,(_)=>false,
+        arguments:route==AppRoutes.home?const _VerifiedStartupHome():null);
     } on OrbitIdentityException catch(e){
       if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
     } catch(_){
