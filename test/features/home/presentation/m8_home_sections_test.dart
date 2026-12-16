@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orbit_ui/core/widgets/app_gradient_action_label.dart';
 import 'package:orbit_ui/features/home/domain/models/home_models.dart';
 import 'package:orbit_ui/core/widgets/app_circular_icon_button.dart';
 import 'package:orbit_ui/app/theme/app_colors.dart';
@@ -53,7 +54,106 @@ Widget buildHome({
   ),
 );
 
+// A stateful route harness exercises the real Home presentation's callbacks,
+// route return/cancel and content transitions without network or native hardware.
+Widget emptyActionHome({required void Function(String) open,
+    Set<String> populated=const {},HomeSectionStatus status=HomeSectionStatus.ready}) {
+  return HomeScreen(greetingName:'Orbit member',showCircleSection:true,
+    peopleSectionTitle:'Friends',quickActions:const [],promoBanner:null,
+    plansStatus:status,circlesStatus:status,friendsStatus:status,momentsStatus:status,
+    upcomingPlans:populated.contains('plan')?const [
+      UpcomingPlanData(id:'p1',title:'Test Plan',schedule:'Tomorrow',participants:[])]:const [],
+    circleSummaries:populated.contains('circle')?const [
+      HomeCircleSummaryData(id:'c1',name:'Test Circle',memberCount:1,role:'owner')]:const [],
+    favoritePeople:populated.contains('friend')?const [
+      FavoritePersonData(id:'f1',name:'Test Friend',status:'Friend',imagePath:'')]:const [],
+    recentMoments:populated.contains('moment')?const [
+      MomentData(id:'m1',name:'Test Moment',timeLabel:'Just now',imagePath:'')]:const [],
+    onCreatePlan:()=>open('plan'),onCreateCircle:()=>open('circle'),
+    onFindFriends:()=>open('friend'),onCreateMoment:()=>open('moment'),
+    onSeeAllCirclesPressed:(){},onSeeAllFriendsPressed:(){},
+    onSeeAllPlansPressed:(){},onSeeAllMomentsPressed:(){},
+    onNotificationPressed:(){},onQuickActionPressed:(_){},onPlanPressed:(_){},
+    onPromoPressed:(){},onFavoritePersonPressed:(_){},onFavoriteToggle:(_){},
+    onMomentPressed:(_){},onTabSelected:(_){},onAddPressed:(){});
+}
+
+const _emptyKeys=<String,Key>{
+  'plan':Key('home_create_first_plan'),'circle':Key('home_create_first_circle'),
+  'friend':Key('home_find_first_friend'),'moment':Key('home_create_first_moment'),
+};
+
 void main(){
+  testWidgets('Verified empty sections show compact gradient actions and no See all', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,1600));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final calls=<String>[];
+    await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:calls.add)));
+    await tester.pumpAndSettle();
+    expect(find.text('See all'),findsNothing);
+    for(final entry in _emptyKeys.entries){
+      final action=find.byKey(entry.value);
+      expect(action,findsOneWidget);
+      expect(find.descendant(of:action,matching:find.byType(AppGradientActionLabel)),findsOneWidget);
+      expect(find.descendant(of:action,matching:find.byType(ShaderMask)),findsOneWidget);
+      await tester.tap(action);await tester.pumpAndSettle();
+    }
+    expect(calls,_emptyKeys.keys.toList());
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Successful route return replaces only its empty action, cancellation preserves it, removal restores it', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,1600));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final populated=<String>{};
+    late StateSetter update;
+    await tester.pumpWidget(MaterialApp(home:StatefulBuilder(builder:(context,setState){
+      update=setState;
+      return emptyActionHome(populated:populated,open:(kind) async {
+        final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(routeContext)=>
+          Scaffold(body:Column(children:[
+            Text('Existing $kind workflow'),
+            TextButton(onPressed:()=>Navigator.of(routeContext).pop(true),child:const Text('Complete')),
+          ]))));
+        if(result==true&&context.mounted)setState(()=>populated.add(kind));
+      });
+    })));
+    await tester.pumpAndSettle();
+    for(final entry in _emptyKeys.entries){
+      await tester.tap(find.byKey(entry.value));await tester.pumpAndSettle();
+      expect(find.text('Existing ${entry.key} workflow'),findsOneWidget);
+      await tester.pageBack();await tester.pumpAndSettle();
+      expect(find.byKey(entry.value),findsOneWidget);
+      await tester.tap(find.byKey(entry.value));await tester.pumpAndSettle();
+      await tester.tap(find.text('Complete'));await tester.pumpAndSettle();
+      expect(find.byKey(entry.value),findsNothing);
+      expect(find.text('See all'),findsNWidgets(populated.length));
+      for(final other in _emptyKeys.entries.where((e)=>!populated.contains(e.key))){
+        expect(find.byKey(other.value),findsOneWidget);
+      }
+    }
+    update(()=>populated.clear());await tester.pumpAndSettle();
+    expect(find.text('See all'),findsNothing);
+    for(final key in _emptyKeys.values){expect(find.byKey(key),findsOneWidget);}
+    expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('Loading and failed reads never offer first-item creation as verified empty', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390,1600));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    for(final status in [HomeSectionStatus.loading,HomeSectionStatus.unavailable]){
+      await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:(_){},status:status)));
+      await tester.pump();
+      for(final key in _emptyKeys.values){expect(find.byKey(key),findsNothing);}
+      expect(find.text('No upcoming plans yet.'),findsNothing);
+      expect(find.text('No active Circles available.'),findsNothing);
+      expect(find.text('No friends yet.'),findsNothing);
+      expect(find.text('No recent moments yet.'),findsNothing);
+      expect(find.text('See all'),findsNothing);
+    }
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('M24 hidden sections do not render headings or cards', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,1600));
     addTearDown(()=>tester.binding.setSurfaceSize(null));

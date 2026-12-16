@@ -39,6 +39,8 @@ abstract final class HomeKeys {
   static const bottomNavigation = Key('home_bottom_navigation');
 }
 
+enum HomeSectionStatus { loading, ready, unavailable }
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     required this.greetingName,
@@ -74,6 +76,14 @@ class HomeScreen extends StatefulWidget {
     this.planSectionTitle='Next Up',
     this.momentsSectionTitle='Recent Moments',
     this.planUnavailable = false,
+    this.plansStatus=HomeSectionStatus.ready,
+    this.circlesStatus=HomeSectionStatus.ready,
+    this.friendsStatus=HomeSectionStatus.ready,
+    this.momentsStatus=HomeSectionStatus.ready,
+    this.onCreatePlan,
+    this.onCreateCircle,
+    this.onFindFriends,
+    this.onCreateMoment,
     this.dashboardNotice,
     this.onDashboardRetry,
     this.onRefresh,
@@ -232,6 +242,8 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onSeeAllCirclesPressed;
   final bool showCircleSection,showPeopleSection,showMomentsSection,planUnavailable;
   final String peopleSectionTitle,circleSectionTitle,planSectionTitle,momentsSectionTitle;
+  final HomeSectionStatus plansStatus,circlesStatus,friendsStatus,momentsStatus;
+  final VoidCallback? onCreatePlan,onCreateCircle,onFindFriends,onCreateMoment;
   final String? dashboardNotice;
   final VoidCallback? onDashboardRetry;
   final VoidCallback? onSeeAllPlansPressed;
@@ -397,10 +409,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openMomentCamera() {
+    final handler=widget.onCreateMoment;
+    if(handler!=null){handler();return;}
     OrbitMomentCameraLauncher.openLive(context);
   }
 
   void _openFindFriends() {
+    final handler=widget.onFindFriends;
+    if(handler!=null){handler();return;}
     Navigator.of(context).push<void>(
       AppFadeSlidePageRoute<void>(
         builder: (_) => const OrbitDiscoverFriendsScreen(),
@@ -461,7 +477,7 @@ class _HomeScreenState extends State<HomeScreen> {
             horizontal: HomeScreen._horizontalPadding,
           ),
           sliver: SliverToBoxAdapter(
-            child: _HomeSectionHeading(widget.planSectionTitle, onSeeAll: widget.planUnavailable ? null : _showAllPlans),
+            child: _HomeSectionHeading(widget.planSectionTitle, onSeeAll: widget.upcomingPlans.isNotEmpty && !widget.planUnavailable ? _showAllPlans : null),
           ),
         ),
         const SliverToBoxAdapter(
@@ -502,7 +518,7 @@ class _HomeScreenState extends State<HomeScreen> {
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
             sliver: SliverToBoxAdapter(
-              child: _HomeSectionHeading(widget.circleSectionTitle,onSeeAll:widget.onSeeAllCirclesPressed),
+              child: _HomeSectionHeading(widget.circleSectionTitle,onSeeAll:widget.circleSummaries.isNotEmpty?widget.onSeeAllCirclesPressed:null),
             ),
           ),
           const SliverToBoxAdapter(child:SizedBox(height:HomeScreen._sectionGap)),
@@ -515,7 +531,7 @@ class _HomeScreenState extends State<HomeScreen> {
             horizontal: HomeScreen._horizontalPadding,
           ),
           sliver: SliverToBoxAdapter(
-            child: _HomeSectionHeading(widget.peopleSectionTitle, onSeeAll: _openFriends),
+            child: _HomeSectionHeading(widget.peopleSectionTitle, onSeeAll: _favoritePeople.isNotEmpty?_openFriends:null),
           ),
         ),
         const SliverToBoxAdapter(
@@ -534,7 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
           sliver: SliverToBoxAdapter(
             child: _HomeSectionHeading(
               widget.momentsSectionTitle,
-              onSeeAll: _seeAllMoments,
+              onSeeAll: widget.recentMoments.isNotEmpty?_seeAllMoments:null,
             ),
           ),
         ),
@@ -577,11 +593,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Use the existing Orbit Menu rows for up to two authorized M5 Circles.
   /// The Friends circular-avatar section remains completely unchanged.
+  Widget _sectionPlaceholder(HomeSectionStatus status,String message,String action,
+      VoidCallback? onAction,Key actionKey,{String unavailable='Unable to verify this section.'}) {
+    if(status==HomeSectionStatus.loading)return const Padding(
+      padding:EdgeInsets.symmetric(vertical:14),child:_HomeLoadingState());
+    if(status==HomeSectionStatus.unavailable)return Padding(
+      padding:const EdgeInsets.symmetric(vertical:12,horizontal:14),
+      child:Text(unavailable,style:AppTypography.bodyMuted));
+    return _HomeEmptyState(message,action:action,onAction:onAction,actionKey:actionKey);
+  }
+
   Widget _buildCircleSummaries() {
     if (widget.circleSummaries.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
-        child: _HomeEmptyState('No active Circles available.'),
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
+        child: _sectionPlaceholder(widget.circlesStatus,'No active Circles available.',
+          'Create your first circle',widget.onCreateCircle,const Key('home_create_first_circle')),
       );
     }
 
@@ -780,8 +807,11 @@ class _HomeScreenState extends State<HomeScreen> {
             horizontal: HomeScreen._horizontalPadding,
           ),
           sliver: SliverToBoxAdapter(
-            child: _HomeEmptyState(widget.planUnavailable
-                ? 'Plans are not available yet.' : 'No upcoming plans yet.'),
+            child: _sectionPlaceholder(
+              widget.planUnavailable&&widget.plansStatus==HomeSectionStatus.ready
+                ?HomeSectionStatus.unavailable:widget.plansStatus,
+              'No upcoming plans yet.','Create your first plan',widget.onCreatePlan,
+              const Key('home_create_first_plan'),unavailable:'Plans are not available yet.'),
           ),
         ),
       ];
@@ -812,14 +842,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Widget> _buildFavoriteSlivers() {
     if (_favoritePeople.isEmpty) {
-      return const <Widget>[
+      return <Widget>[
         SliverPadding(
-          padding: EdgeInsets.symmetric(
-            horizontal: HomeScreen._horizontalPadding,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: _HomeEmptyState('No favorite people yet.'),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
+          sliver: SliverToBoxAdapter(child: _sectionPlaceholder(widget.friendsStatus,
+            'No friends yet.','Find friends',widget.onFindFriends??_openFindFriends,
+            const Key('home_find_first_friend'))),
         ),
       ];
     }
@@ -948,11 +976,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildMoments() {
     if (widget.recentMoments.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: HomeScreen._horizontalPadding,
-        ),
-        child: _HomeEmptyState('No recent moments yet.'),
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
+        child: _sectionPlaceholder(widget.momentsStatus,'No recent moments yet.',
+          'Create your first moment',widget.onCreateMoment??_openMomentCamera,
+          const Key('home_create_first_moment')),
       );
     }
 
@@ -1050,9 +1078,12 @@ class _HomeSectionHeading extends StatelessWidget {
 }
 
 class _HomeEmptyState extends StatelessWidget {
-  const _HomeEmptyState(this.message);
+  const _HomeEmptyState(this.message,{this.action,this.onAction,this.actionKey});
 
   final String message;
+  final String? action;
+  final VoidCallback? onAction;
+  final Key? actionKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1064,7 +1095,8 @@ class _HomeEmptyState extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Text(
+      child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,
+        children:[Text(
         message,
         style: const TextStyle(
           fontFamily: AppTypography.fontFamily,
@@ -1079,6 +1111,17 @@ class _HomeEmptyState extends StatelessWidget {
           color: Color(0xFF94A3B8),
         ),
       ),
+      if(action!=null&&onAction!=null)
+        Center(child:TextButton(
+          key:actionKey,onPressed:onAction,
+          style:TextButton.styleFrom(
+            foregroundColor:Theme.of(context).colorScheme.primary,
+            minimumSize:const Size(0,44),
+            padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
+            tapTargetSize:MaterialTapTargetSize.shrinkWrap),
+          child:AppGradientActionLabel('+ '+action!,textAlign:TextAlign.center,
+            style:const TextStyle(fontFamily:AppTypography.fontFamily,fontSize:13,fontWeight:FontWeight.w500)))),
+      ]),
     );
   }
 }

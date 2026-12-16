@@ -67,7 +67,7 @@ void main() {
 
     expect(find.text('No quick actions available.'), findsOneWidget);
     expect(find.text('No upcoming plans yet.'), findsOneWidget);
-    expect(find.text('No favorite people yet.'), findsOneWidget);
+    expect(find.text('No friends yet.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

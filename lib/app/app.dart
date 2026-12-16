@@ -531,7 +531,7 @@ class _OrbitAppState extends State<OrbitApp> {
             return MaterialPageRoute<void>(settings:settings,
               builder:(_)=>const OrbitLivePlansScreen());
           case AppRoutes.planCreate:
-            return MaterialPageRoute<void>(settings:settings,
+            return MaterialPageRoute<String>(settings:settings,
               builder:(_)=>OrbitLivePlanEditorScreen(
                 planId:settings.arguments is String?settings.arguments as String:null));
           case AppRoutes.planReminders:

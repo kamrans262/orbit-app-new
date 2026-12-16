@@ -23,16 +23,20 @@ import '../data/orbit_m7_rollout.dart';
 abstract final class OrbitMomentCameraLauncher {
   // Live capture never falls back to the separate private-media workflow.
   // Audience options are fetched on review, not before camera initialization.
-  static void openLive(BuildContext context) {
+  static void openLive(BuildContext context,{VoidCallback? onPublished}) {
     unawaited(() async {
       final owner=await OrbitIdentityClient.instance.currentLocalSocialOwner();
       if(!context.mounted||owner==null)return;
       if(!OrbitM7Rollout.enabled){
-        await showMomentErrorPopup(context,onRetry:()=>openLive(context));
+        await showMomentErrorPopup(context,onRetry:()=>openLive(context,onPublished:onPublished));
         return;
       }
       final repo=OrbitMomentRepository(expectedOwner:owner);
-      await _open(context,publisher:repo.publish,
+      await _open(context,publisher:(request,progress)async{
+        final receipt=await repo.publish(request,progress);
+        if(context.mounted)onPublished?.call();
+        return receipt;
+      },
         circles:const [],expectedOwner:owner,audienceLoader:repo.audienceOptions);
     }());
   }
