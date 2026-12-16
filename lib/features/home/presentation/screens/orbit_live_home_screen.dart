@@ -143,9 +143,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   int? _notificationUnread;
   bool _refreshingUnread=false;
   int _epoch=0;
-  OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
-  bool _momentFriendSyncBusy=false,_momentRevisionBusy=false;
-  String? _momentSyncOwner,_momentRevisionOwner,_momentRevision;
+  OrbitRealtimeRefresh? _realtimeRefresh,_otherHomeRefresh,_inboxRefresh;
+  bool _momentFriendSyncBusy=false,_checkingVisibleAccess=false;
+  String? _momentSyncOwner;
   DateTime? _momentSyncAt;
   bool? _tabActive;
   @override
@@ -153,7 +153,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     super.didChangeDependencies();
     final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
     if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)_realtimeRefresh?.becameVisible();
+      if(mounted){_realtimeRefresh?.becameVisible();_otherHomeRefresh?.becameVisible();}
     });
   }
 
@@ -162,9 +162,16 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     super.initState();
     if(OrbitRealtimeRollout.selected){
       OrbitRealtimeRuntime.instance.start();
-      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','check_in','activity'},
+      // Social/Moment events only revalidate displayed cards. New content
+      // and thumbnails load on pull-to-refresh, not background events.
+      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments'},
         visible:()=>OrbitRealtimeRefresh.current(this),
-        refresh:_reload,minimumInterval:const Duration(seconds:25))..start();
+        refresh:_revalidateVisibleAccess,minimumInterval:const Duration(seconds:25))..start();
+      _otherHomeRefresh=OrbitRealtimeRefresh(modules:const {'circles','plans','check_in','activity'},
+        visible:()=>OrbitRealtimeRefresh.current(this),refresh:() async {
+          await _reload(section:'circles');
+          await _refreshPlans();
+        },minimumInterval:const Duration(seconds:25))..start();
       _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
         // Safety and unread badges remain session-wide even on other tabs.
         visible:()=>OrbitRealtimeRefresh.routeCurrent(this),refresh:() async {
@@ -178,7 +185,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
       if(OrbitRealtimeRefresh.current(this)){
         final binding=_realtimeRefresh;
-        if(binding!=null){binding.request();}else{unawaited(_reload());}
+        if(binding!=null){binding.request();}else{unawaited(_revalidateVisibleAccess());}
       }
     });
     if(OrbitM7Rollout.enabled) {
@@ -205,13 +212,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _revalidation=Timer.periodic(const Duration(seconds:25),(_){
       if(mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
         if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
-        if(OrbitM7Rollout.enabled && OrbitRealtimeRefresh.current(this)){
-          final realtime=OrbitRealtimeRuntime.instance;
-          if(_momentPreviewOnlyFailure){
-            if(!_loading&&_momentSyncActive)unawaited(_reload(section:'moments'));
-          }else if(!OrbitRealtimeRollout.selected||!realtime.connected||!realtime.allows('moments')){
-            unawaited(_pollMomentRevision());
-          }
+        if(OrbitRealtimeRefresh.current(this)){
+          // No feed reload or thumbnail retry on a timer.
+          unawaited(_revalidateVisibleAccess());
         }
       }
       if(mounted && !_loading &&
@@ -404,7 +407,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
       unawaited(OrbitNotificationPushRuntime.instance.configure());
       unawaited(_refreshNotificationUnread());
-      if(OrbitRealtimeRefresh.current(this))unawaited(_reload());
+      if(OrbitRealtimeRefresh.current(this))unawaited(_revalidateVisibleAccess(reloadOnOwnerChange:true));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if(mounted)unawaited(_refreshPings());
         if(mounted)unawaited(_refreshSos());
@@ -415,7 +418,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   @override
   void dispose(){
-    _realtimeRefresh?.dispose();_inboxRefresh?.dispose();
+    _realtimeRefresh?.dispose();_otherHomeRefresh?.dispose();_inboxRefresh?.dispose();
     ++_epoch;
     _revalidation?.cancel();
     if (OrbitPresenceRollout.enabled) {
@@ -455,21 +458,127 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     finally{_momentFriendSyncBusy=false;}
   }
 
-  Future<void> _pollMomentRevision() async {
-    if(_momentRevisionBusy||!_momentSyncActive||!OrbitRealtimeRefresh.current(this))return;
-    _momentRevisionBusy=true;
+  // The background lane never fetches a feed, downloads a thumbnail or
+  // inserts cards. It only checks the mounted account and removes invalid
+  // content. Explicit refresh retains the existing full loading pipeline.
+  Future<void> _revalidateVisibleAccess({bool reloadOnOwnerChange=false}) async {
+    if(_checkingVisibleAccess||!_momentSyncActive||_loading)return;
+    _checkingVisibleAccess=true;
+    final serial=_epoch,owner=_owner;
+    bool current()=>_momentSyncActive&&!_loading&&serial==_epoch&&owner==_owner;
     try{
-      final owner=await _identity.currentLocalSocialOwner();
-      if(owner==null||owner!=_owner||!_momentSyncActive)return;
-      final token=await _moments.revisionToken();
-      if(!_momentSyncActive||!OrbitRealtimeRefresh.current(this)||owner!=_owner||
-          await _identity.currentLocalSocialOwner()!=owner)return;
-      if(_momentRevisionOwner!=owner||_momentRevision!=token){
-        _momentRevisionOwner=owner;_momentRevision=token;
-        await _reload(section:'moments');
+      final localOwner=await _identity.currentLocalSocialOwner();
+      if(!current())return;
+      if(localOwner==null||localOwner.isEmpty||localOwner!=owner){
+        if(owner.isNotEmpty||_people.isNotEmpty||_recent.isNotEmpty){
+          setState((){_clearProtected();_owner='';_name='';});
+          _dropHomePresence();
+        }
+        if(reloadOnOwnerChange&&localOwner!=null&&localOwner.isNotEmpty){
+          await _reload();
+        }
+        return;
       }
-    }catch(_){/* Existing authorization checks and manual refresh remain. */}
-    finally{_momentRevisionBusy=false;}
+      OrbitDashboardSnapshot? snapshot;
+      if(OrbitM8Rollout.enabled){
+        try{snapshot=await _dashboard.summary();}
+        on OrbitIdentityException catch(e){
+          if(_denied(e))rethrow;
+          if(e.statusCode!=404&&!orbitTemporaryReadFailure(e))rethrow;
+        }
+      }
+      if(!current())return;
+      final hints=OrbitOperationalHints.current;
+      bool hidden(DashboardState? state)=>state==DashboardState.disabled||
+          state==DashboardState.permissionDenied;
+      final hidePeople=hidden(snapshot?.people.state)||
+          (snapshot==null&&!hints.dashboardVisible('show_people'));
+      final hideMoments=hidden(snapshot?.moments.state)||
+          (snapshot==null&&!hints.dashboardVisible('show_moments'));
+      final validPeople=_people.map((p)=>p.id).toSet();
+      final validSuggestions=_suggestedById.keys.toSet();
+      if(hidePeople){
+        validPeople.clear();validSuggestions.clear();
+      }else{
+        if(validPeople.isNotEmpty){
+          try{
+            final page=await _social.friends();
+            validPeople.retainAll(page.items.map((p)=>p.id));
+          }catch(e){
+            if(_denied(e))rethrow;
+            if(!orbitTemporaryReadFailure(e))validPeople.clear();
+          }
+        }
+        if(!current())return;
+        if(validSuggestions.isNotEmpty){
+          try{
+            final page=await _social.suggestions();
+            validSuggestions.retainAll(page.items.map((p)=>p.id));
+          }catch(e){
+            if(_denied(e))rethrow;
+            if(!orbitTemporaryReadFailure(e))validSuggestions.clear();
+          }
+        }
+      }
+      if(!current())return;
+      final validMoments=<String>{};
+      final allowed= snapshot==null?null:
+          {for(final m in snapshot.moments.items)m.id:m.revision};
+      if(!hideMoments&&OrbitM7Rollout.enabled&&
+          (snapshot==null||snapshot.can('moments'))){
+        for(final item in _recent){
+          if(!current())return;
+          final moment=_byId[item.id];
+          if(moment==null)continue;
+          // A new feed item can move a still-authorized old card out of the
+          // summary's limited rail. Do not remove it for that reason alone.
+          final revision=allowed?[moment.id];
+          if(revision!=null&&revision!=moment.audienceRevision)continue;
+          if(await _moments.remainsAuthorized(moment))validMoments.add(item.id);
+        }
+      }
+      if(!current()||await _identity.currentLocalSocialOwner()!=owner||!current())return;
+      final peopleChanged=validPeople.length!=_people.length||
+          validSuggestions.length!=_suggestedById.length;
+      final momentsChanged=validMoments.length!=_recent.length;
+      if(peopleChanged||momentsChanged||(hidePeople&&_showPeople)||
+          (hideMoments&&_showMoments)){
+        setState((){
+          if(hidePeople)_showPeople=false;
+          if(hideMoments)_showMoments=false;
+          if(peopleChanged){
+            for(final p in _people){
+              if(!validPeople.contains(p.id))_evictAvatar(p.avatarBytes);
+            }
+            _people=_people.where((p)=>validPeople.contains(p.id)).toList(growable:false);
+            _peopleById.removeWhere((id,_)=>!validPeople.contains(id));
+            _suggestedById.removeWhere((id,_)=>!validSuggestions.contains(id));
+          }
+          if(momentsChanged){
+            for(final item in _recent){
+              if(!validMoments.contains(item.id)){
+                _evictAvatar(item.encryptedImageBytes);
+                _evictAvatar(item.senderAvatarBytes);
+              }
+            }
+            _recent=_recent.where((m)=>validMoments.contains(m.id)).toList(growable:false);
+            _byId.removeWhere((id,_)=>!validMoments.contains(id));
+            _authors.removeWhere((id,_)=>!validMoments.contains(id));
+            if(_recent.isEmpty)_momentsStatus=HomeSectionStatus.unavailable;
+          }
+        });
+      }
+    }catch(e){
+      if(current()&&_denied(e)){
+        setState((){
+          _clearProtected();_owner='';_name='';
+          _plansStatus=_circlesStatus=_friendsStatus=_momentsStatus=HomeSectionStatus.unavailable;
+          _notice='Home access must be verified. Please sign in or retry.';
+        });
+        _dropHomePresence();
+        try{await _identity.clearDashboardSafeShell();}catch(_){}
+      }
+    }finally{_checkingVisibleAccess=false;}
   }
 
   bool _denied(Object e)=>e is OrbitIdentityException &&
@@ -965,15 +1074,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(moment==null||!mounted)return;
     try{
       if(!await _moments.remainsAuthorized(moment)){
-        if(mounted)unawaited(_reload(section:'moments'));
+        if(mounted)unawaited(_revalidateVisibleAccess());
         return;
       }
-    }catch(_){if(mounted)unawaited(_reload(section:'moments'));return;}
+    }catch(_){if(mounted)unawaited(_revalidateVisibleAccess());return;}
     if(!mounted)return;
     await Navigator.of(context).push<void>(MaterialPageRoute(
       builder:(_)=>OrbitLiveMomentViewer(moment:moment,
         repository:_moments,author:_authors[data.id]??'Orbit member')));
-    if(mounted)unawaited(_reload(section:'moments'));
+    if(mounted)unawaited(_revalidateVisibleAccess());
   }
 
   Future<void> _refreshNotificationUnread() async {
