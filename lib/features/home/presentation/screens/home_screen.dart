@@ -542,10 +542,9 @@ class _HomeScreenState extends State<HomeScreen> {
           child: SizedBox(height: HomeScreen._sectionGap),
         ),
         ],
-        // Keep Home clean: omit an unavailable rail with no verified previews.
-        // Verified empty feeds still show the normal first-Moment action.
-        if(widget.showMomentsSection &&
-            (widget.momentsStatus!=HomeSectionStatus.unavailable || widget.recentMoments.isNotEmpty)) ...<Widget>[
+        // A temporary read/preview failure must never remove this section.
+        // An explicit server/admin visibility setting is still respected.
+        if(widget.showMomentsSection) ...<Widget>[
         SliverPadding(
           padding: const EdgeInsets.symmetric(
             horizontal: HomeScreen._horizontalPadding,
@@ -553,7 +552,7 @@ class _HomeScreenState extends State<HomeScreen> {
           sliver: SliverToBoxAdapter(
             child: _HomeSectionHeading(
               widget.momentsSectionTitle,
-              onSeeAll: widget.recentMoments.isNotEmpty?_seeAllMoments:null,
+              onSeeAll: _seeAllMoments,
             ),
           ),
         ),
@@ -979,12 +978,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildMoments() {
     if (widget.recentMoments.isEmpty) {
-      if(widget.momentsStatus==HomeSectionStatus.unavailable)return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: HomeScreen._horizontalPadding),
         child: _sectionPlaceholder(widget.momentsStatus,'No recent moments yet.',
           'Create your first moment',widget.onCreateMoment??_openMomentCamera,
-          const Key('home_create_first_moment')),
+          const Key('home_create_first_moment'),
+          unavailable:'Pull to refresh Moments.'),
       );
     }
 
