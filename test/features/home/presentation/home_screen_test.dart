@@ -208,7 +208,74 @@ void main() {
         ),
       ),
     );
+    await tester.scrollUntilVisible(
+      find.text('Recent Moments'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('Recent Moments'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Recent Moments stays mounted across refresh and empty results',
+      (tester) async {
+    await setPhoneSize(tester, const Size(390, 844));
+    const moment = MomentData(
+      id: 'recent_test',
+      name: 'Friend',
+      timeLabel: 'Just now',
+      imagePath: '',
+    );
+    Widget home(List<MomentData> moments, {bool loading = false, String? notice}) =>
+        wrap(HomeScreen(
+          greetingName: 'Emma',
+          quickActions: const <QuickActionData>[],
+          upcomingPlans: const <UpcomingPlanData>[],
+          promoBanner: null,
+          favoritePeople: const <FavoritePersonData>[],
+          recentMoments: moments,
+          dashboardNotice: notice,
+          onDashboardRetry: () {},
+          onNotificationPressed: () {},
+          onQuickActionPressed: (_) {},
+          onPlanPressed: (_) {},
+          onPromoPressed: () {},
+          onFavoritePersonPressed: (_) {},
+          onFavoriteToggle: (_) {},
+          onMomentPressed: (_) {},
+          onTabSelected: (_) {},
+          onAddPressed: () {},
+          isLoading: loading,
+        ));
+
+    final heading = find.text('Recent Moments');
+    await tester.pumpWidget(home(const [moment]));
+    await tester.scrollUntilVisible(heading, 160,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(heading, findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('moment_recent_test')), findsOneWidget);
+
+    await tester.pumpWidget(home(const [moment], loading: true));
+    await tester.pump();
+    expect(heading, findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('moment_recent_test')), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    await tester.pumpWidget(home(const [], loading: true));
+    await tester.pump();
+    expect(heading, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.pumpWidget(home(const [], notice: 'Unable to refresh. Retry.'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(heading, 100,
+        scrollable: find.byType(Scrollable).first);
+    expect(heading, findsOneWidget);
+    expect(find.text('No recent moments yet.'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('moment_recent_test')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
