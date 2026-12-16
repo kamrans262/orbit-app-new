@@ -75,11 +75,13 @@ class OrbitBackupService {
     }
     return payload;
   }
-  Future<String> requestOtp(Map<String,dynamic> payload,String email)async{
+  Future<({String challenge,String maskedEmail})> requestOtp(Map<String,dynamic> payload)async{
     await _guard(payload['owner'] as String);
     final data=await _request('POST','/request',body:{'backup_id':payload['backup_id'],
-      'source_device_id':payload['source_device_id'],'email':email.trim()});
-    return data['challenge_id'] as String;
+      'source_device_id':payload['source_device_id']});
+    await _guard(payload['owner'] as String);
+    return (challenge:data['challenge_id'] as String,
+      maskedEmail:data['masked_email'] as String? ?? 'your registered email');
   }
   Future<String> verifyOtp(Map<String,dynamic> payload,String challenge,String code)async{
     await _guard(payload['owner'] as String);
