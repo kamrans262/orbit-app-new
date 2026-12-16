@@ -27,12 +27,34 @@ val orbitGoogleMapsAndroidKey = System.getenv("ORBIT_GOOGLE_MAPS_ANDROID_API_KEY
     ?: orbitGoogleMapsProperties.getProperty("ORBIT_GOOGLE_MAPS_ANDROID_API_KEY")
         ?.trim()?.takeIf { it.isNotEmpty() }
     ?: "NO_GOOGLE_MAPS_ANDROID_KEY_CONFIGURED"
-val orbitStore = System.getenv("ORBIT_ANDROID_KEYSTORE_PATH")
-val orbitStorePass = System.getenv("ORBIT_ANDROID_KEYSTORE_PASSWORD")
-val orbitKeyAlias = System.getenv("ORBIT_ANDROID_KEY_ALIAS")
-val orbitKeyPass = System.getenv("ORBIT_ANDROID_KEY_PASSWORD")
-val orbitHasSigning = listOf(orbitStore, orbitStorePass, orbitKeyAlias, orbitKeyPass)
-    .all { !it.isNullOrBlank() }
+// Keep production signing secrets local. CI can continue using the existing
+// ORBIT_ANDROID_* environment variables; developers can use android/key.properties.
+val orbitSigningProperties = Properties()
+val orbitSigningLocal = rootProject.file("key.properties")
+if (orbitSigningLocal.isFile) {
+    orbitSigningLocal.inputStream().use { orbitSigningProperties.load(it) }
+}
+fun orbitSigningValue(envName: String, propertyName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: orbitSigningProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+
+val orbitStoreFromEnv = System.getenv("ORBIT_ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val orbitStore = orbitSigningValue("ORBIT_ANDROID_KEYSTORE_PATH", "storeFile")
+val orbitStorePass = orbitSigningValue("ORBIT_ANDROID_KEYSTORE_PASSWORD", "storePassword")
+val orbitKeyAlias = orbitSigningValue("ORBIT_ANDROID_KEY_ALIAS", "keyAlias")
+val orbitKeyPass = orbitSigningValue("ORBIT_ANDROID_KEY_PASSWORD", "keyPassword")
+// Preserve existing environment path resolution. Local property paths are
+// relative to android/ (or may be absolute).
+val orbitStoreFile = orbitStore?.let {
+    if (orbitStoreFromEnv != null) file(it) else rootProject.file(it)
+}
+val orbitMissingSigning = listOf(
+    "ORBIT_ANDROID_KEYSTORE_PATH (storeFile)" to orbitStore,
+    "ORBIT_ANDROID_KEYSTORE_PASSWORD (storePassword)" to orbitStorePass,
+    "ORBIT_ANDROID_KEY_ALIAS (keyAlias)" to orbitKeyAlias,
+    "ORBIT_ANDROID_KEY_PASSWORD (keyPassword)" to orbitKeyPass
+).filter { it.second.isNullOrBlank() }.map { it.first }
+val orbitHasSigning = orbitMissingSigning.isEmpty()
 
 android {
     namespace = "com.example.orbit_ui"
@@ -63,7 +85,7 @@ android {
     signingConfigs {
         if (orbitHasSigning) {
             create("orbitRelease") {
-                storeFile = file(orbitStore!!)
+                storeFile = orbitStoreFile
                 storePassword = orbitStorePass
                 keyAlias = orbitKeyAlias
                 keyPassword = orbitKeyPass
@@ -88,17 +110,28 @@ flutter {
     source = "../.."
 }
 
-// The user-facing release is prohibited until the actual signed identity is
-// provisioned by the client. No signing credentials belong in GitHub.
+// Fail early for release builds and keep the final packaging guard. Debug
+// builds remain unaffected; never substitute debug signing for a release.
+val orbitReleaseSigningIssues = buildList {
+    if (orbitAndroidId != "com.orbit.orbit_app") {
+        add("Set ORBIT_ANDROID_APPLICATION_ID to com.orbit.orbit_app (or unset it).")
+    }
+    if (orbitMissingSigning.isNotEmpty()) {
+        add("Missing signing settings: " + orbitMissingSigning.joinToString(", "))
+    }
+    if (orbitStoreFile != null && !orbitStoreFile.isFile) {
+        add("The configured keystore file does not exist.")
+    }
+}
 tasks.matching {
-    it.name in listOf("assembleRelease", "bundleRelease", "packageRelease")
+    it.name in listOf("preReleaseBuild", "validateSigningRelease", "assembleRelease", "bundleRelease", "packageRelease")
 }.configureEach {
     doFirst {
-        if (orbitAndroidId != "com.orbit.orbit_app" || !orbitHasSigning ||
-            !file(orbitStore!!).isFile) {
+        if (orbitReleaseSigningIssues.isNotEmpty()) {
             throw org.gradle.api.GradleException(
-                "Orbit release blocked: Android app ID must be com.orbit.orbit_app, and " +
-                "verified ORBIT_ANDROID_KEYSTORE_PATH/PASSWORD/KEY_ALIAS/KEY_PASSWORD are required."
+                "Orbit release blocked:\n" + orbitReleaseSigningIssues.joinToString("\n") +
+                "\nUse the original release keystore via ORBIT_ANDROID_* environment variables " +
+                "or local android/key.properties. Never commit signing credentials."
             )
         }
     }
