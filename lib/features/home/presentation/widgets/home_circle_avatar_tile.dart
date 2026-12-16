@@ -66,7 +66,7 @@ class HomeCircleAvatarTile extends StatelessWidget {
                     if (data.isOnline != null ||
                         data.status.toLowerCase().contains('active now'))
                     Positioned(
-                      right: 8,
+                      right: 4,
                       bottom: 8,
                       child: Container(
                         width: 13,
