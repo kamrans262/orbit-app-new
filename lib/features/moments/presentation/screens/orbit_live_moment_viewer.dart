@@ -290,7 +290,8 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       }else{
         unawaited(MemoryImage(photo).evict());
       }
-    }catch(_){
+    }catch(e){
+      debugPrint('[OrbitMomentSync] Viewer unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
       if(mounted && epoch==_loadEpoch)setState((){
         _forgetPhoto();
         _error='This encrypted Moment is unavailable or access has changed.';

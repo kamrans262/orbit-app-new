@@ -695,8 +695,11 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
               authorized[moment.id]=moment;
               authors[moment.id]=author;
             }catch(e){
-              // A revoked/deleted Moment is absent, never replaced by a demo tile.
-              if(e is! OrbitIdentityException||e.statusCode!=404){momentsVerified=false;partialUnavailable=true;}
+              // A media 404 is not necessarily an empty authorized feed.
+              if(e is! OrbitIdentityException||e.statusCode!=404||await _moments.remainsAuthorized(moment)){
+                momentsVerified=false;partialUnavailable=true;
+                debugPrint('[OrbitMomentSync] Home preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
+              }
             }
           }
         }

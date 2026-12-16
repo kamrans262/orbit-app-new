@@ -519,7 +519,8 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
             if(text!=null)captions[m.id]=text;
             final place=await _repo.place(m);
             if(place!=null)places[m.id]=place;
-          }catch(_){
+          }catch(e){
+            debugPrint('[OrbitMomentSync] Feed preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
             // An expired or revoked key never uses a public-media fallback.
           }
         }));
