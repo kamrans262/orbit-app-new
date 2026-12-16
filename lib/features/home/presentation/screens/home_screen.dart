@@ -66,6 +66,7 @@ class HomeScreen extends StatefulWidget {
     this.planUnavailable = false,
     this.dashboardNotice,
     this.onDashboardRetry,
+    this.onRefresh,
     this.onSeeAllPlansPressed,
     this.onSeeAllFriendsPressed,
     this.onSeeAllMomentsPressed,
@@ -221,6 +222,7 @@ class HomeScreen extends StatefulWidget {
   final String peopleSectionTitle;
   final String? dashboardNotice;
   final VoidCallback? onDashboardRetry;
+  final Future<void> Function()? onRefresh;
   final VoidCallback? onSeeAllPlansPressed;
   final VoidCallback? onSeeAllFriendsPressed;
   final VoidCallback? onSeeAllMomentsPressed;
@@ -287,7 +289,13 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         bottom: false,
         // Keep Home mounted during loading; only the rail content changes.
-        child: _buildContent(),
+        child: widget.onRefresh == null
+            ? _buildContent()
+            : RefreshIndicator(
+                color: const Color(0xFF7C3AED),
+                onRefresh: widget.onRefresh!,
+                child: _buildContent(),
+              ),
       ),
     );
   }
@@ -406,6 +414,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildContent() {
     return CustomScrollView(
+      physics: widget.onRefresh == null
+          ? null : const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: <Widget>[
         const SliverToBoxAdapter(child: SizedBox(height: 20)),
