@@ -278,4 +278,34 @@ void main() {
     expect(find.byKey(const ValueKey<String>('moment_recent_test')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Home pull-to-refresh calls the manual callback once',
+      (tester) async {
+    await setPhoneSize(tester, const Size(390, 844));
+    var refreshes = 0;
+    await tester.pumpWidget(wrap(HomeScreen(
+      greetingName: 'Emma',
+      quickActions: const <QuickActionData>[],
+      upcomingPlans: const <UpcomingPlanData>[],
+      promoBanner: null,
+      favoritePeople: const <FavoritePersonData>[],
+      recentMoments: const <MomentData>[],
+      onNotificationPressed: () {},
+      onQuickActionPressed: (_) {},
+      onPlanPressed: (_) {},
+      onPromoPressed: () {},
+      onFavoritePersonPressed: (_) {},
+      onFavoriteToggle: (_) {},
+      onMomentPressed: (_) {},
+      onTabSelected: (_) {},
+      onAddPressed: () {},
+      onRefresh: () async { refreshes++; },
+    )));
+    await tester.pumpAndSettle();
+    expect(refreshes, 0);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 350));
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+    expect(tester.takeException(), isNull);
+  });
 }
