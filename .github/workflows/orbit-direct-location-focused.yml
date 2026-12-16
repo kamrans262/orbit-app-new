@@ -1,0 +1,26 @@
+name: Orbit direct location focused verification
+on:
+  push:
+    branches: [feature/m19-billing-flutter-2026-11-24]
+    paths:
+      - 'lib/features/location/**'
+      - 'lib/features/direct_chat/**'
+      - 'lib/features/messaging/**'
+      - 'test/features/messaging/orbit_chat_composer_location_regression_test.dart'
+      - '.github/workflows/orbit-direct-location-focused.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  location:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/features/messaging/orbit_chat_composer_location_regression_test.dart test/features/messaging/orbit_chat_shared_location_style_test.dart test/features/location/orbit_m10_location_contract_test.dart
