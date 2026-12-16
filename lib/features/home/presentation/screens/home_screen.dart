@@ -286,7 +286,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: SafeArea(
         bottom: false,
-        child: widget.isLoading ? const _HomeLoadingState() : _buildContent(),
+        // Keep Home mounted during loading; only the rail content changes.
+        child: _buildContent(),
       ),
     );
   }
@@ -916,15 +917,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildMoments() {
-    if (widget.recentMoments.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: HomeScreen._horizontalPadding,
-        ),
-        child: _HomeEmptyState('No recent moments yet.'),
-      );
-    }
-
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: HomeScreen._horizontalPadding,
@@ -933,9 +925,19 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, constraints) {
           const gap = 10.0;
           final cardWidth = (constraints.maxWidth - 2 * gap) / 3;
+          final railHeight = cardWidth * 0.78 < 82 ? 82.0 : cardWidth * 0.78;
+          if (widget.recentMoments.isEmpty) {
+            // Reserve the same rail space without exposing unverified media.
+            return ConstrainedBox(
+              constraints: BoxConstraints(minHeight: railHeight),
+              child: widget.isLoading
+                  ? SizedBox(height: railHeight, child: const _HomeLoadingState())
+                  : const _HomeEmptyState('No recent moments yet.'),
+            );
+          }
           return SizedBox(
             key: HomeKeys.recentMomentsList,
-            height: cardWidth * 0.78 < 82 ? 82 : cardWidth * 0.78,
+            height: railHeight,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.zero,
