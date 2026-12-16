@@ -108,13 +108,13 @@ void main(){
     expect(joins,2);
   });
 
-  testWidgets('Verified empty sections show compact gradient actions and no See all', (tester) async {
+  testWidgets('Verified empty sections retain actions and Moments See all', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,1600));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     final calls=<String>[];
     await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:calls.add)));
     await tester.pumpAndSettle();
-    expect(find.text('See all'),findsNothing);
+    expect(find.text('See all'),findsOneWidget);
     for(final message in ['No upcoming plans yet.','No active Circles available.',
         'No friends yet.','No recent moments yet.']){
       expect(tester.widget<Text>(find.text(message)).textAlign,TextAlign.center);
@@ -155,13 +155,13 @@ void main(){
       await tester.tap(find.byKey(entry.value));await tester.pumpAndSettle();
       await tester.tap(find.text('Complete'));await tester.pumpAndSettle();
       expect(find.byKey(entry.value),findsNothing);
-      expect(find.text('See all'),findsNWidgets(populated.length));
+      expect(find.text('See all'),findsNWidgets(populated.length+(populated.contains('moment')?0:1)));
       for(final other in _emptyKeys.entries.where((e)=>!populated.contains(e.key))){
         expect(find.byKey(other.value),findsOneWidget);
       }
     }
     update(()=>populated.clear());await tester.pumpAndSettle();
-    expect(find.text('See all'),findsNothing);
+    expect(find.text('See all'),findsOneWidget);
     for(final key in _emptyKeys.values){expect(find.byKey(key),findsOneWidget);}
     expect(tester.takeException(),isNull);
   });
@@ -177,12 +177,13 @@ void main(){
       expect(find.text('No active Circles available.'),findsNothing);
       expect(find.text('No friends yet.'),findsNothing);
       expect(find.text('No recent moments yet.'),findsNothing);
-      expect(find.text('See all'),findsNothing);
+      expect(find.text('See all'),findsOneWidget);
+      expect(find.text('Recent Moments'),findsOneWidget);
     }
     expect(tester.takeException(),isNull);
   });
 
-  testWidgets('Unavailable Moment previews remain silent and retain healthy sections', (tester) async {
+  testWidgets('Unavailable Moment previews retain the Moments rail and healthy sections', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390,1600));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     for(final populated in [<String>{'plan','circle','friend'},<String>{'plan','circle','friend','moment'}]){
@@ -194,7 +195,8 @@ void main(){
       expect(find.text('Test Friend'),findsOneWidget);
       expect(find.text('Some Moments are temporarily unavailable.'),findsNothing);
       expect(find.text('Retry Moments'),findsNothing);
-      expect(find.text('Recent Moments'),populated.contains('moment')?findsOneWidget:findsNothing);
+      expect(find.text('Recent Moments'),findsOneWidget);
+      expect(find.text('Pull to refresh Moments.'),populated.contains('moment')?findsNothing:findsOneWidget);
       expect(find.text('No recent moments yet.'),findsNothing);
       expect(find.byKey(_emptyKeys['moment']!),findsNothing);
       expect(find.text('Some Home sections could not be verified.'),findsNothing);
