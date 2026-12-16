@@ -61,6 +61,7 @@ class DevicesScreen extends StatefulWidget {
     this.onRevokeDevice,
     this.onApproveDevice,
     this.onRegisterDevicePressed,
+    this.onHistoryTransferPressed,
     this.onBack,
     super.key,
   });
@@ -71,6 +72,7 @@ class DevicesScreen extends StatefulWidget {
   final Future<void> Function(String deviceId)? onRevokeDevice;
   final Future<void> Function(String deviceId)? onApproveDevice;
   final VoidCallback? onRegisterDevicePressed;
+  final VoidCallback? onHistoryTransferPressed;
   final VoidCallback? onBack;
 
   @override
@@ -347,6 +349,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           color: AppColors.textMuted,
                         ),
                       ),
+                      if(widget.onHistoryTransferPressed!=null)...<Widget>[
+                        const SizedBox(height:20),
+                        AppPrimaryButton(label:'Transfer chat history',
+                          onPressed:widget.onHistoryTransferPressed!),
+                      ],
                       if (widget.onRegisterDevicePressed != null) ...<Widget>[
                         const SizedBox(height: 20),
                         AppPrimaryButton(

@@ -376,6 +376,75 @@ class OrbitMessagingLocalVault {
     },conflictAlgorithm:ConflictAlgorithm.ignore).then((_){}));
   }
 
+  /// Bounded scan for an explicit same-account device transfer. The caller
+  /// seals each eligible text record directly to the other trusted device.
+  Future<({List<OrbitLocalDecryptedMessage> items,int? next})> transferPage(
+      String expectedOwner,{int after=0}) async {
+    await _sameOwner(expectedOwner);
+    return _db(expectedOwner,(db)async{
+      final rows=await db.rawQuery('SELECT rowid,message_id,blob_enc FROM history '
+          'WHERE rowid > ? ORDER BY rowid ASC LIMIT 20',[after]);
+      final items=<OrbitLocalDecryptedMessage>[];
+      for(final row in rows){
+        final value=Map<String,dynamic>.from(jsonDecode(await _unseal(expectedOwner,
+          row['message_id'] as String,row['blob_enc'] as String)) as Map);
+        final id=value['message_id'] as String;
+        final date=DateTime.parse(value['created_at'] as String);
+        if(value['kind']!='text'||id.startsWith('local-')||
+           date.isBefore(DateTime.now().subtract(const Duration(days:30))))continue;
+        final text=value['text'] as String;
+        if(text.isEmpty||utf8.encode(text).length>32768)continue;
+        items.add(OrbitLocalDecryptedMessage(id:id,
+          conversationId:value['conversation_id'] as String,
+          senderId:value['sender_id'] as String,kind:'text',text:text,createdAt:date));
+      }
+      await _sameOwner(expectedOwner);
+      return (items:items,next:rows.length==20?rows.last['rowid'] as int:null);
+    });
+  }
+
+  /// Imported history has no original device envelope or ratchet receipt.
+  /// Insert only absent records; never replace a normal decrypted message.
+  Future<bool> saveTransferredText(String owner,OrbitLocalDecryptedMessage message) async {
+    await _sameOwner(owner);
+    if(message.kind!='text'||message.envelopeId!=null||message.id.startsWith('local-')){
+      throw const FormatException('Invalid transferred history.');
+    }
+    final index=await _index(owner,message.id);
+    final conversationIndex=await _index(owner,message.conversationId);
+    final encrypted=await _seal(owner,index,jsonEncode({
+      'message_id':message.id,'conversation_id':message.conversationId,
+      'sender_id':message.senderId,'kind':'text','text':message.text,
+      'created_at':message.createdAt.toUtc().toIso8601String(),
+    }));
+    return _db(owner,(db)=>db.transaction((txn)async{
+      await _sameOwner(owner);
+      final rows=await txn.query('history',columns:['message_id'],
+        where:'message_id = ?',whereArgs:[index],limit:1);
+      if(rows.isNotEmpty)return false;
+      await txn.insert('history',{'message_id':index,'conversation_id':conversationIndex,
+        'sender_id':'sealed','kind':'sealed','blob_enc':encrypted,'created_at':0});
+      return true;
+    }));
+  }
+
+  /// Remove only an imported record, never an existing native mailbox record.
+  Future<void> discardTransferredText(String owner,String conversation,String messageId) async {
+    await _sameOwner(owner);
+    final index=await _index(owner,messageId);
+    final conversationIndex=await _index(owner,conversation);
+    await _db(owner,(db)=>db.transaction((txn)async{
+      final rows=await txn.query('history',columns:['blob_enc'],
+        where:'message_id = ? AND conversation_id = ?',whereArgs:[index,conversationIndex],limit:1);
+      if(rows.isEmpty)return;
+      final value=jsonDecode(await _unseal(owner,index,rows.first['blob_enc'] as String)) as Map;
+      if(value['envelope_id']!=null)return;
+      await _sameOwner(owner);
+      await txn.delete('history',where:'message_id = ? AND conversation_id = ?',
+        whereArgs:[index,conversationIndex]);
+    }));
+  }
+
   /// Preserve complete local history independently of the server's bounded
   /// 30-day encrypted-envelope mailbox. Only the requested page of decrypted
   /// records is retained in memory. SQLite stores neither timestamps nor

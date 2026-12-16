@@ -18,6 +18,7 @@ import '../../../circles/presentation/screens/orbit_live_circles_screen.dart';
 import 'edit_profile_screen.dart';
 import '../../../notifications/presentation/orbit_live_notification_settings_screen.dart';
 import 'devices_screen.dart';
+import '../../../messaging/presentation/orbit_chat_history_transfer_screen.dart';
 import '../../../billing/presentation/orbit_live_subscription_screen.dart';
 import 'orbit_live_blocked_users_screen.dart';
 import 'privacy_setting_screen.dart';
@@ -300,6 +301,8 @@ class SettingsScreen extends StatelessWidget {
             onRenameDevice: OrbitIdentityClient.instance.renameDevice,
             onRevokeDevice: OrbitIdentityClient.instance.revokeDevice,
             onApproveDevice: OrbitIdentityClient.instance.approveDevice,
+            onHistoryTransferPressed:()=>Navigator.of(context).push<void>(
+              MaterialPageRoute(builder:(_)=>const OrbitChatHistoryTransferScreen())),
           ),
         ),
       );
