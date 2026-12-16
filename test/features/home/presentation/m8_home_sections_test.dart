@@ -95,7 +95,10 @@ void main(){
     final button=tester.widget<AppCircularIconButton>(plus);
     expect(button.icon,Icons.add_rounded);
     expect(button.size,36);
-    expect(button.backgroundColor,const Color(0xFF7C3AED));
+    expect(button.backgroundGradient,AppColors.primaryGradient);
+    expect(button.iconColor,Colors.white);
+    final ink=tester.widget<Ink>(find.descendant(of:plus,matching:find.byType(Ink)));
+    expect((ink.decoration as BoxDecoration).gradient,AppColors.primaryGradient);
     expect(button.semanticLabel,'Join Public Circle');
     expect(find.text('Join'),findsNothing);
     await tester.tap(plus);
@@ -111,6 +114,10 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:emptyActionHome(open:calls.add)));
     await tester.pumpAndSettle();
     expect(find.text('See all'),findsNothing);
+    for(final message in ['No upcoming plans yet.','No active Circles available.',
+        'No friends yet.','No recent moments yet.']){
+      expect(tester.widget<Text>(find.text(message)).textAlign,TextAlign.center);
+    }
     for(final entry in _emptyKeys.entries){
       final action=find.byKey(entry.value);
       expect(action,findsOneWidget);

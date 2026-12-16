@@ -1089,7 +1089,7 @@ class _HomeEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       constraints: const BoxConstraints(minHeight: 58),
-      alignment: Alignment.centerLeft,
+      alignment: action==null?Alignment.centerLeft:Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1098,6 +1098,7 @@ class _HomeEmptyState extends StatelessWidget {
       child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,
         children:[Text(
         message,
+        textAlign: action==null?TextAlign.start:TextAlign.center,
         style: const TextStyle(
           fontFamily: AppTypography.fontFamily,
           fontFamilyFallback: <String>[

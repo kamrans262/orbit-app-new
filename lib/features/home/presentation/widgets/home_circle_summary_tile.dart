@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/app_circular_icon_button.dart';
+import '../../../../app/theme/app_colors.dart';
 
 import '../../../more_menu/presentation/widgets/more_menu_tile.dart';
 import '../../domain/models/home_models.dart';
@@ -49,7 +50,7 @@ class HomeCircleSummaryTile extends StatelessWidget {
         size:36,
         iconSize:26,
         iconColor:Colors.white,
-        backgroundColor:const Color(0xFF7C3AED),
+        backgroundGradient:AppColors.primaryGradient,
         semanticLabel:'Join ${data.name}',
       ):IconButton(
         tooltip: data.isFavorite?'Remove from favorites':'Add to favorites',

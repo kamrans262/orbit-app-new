@@ -9,6 +9,7 @@ class AppCircularIconButton extends StatelessWidget {
     this.iconColor = Colors.black,
     this.iconGradient,
     this.backgroundColor = Colors.white,
+    this.backgroundGradient,
     this.semanticLabel,
     super.key,
   });
@@ -20,6 +21,7 @@ class AppCircularIconButton extends StatelessWidget {
   final Color iconColor;
   final Gradient? iconGradient;
   final Color backgroundColor;
+  final Gradient? backgroundGradient;
   final String? semanticLabel;
 
   @override
@@ -33,6 +35,10 @@ class AppCircularIconButton extends StatelessWidget {
       );
     }
 
+    final content = SizedBox.square(
+      dimension: size,
+      child: Center(child: iconWidget),
+    );
     return Semantics(
       button: true,
       label: semanticLabel,
@@ -48,15 +54,15 @@ class AppCircularIconButton extends StatelessWidget {
           ],
         ),
         child: Material(
-          color: backgroundColor,
+          color: backgroundGradient == null ? backgroundColor : Colors.transparent,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onPressed,
             customBorder: const CircleBorder(),
-            child: SizedBox.square(
-              dimension: size,
-              child: Center(child: iconWidget),
+            child: backgroundGradient == null ? content : Ink(
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: backgroundGradient),
+              child: content,
             ),
           ),
         ),
