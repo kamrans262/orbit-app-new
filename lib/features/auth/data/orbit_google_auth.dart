@@ -14,12 +14,19 @@ abstract final class OrbitGoogleAuth {
   static const _webClientId='808882727956-0f60e1448i9ahsevgjj13covl6skmaqg.apps.googleusercontent.com';
   static const _iosClientId='808882727956-h26cjoef4gqf5il5r42pqqkacpd6n9d6.apps.googleusercontent.com';
 
-  static Future<bool> authorize(Future<void> Function(String token) exchange) async {
+  // Build-time rollback: --dart-define=ORBIT_GOOGLE_ANDROID_SERVER_EXCHANGE=false.
+  // Only the login screen opts in; account linking and iOS retain their SDK flow.
+  static bool get useAndroidServerExchange => Platform.isAndroid &&
+      const bool.fromEnvironment('ORBIT_GOOGLE_ANDROID_SERVER_EXCHANGE',defaultValue:true);
+
+  static Future<bool> authorize(Future<void> Function(String token) exchange,
+      {bool androidServerExchange=false}) async {
     if(_busy)return false;
     if(!Platform.isAndroid&&!Platform.isIOS){
       throw OrbitIdentityException('Google sign-in is available on Android and iOS.');
     }
     _busy=true;
+    final serverExchange=Platform.isAndroid&&androidServerExchange;
     FirebaseAuth? auth;
     final timer=Stopwatch()..start();
     void mark(String stage){
@@ -32,14 +39,16 @@ abstract final class OrbitGoogleAuth {
       if(app.options.projectId!=projectId){
         throw OrbitIdentityException('Orbit Firebase configuration does not match.');
       }
-      final isolated=Firebase.apps.where((a)=>a.name=='orbit-google-auth').firstOrNull
-        ??await Firebase.initializeApp(name:'orbit-google-auth',options:app.options);
-      auth=FirebaseAuth.instanceFor(app:isolated);
+      if(!serverExchange){
+        final isolated=Firebase.apps.where((a)=>a.name=='orbit-google-auth').firstOrNull
+          ??await Firebase.initializeApp(name:'orbit-google-auth',options:app.options);
+        auth=FirebaseAuth.instanceFor(app:isolated);
+      }
       final google=GoogleSignIn.instance;
       await (_initialization??=google.initialize(
         clientId:Platform.isIOS?_iosClientId:null,serverClientId:_webClientId));
       mark('initialize');
-      await auth.signOut();
+      if(auth!=null)await auth.signOut();
       await google.signOut();
       mark('pre_sign_out');
       final account=await google.authenticate();
@@ -48,7 +57,13 @@ abstract final class OrbitGoogleAuth {
       if(googleToken==null||googleToken.isEmpty){
         throw OrbitIdentityException('Google did not return an identity proof.');
       }
-      final result=await auth.signInWithCredential(GoogleAuthProvider.credential(idToken:googleToken));
+      if(serverExchange){
+        mark('android_server_exchange_start');
+        await exchange(googleToken);
+        mark('orbit_exchange_and_secure_storage');
+        return true;
+      }
+      final result=await auth!.signInWithCredential(GoogleAuthProvider.credential(idToken:googleToken));
       mark('firebase_credential');
       // This is a newly authenticated, isolated Firebase session. Its ID token
       // is already fresh; the backend still verifies auth_time and replay.
