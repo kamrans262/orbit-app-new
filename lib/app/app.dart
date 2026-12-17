@@ -102,13 +102,14 @@ class _OrbitAppState extends State<OrbitApp> {
 
   Future<void> _googleSignIn(BuildContext context) async {
     final identity=OrbitIdentityClient.instance;
+    final serverExchange=OrbitGoogleAuth.useAndroidServerExchange;
     try{
       final completed=await OrbitGoogleAuth.authorize((token)async{
         if(!context.mounted||ModalRoute.of(context)?.isCurrent!=true){
           throw OrbitIdentityException('Google sign-in was cancelled.');
         }
-        await identity.exchangeGoogleToken(token);
-      });
+        await identity.exchangeGoogleToken(token,androidServerExchange:serverExchange);
+      },androidServerExchange:serverExchange);
       if(!completed||!context.mounted)return;
       final state=await identity.verifyFreshGoogleSession();
       if(!context.mounted)return;
