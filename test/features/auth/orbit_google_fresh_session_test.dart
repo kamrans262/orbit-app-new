@@ -14,6 +14,25 @@ void main(){
     'orbit.identity.user_id.v1':owner,
     'orbit.identity.installation.v1':installation,
   }));
+  test('Android server exchange opts in without changing legacy token payload',()async{
+    for(final serverExchange in [false,true]){
+      final client=OrbitIdentityClient(client:MockClient((request)async{
+        expect(request.url.path,'/api/v1/auth/google');
+        final body=jsonDecode(request.body) as Map;
+        expect(body['id_token'],'test-provider-token');
+        expect(body['device_public_id'],installation);
+        if(serverExchange){
+          expect(body['token_type'],'google');
+        }else{
+          expect(body.containsKey('token_type'),isFalse);
+        }
+        return http.Response(jsonEncode({'data':{
+          'access_token':'fresh-access','refresh_token':'fresh-refresh','user':{'id':owner}
+        }}),200);
+      }));
+      await client.exchangeGoogleToken('test-provider-token',androidServerExchange:serverExchange);
+    }
+  });
   for(final entry in <int,OrbitRestoreState>{
     200:OrbitRestoreState.authenticated,403:OrbitRestoreState.deviceRegistration,
     409:OrbitRestoreState.deletionPending,503:OrbitRestoreState.offlineProfile,
