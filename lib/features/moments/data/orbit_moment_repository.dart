@@ -981,6 +981,8 @@ class OrbitMomentRepository {
 
   /// Owner-device reconciliation. Only the server's pending All Friends
   /// tasks may be processed. No plaintext download or audience replacement.
+  // Only the failed task is cooled down, and only in this repository instance.
+  final _friendRepair404Until=<(String,String,String,int),DateTime>{};
   Future<int> syncAllFriends({required String owner,required bool Function() active}) async {
     Future<void> guard() async {
       if(!active()||await currentUserId()!=owner||!active()){
@@ -993,7 +995,9 @@ class OrbitMomentRepository {
     final rows=pending['items'];
     if(rows is! List||rows.length>10)throw const FormatException('Invalid Moment friend sync tasks.');
     var added=0;
-    if(rows.isNotEmpty)debugPrint('[OrbitMomentSync] pending tasks: ${rows.length}');
+    final now=DateTime.now();
+    _friendRepair404Until.removeWhere((key,until)=>key.$1!=owner||!until.isAfter(now));
+    var attempted=0;
     for(final row in rows){
       await guard();
       if(row is! Map || row['moment_id'] is! String || row['recipient_id'] is! String ||
@@ -1001,6 +1005,10 @@ class OrbitMomentRepository {
       final id=row['moment_id'] as String,recipient=row['recipient_id'] as String;
       final revision=row['revision'] as int;
       if(recipient==owner)continue;
+      final task=(owner,id,recipient,revision);
+      if(_friendRepair404Until.containsKey(task))continue;
+      attempted++;
+      var stage='moment_detail';
       OrbitSealedMedia? original,secondary;
       try{
         final item=await authorizedMoment(id);
@@ -1010,22 +1018,30 @@ class OrbitMomentRepository {
         final derivative=switch(item.mediaKind){
           'video'=>'poster','audio'=>'waveform',_=>'thumbnail'
         };
+        stage='recipient_keys';
         final people=await _keys.discover(audienceKind:'selected_friends',recipientIds:[recipient]);
         await guard();
+        stage='owner_original';
         original=await _ownerSealForGrant(item,'original');
         await guard();
+        stage='owner_preview';
         secondary=await _ownerSealForGrant(item,derivative);
         await guard();
         final envelopes=[...await _keys.encryptEnvelopes(original,people),
           ...await _keys.encryptEnvelopes(secondary,people)];
         await guard();
+        stage='submit';
         final response=await _api('POST','/moments/${Uri.encodeComponent(id)}/friend-sync',
           body:{'recipient_id':recipient,'revision':revision,'key_envelopes':envelopes});
         await guard();
         if(response['recipient_keys_confirmed']!=true)throw StateError('Moment keys not confirmed.');
         if(response['added']==true){added++;debugPrint('[OrbitMomentSync] device keys repaired');}
       }on OrbitIdentityException catch(e){
-        debugPrint('[OrbitMomentSync] repair HTTP ${e.statusCode}');
+        if(e.statusCode==404){
+          if(_friendRepair404Until.length>=100)_friendRepair404Until.remove(_friendRepair404Until.keys.first);
+          _friendRepair404Until[task]=DateTime.now().add(const Duration(minutes:5));
+        }
+        debugPrint('[OrbitMomentSync] repair $stage HTTP ${e.statusCode}');
         if(e.statusCode==401||e.statusCode==429)rethrow;
         // A deleted Moment, changed audience, or revoked friendship is not
         // a grant. Continue other eligible tasks; the next poll revalidates.
@@ -1037,6 +1053,7 @@ class OrbitMomentRepository {
         if(secondary!=null)secondary.key.fillRange(0,secondary.key.length,0);
       }
     }
+    if(attempted>0)debugPrint('[OrbitMomentSync] attempted repairs: $attempted');
     return added;
   }
 
