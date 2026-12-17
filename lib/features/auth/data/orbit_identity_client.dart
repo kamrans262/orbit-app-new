@@ -270,10 +270,11 @@ class OrbitIdentityClient {
     await _storeTokens(Map<String, dynamic>.from(result['data'] as Map));
   }
 
-  Future<void> exchangeGoogleToken(String token) async {
+  Future<void> exchangeGoogleToken(String token, {bool androidServerExchange = false}) async {
     final timer=Stopwatch()..start();
     final result=await _send('POST','/auth/google',body:<String,Object?>{
       'id_token':token,
+      if(androidServerExchange) 'token_type':'google',
       'device_public_id':await installationId,
       'platform':Platform.isIOS?'ios':'android',
       'device_name':Platform.isIOS?'My iPhone':'My Android',
