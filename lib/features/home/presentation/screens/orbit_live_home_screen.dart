@@ -411,7 +411,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
       unawaited(OrbitNotificationPushRuntime.instance.configure());
       unawaited(_refreshNotificationUnread());
-      if(OrbitRealtimeRefresh.current(this))unawaited(_revalidateVisibleAccess(reloadOnOwnerChange:true));
+      if(OrbitRealtimeRefresh.current(this)){
+        // An initial load invalidated by pause must not leave skeletons forever.
+        if([_circlesStatus,_friendsStatus,_momentsStatus].contains(HomeSectionStatus.loading)){
+          unawaited(_reload());
+        }else{
+          unawaited(_revalidateVisibleAccess(reloadOnOwnerChange:true));
+        }
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if(mounted)unawaited(_refreshPings());
         if(mounted)unawaited(_refreshSos());
@@ -446,16 +453,16 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     (WidgetsBinding.instance.lifecycleState==null||WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed);
 
   Future<void> _syncOwnMomentFriends() async {
-    if(!_momentSyncActive||_momentFriendSyncBusy||!OrbitM7Rollout.enabled)return;
+    if(!_momentSyncActive||_loading||_momentFriendSyncBusy||!OrbitM7Rollout.enabled)return;
     _momentFriendSyncBusy=true;
     try{
       final owner=await _identity.currentLocalSocialOwner();
-      if(owner==null||!_momentSyncActive)return;
+      if(owner==null||!_momentSyncActive||_loading)return;
       if(_momentSyncOwner!=owner){_momentSyncOwner=owner;_momentSyncAt=null;}
       final now=DateTime.now();
       if(_momentSyncAt!=null&&now.difference(_momentSyncAt!)<const Duration(seconds:25))return;
       _momentSyncAt=now;
-      await _moments.syncAllFriends(owner:owner,active:()=>_momentSyncActive&&_momentSyncOwner==owner);
+      await _moments.syncAllFriends(owner:owner,active:()=>_momentSyncActive&&!_loading&&_momentSyncOwner==owner);
     }on OrbitIdentityException catch(e){
       if(e.statusCode==429)_momentSyncAt=DateTime.now().add(e.retryAfter??const Duration(minutes:1));
     }catch(_){/* Retry on a future foreground tick; never widen access locally. */}
@@ -596,6 +603,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     if(full)_missingMomentPreviews.clear();
     bool includes(String name)=>full||section==name;
     final serial=full?++_epoch:_epoch;
+    final loadTimer=Stopwatch()..start();
     try {
       final owner=await _identity.currentLocalSocialOwner();
       if(!mounted || serial!=_epoch)return;
@@ -623,18 +631,37 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           setState(()=>_name=safe);
         }
       }
-      if(full){
-      unawaited(OrbitProfileAvatarService.instance.syncOwn());
-      if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
-      unawaited(_warmMessaging(owner));
-      // Plans have independent authorization; do not wait for media decryption.
-      unawaited(_refreshPlans());
+      if(full)unawaited(_refreshPlans());
+      var blocked=false;
+      bool current()=>mounted&&serial==_epoch&&_owner==owner&&!blocked;
+      Future<bool> stillOwner() async {
+        if(!current())return false;
+        final local=await _identity.currentLocalSocialOwner();
+        return current()&&local==owner;
       }
-      OrbitDashboardSnapshot? snapshot;
+      Future<void> lane(String name,Future<void> Function() work) async {
+        final timer=Stopwatch()..start();
+        try { await work(); }
+        catch(e){
+          if(_denied(e)&&current()){
+            // Concurrent lanes must not publish after another lane is denied.
+            blocked=true;
+            setState((){
+              _clearProtected();
+              _plansStatus=_circlesStatus=_friendsStatus=_momentsStatus=HomeSectionStatus.unavailable;
+            });
+          }
+          rethrow;
+        }finally{
+          debugPrint('[OrbitHomeTiming] $name: ${timer.elapsedMilliseconds} ms');
+        }
+      }
+      OrbitDashboardSnapshot? fetchedSnapshot;
       var partialUnavailable=false,dashboardFailed=false;
+      final dashboardTimer=Stopwatch()..start();
       if(OrbitM8Rollout.enabled) {
         try {
-          snapshot=await _dashboard.summary();
+          fetchedSnapshot=await _dashboard.summary();
         } on OrbitIdentityException catch(e) {
           if(_denied(e))rethrow;
           // 404 means M8 not rolled out; use each live M4/M5/M7 source,
@@ -642,8 +669,11 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           if(e.statusCode!=404){partialUnavailable=true;dashboardFailed=true;}
         }
       }
-      if(!mounted||serial!=_epoch||_owner!=owner)return;
-      if(full){
+      debugPrint('[OrbitHomeTiming] dashboard: ${dashboardTimer.elapsedMilliseconds} ms');
+      if(!await stillOwner())return;
+      final snapshot=fetchedSnapshot;
+      Future<void> loadName() async {
+      if(!full)return;
       String name='';
       try {
         if(snapshot!=null){
@@ -653,19 +683,25 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           final v=person['data'];
           if(v is Map && v['display_name'] is String)name=v['display_name'] as String;
         }
-        if(name.isNotEmpty && mounted && serial==_epoch && _owner==owner){
+        if(name.isNotEmpty && await stillOwner()){
           setState(()=>_name=name);
           try{await _identity.storeDashboardSafeShell(owner,name);}catch(_){}
         }
       }catch(e){if(_denied(e))rethrow;}
-      if(!mounted||serial!=_epoch||_owner!=owner)return;
-
       }
-      Set<String>? favorites=_favorites;
-      if(full){
-        try{favorites=await _favoriteRepo.load();}catch(e){if(_denied(e))rethrow;}
-        if(!mounted||serial!=_epoch||_owner!=owner)return;
-        setState(()=>_favorites=favorites);
+      Future<void> loadFavorites() async {
+        if(!full)return;
+        Set<String> next;
+        try{next=await _favoriteRepo.load();}catch(e){if(_denied(e))rethrow;return;}
+        if(!await stillOwner())return;
+        setState((){
+          _favorites=next;
+          _circleCards=orbitFavoritesFirst(_circleCards.map((c)=>HomeCircleSummaryData(
+            id:c.id,name:c.name,memberCount:c.memberCount,role:c.role,colorValue:c.colorValue,
+            isFavorite:next.contains('circle:${c.id}'))),(c)=>c.isFavorite);
+          _people=orbitFavoritesFirst(_people.map((p)=>p.copyWith(
+            isFavorite:next.contains('person:${p.id}'))),(p)=>p.isFavorite);
+        });
       }
       final hints=OrbitOperationalHints.current;
       bool visibleSection(DashboardState state)=>state==DashboardState.ready||state==DashboardState.empty;
@@ -675,6 +711,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       });
       // An M8 summary is already viewer-filtered. On legacy rollout,
       // each M4/M5 API must still validate authorization directly.
+      Future<void> loadCircles() async {
       if(includes('circles'))try{
         List<HomeCircleSummaryData> list=const [];
         var verified=!dashboardFailed;
@@ -682,7 +719,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(snapshot!=null){
           final source=snapshot.circles;
           if(source.state==DashboardState.unavailable){
-            if(mounted&&serial==_epoch&&_owner==owner)setState(()=>_circlesStatus=HomeSectionStatus.unavailable);
+            if(current())setState(()=>_circlesStatus=HomeSectionStatus.unavailable);
             partialUnavailable=true;
             verified=false;show=_showCircles;list=_circleCards;
           }
@@ -690,14 +727,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             show=true;
             list=source.items.map((c)=>HomeCircleSummaryData(
               id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,
-              colorValue:c.colorValue,isFavorite:favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
+              colorValue:c.colorValue,isFavorite:_favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
           }
         }else if(hints.dashboardVisible('show_circles')){
           final page=await _circles.list();
           show=true;
           list=page.items.take(hints.dashboardCircles).map((c)=>HomeCircleSummaryData(
             id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,
-            colorValue:c.colorValue,isFavorite:favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
+            colorValue:c.colorValue,isFavorite:_favorites?.contains('circle:${c.id}')==true)).toList(growable:false);
         }
         List<HomeCircleSummaryData> discovery=verified?const []:_publicCircles;
         if(show&&list.isEmpty&&verified){
@@ -707,7 +744,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           }catch(e){if(_denied(e)&&e is OrbitIdentityException&&e.statusCode!=404)rethrow;
             if(e is! OrbitIdentityException||e.statusCode!=404){verified=false;partialUnavailable=true;}}
         }
-        if(mounted&&serial==_epoch&&_owner==owner&&await _identity.currentLocalSocialOwner()==owner) {
+        if(await stillOwner()) {
           setState(() {_showCircles=show; _circleCards=orbitFavoritesFirst(list,(c)=>c.isFavorite); _publicCircles=discovery;
             _circlesStatus=verified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;});
           _syncPresenceCircles();
@@ -715,16 +752,18 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }catch(e){
         if(_denied(e))rethrow;
         if(e is! OrbitIdentityException || e.statusCode!=404)partialUnavailable=true;
-        if(mounted&&serial==_epoch)setState(()=>_circlesStatus=HomeSectionStatus.unavailable);
-        if(!orbitTemporaryReadFailure(e)&&mounted&&serial==_epoch) {
+        if(current())setState(()=>_circlesStatus=HomeSectionStatus.unavailable);
+        if(!orbitTemporaryReadFailure(e)&&current()) {
           setState(() {_circleCards=const []; _publicCircles=const []; _showCircles=false;});
           _syncPresenceCircles();
         }
       }
 
+      }
+      Future<void> loadFriends() async {
       if(includes('friends'))try {
         if(snapshot?.people.state==DashboardState.unavailable){partialUnavailable=true;
-          if(mounted&&serial==_epoch)setState(()=>_friendsStatus=HomeSectionStatus.unavailable);
+          if(current())setState(()=>_friendsStatus=HomeSectionStatus.unavailable);
         }else{
         var verified=!dashboardFailed;
         final page=_showPeople?await _social.friends():null;
@@ -739,12 +778,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             if(e is! OrbitIdentityException||e.statusCode!=404){verified=false;partialUnavailable=true;}}
         }
         final nextPeople=items.map((p)=>FavoritePersonData(id:p.id,name:p.name,status:'Friend',imagePath:'',
-            isOnline:null,avatarMediaId:p.avatarMediaId,isFavorite:favorites?.contains('person:${p.id}')==true)).toList();
-        if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
+            isOnline:null,avatarMediaId:p.avatarMediaId,isFavorite:_favorites?.contains('person:${p.id}')==true)).toList();
+        if(!await stillOwner()){
           for(final person in nextPeople){_evictAvatar(person.avatarBytes);}
           return;
         }
-        if(mounted&&serial==_epoch&&_owner==owner)setState((){
+        if(current())setState((){
           for(final person in _people){_evictAvatar(person.avatarBytes);}
           _people=orbitFavoritesFirst(nextPeople,(p)=>p.isFavorite);
           _friendsStatus=verified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;
@@ -757,8 +796,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }catch(e){
         if(_denied(e))rethrow;
         partialUnavailable=true;
-        if(mounted&&serial==_epoch)setState(()=>_friendsStatus=HomeSectionStatus.unavailable);
-        if(!orbitTemporaryReadFailure(e)&&mounted&&serial==_epoch)setState((){
+        if(current())setState(()=>_friendsStatus=HomeSectionStatus.unavailable);
+        if(!orbitTemporaryReadFailure(e)&&current())setState((){
           for(final person in _people){_evictAvatar(person.avatarBytes);}
           _people=const [];
           _peopleById.clear();
@@ -766,6 +805,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         });
       }
 
+      }
+      Future<void> loadMoments() async {
       if(includes('moments')){
       final visible=<MomentData>[];
       var momentsVerified=!dashboardFailed && snapshot?.moments.state!=DashboardState.unavailable;
@@ -780,7 +821,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }else if(canRead) {
           final allowed=snapshot==null ? null :
             {for(final m in snapshot.moments.items)m.id:m.revision};
-          var rail=await _moments.feed(rail:true);
+          var rail=await _moments.feed(rail:true,maxItems:20);
           final personal=rail.where((m)=>allowed==null||allowed[m.id]==m.audienceRevision).toList();
           if(personal.isEmpty&&await _moments.publicEnabled())rail=await _moments.publicFeed(rail:true,maxItems:3);
           for(final moment in rail) {
@@ -799,7 +840,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
                   thumbnail=await _moments.photo(moment);
                 }on OrbitIdentityException catch(e){
                   if(e.statusCode!=404)rethrow;
-                  if(!mounted||serial!=_epoch||_owner!=owner)return;
+                  if(!current())return;
                   _missingMomentPreviews.add(previewKey);
                 }
               }
@@ -849,7 +890,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(_denied(e))rethrow;
         partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
       }
-      if(!mounted||serial!=_epoch||_owner!=owner||await _identity.currentLocalSocialOwner()!=owner){
+      if(!await stillOwner()){
         for(final data in visible){
           final bytes=data.encryptedImageBytes;
           if(bytes!=null)unawaited(MemoryImage(bytes).evict());
@@ -870,7 +911,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         _authors..clear()..addAll(authors);
       });
       }
-      if(mounted&&serial==_epoch&&_owner==owner)setState((){
+      }
+      await Future.wait<void>([
+        lane('circles',loadCircles),lane('friends',loadFriends),lane('moments',loadMoments),
+        if(full)lane('favorites',loadFavorites),if(full)lane('greeting',loadName),
+      ]);
+      if(current())setState((){
         if(full||partialUnavailable)_notice=partialUnavailable?'Some Home sections could not be verified.':null;
         else if(_notice=='Some Home sections could not be verified.'&&
             ![_circlesStatus,_friendsStatus].contains(HomeSectionStatus.unavailable)&&
@@ -903,7 +949,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(_reloadQueued){_reloadQueued=false;_queuedSections.clear();unawaited(_reload());}
         else if(_queuedSections.isNotEmpty){final next=_queuedSections.first;_queuedSections.remove(next);unawaited(_reload(section:next));}
       }
-      if(full&&mounted && _owner.isNotEmpty){
+      debugPrint('[OrbitHomeTiming] ${section??'full'} total: ${loadTimer.elapsedMilliseconds} ms');
+      if(full&&mounted&&serial==_epoch&&_owner.isNotEmpty&&!_loading){
+        // Do not let optional encrypted work contend with the first Home read.
+        unawaited(OrbitProfileAvatarService.instance.syncOwn());
+        unawaited(_warmMessaging(_owner));
+        if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
         unawaited(_refreshSponsored());
       }
     }
