@@ -745,7 +745,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             if(e is! OrbitIdentityException||e.statusCode!=404){verified=false;partialUnavailable=true;}}
         }
         if(await stillOwner()) {
-          setState(() {_showCircles=show; _circleCards=orbitFavoritesFirst(list,(c)=>c.isFavorite); _publicCircles=discovery;
+          setState(() {_showCircles=show; _circleCards=orbitFavoritesFirst(list.map((c)=>HomeCircleSummaryData(id:c.id,name:c.name,role:c.role,memberCount:c.memberCount,colorValue:c.colorValue,isFavorite:_favorites?.contains('circle:${c.id}')==true)),(c)=>c.isFavorite); _publicCircles=discovery;
             _circlesStatus=verified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;});
           _syncPresenceCircles();
         }
@@ -785,7 +785,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
         if(current())setState((){
           for(final person in _people){_evictAvatar(person.avatarBytes);}
-          _people=orbitFavoritesFirst(nextPeople,(p)=>p.isFavorite);
+          _people=orbitFavoritesFirst(nextPeople.map((p)=>p.copyWith(isFavorite:_favorites?.contains('person:${p.id}')==true)),(p)=>p.isFavorite);
           _friendsStatus=verified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;
           _suggestedById..clear()..addEntries(suggestions.map((p)=>MapEntry(p.id,p)));
           _peopleById
@@ -807,110 +807,133 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
       }
       Future<void> loadMoments() async {
-      if(includes('moments')){
-      final visible=<MomentData>[];
-      var momentsVerified=!dashboardFailed && snapshot?.moments.state!=DashboardState.unavailable;
-      var momentFeedUnavailable=!momentsVerified;
-      final authorized=<String,OrbitLiveMoment>{};
-      final authors=<String,String>{};
-      try {
-        final canRead=_showMoments && OrbitM7Rollout.enabled &&
-          (snapshot==null || snapshot.can('moments'));
-        if(snapshot?.moments.state==DashboardState.unavailable||(_showMoments&&!canRead)){
-          partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
-        }else if(canRead) {
-          final allowed=snapshot==null ? null :
-            {for(final m in snapshot.moments.items)m.id:m.revision};
-          var rail=await _moments.feed(rail:true,maxItems:20);
-          final personal=rail.where((m)=>allowed==null||allowed[m.id]==m.audienceRevision).toList();
-          if(personal.isEmpty&&await _moments.publicEnabled())rail=await _moments.publicFeed(rail:true,maxItems:3);
-          for(final moment in rail) {
-            if(visible.length>=(snapshot==null?hints.dashboardMoments:3))break;
-            if(moment.audienceKind!='everyone'&&allowed!=null && allowed[moment.id]!=moment.audienceRevision)continue;
-            try {
-              if(!await _moments.remainsAuthorized(moment)){momentsVerified=false;continue;}
-              // A missing preview is not a missing Moment. Keep its authorized
-              // card with the existing image fallback, and do not request the
-              // same absent resource again on a section-only reload.
-              final previewKey=(moment.id,moment.contextId,moment.mediaId,
-                moment.publishVersion,moment.audienceRevision,moment.mediaKind);
-              Uint8List? thumbnail;
-              if(!_missingMomentPreviews.contains(previewKey)){
-                try{
-                  thumbnail=await _moments.photo(moment);
-                }on OrbitIdentityException catch(e){
-                  if(e.statusCode!=404)rethrow;
-                  if(!current())return;
-                  _missingMomentPreviews.add(previewKey);
-                }
-              }
-              if(thumbnail==null)momentsVerified=false;
-              if(!await _moments.remainsAuthorized(moment)) {
-                _evictAvatar(thumbnail);
-                momentsVerified=false;continue;
-              }
-              final supplied=moment.creatorDisplayName?.trim();
-              var author=supplied!=null&&supplied.isNotEmpty?supplied:'Orbit member';
-              if(supplied==null||supplied.isEmpty){
-                try{author=await _moments.name(moment.creatorId);}
-                on OrbitIdentityException catch(e){
-                  if(e.statusCode!=404)rethrow;
-                  // Optional profile preview must not discard the Moment.
-                }
-              }
-              Uint8List? avatar;
-              final avatarId=moment.creatorAvatarMediaId;
-              if(avatarId!=null&&avatarId.isNotEmpty){
-                try{avatar=await _moments.authorAvatar(avatarId);}catch(_){}
-              }
-              if(!await _moments.remainsAuthorized(moment)){
-                _evictAvatar(avatar);_evictAvatar(thumbnail);
-                momentsVerified=false;continue;
-              }
-              final elapsed=DateTime.now().difference(moment.publishedAt);
-              final time=elapsed.inMinutes<1 ? 'Just now' :
-                elapsed.inHours<1 ? elapsed.inMinutes.toString()+'m ago' :
-                elapsed.inHours.toString()+'h ago';
-              visible.add(MomentData(id:moment.id,name:author,timeLabel:time,
-                imagePath:'',encryptedImageBytes:thumbnail,senderAvatarBytes:avatar,
-                mediaKind:moment.mediaKind));
-              authorized[moment.id]=moment;
-              authors[moment.id]=author;
-            }catch(e){
-              // Preview failures are local; session expiry is not.
-              if(e is OrbitIdentityException&&e.statusCode==401)rethrow;
-              if(e is! OrbitIdentityException||e.statusCode!=404||await _moments.remainsAuthorized(moment)){
-                momentsVerified=false;
-                debugPrint('[OrbitMomentSync] Home preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
+        if(!includes('moments'))return;
+        final visible=<String,MomentData>{};
+        final authorized=<String,OrbitLiveMoment>{};
+        final authors=<String,String>{};
+        var momentsVerified=!dashboardFailed&&snapshot?.moments.state!=DashboardState.unavailable;
+        var momentFeedUnavailable=!momentsVerified;
+        MomentData card(OrbitLiveMoment m,String author,{Uint8List? thumbnail,Uint8List? avatar}){
+          final elapsed=DateTime.now().difference(m.publishedAt);
+          final time=elapsed.inMinutes<1?'Just now':elapsed.inHours<1?
+            '${elapsed.inMinutes}m ago':'${elapsed.inHours}h ago';
+          return MomentData(id:m.id,name:author,timeLabel:time,imagePath:'',
+            encryptedImageBytes:thumbnail,senderAvatarBytes:avatar,mediaKind:m.mediaKind);
+        }
+        Future<bool> publish() async {
+          if(!await stillOwner())return false;
+          setState((){
+            for(final old in _recent){
+              final next=visible[old.id];
+              if(!identical(old.encryptedImageBytes,next?.encryptedImageBytes))_evictAvatar(old.encryptedImageBytes);
+              if(!identical(old.senderAvatarBytes,next?.senderAvatarBytes))_evictAvatar(old.senderAvatarBytes);
+            }
+            _recent=visible.values.toList(growable:false);
+            _byId..clear()..addAll(authorized);
+            _authors..clear()..addAll(authors);
+            _momentsStatus=momentsVerified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;
+            _momentPreviewOnlyFailure=!momentsVerified&&!momentFeedUnavailable;
+          });
+          return true;
+        }
+        Future<void> hydrate(OrbitLiveMoment moment) async {
+          Uint8List? thumbnail,avatar;
+          var adopted=false;
+          try {
+            if(!current())return;
+            final key=(moment.id,moment.contextId,moment.mediaId,
+              moment.publishVersion,moment.audienceRevision,moment.mediaKind);
+            if(!_missingMomentPreviews.contains(key)){
+              try{thumbnail=await _moments.photo(moment);}
+              on OrbitIdentityException catch(e){
+                if(e.statusCode!=404)rethrow;
+                if(!current())return;
+                _missingMomentPreviews.add(key);
               }
             }
+            if(thumbnail==null)momentsVerified=false;
+            if(!current())return;
+            if(!await _moments.remainsAuthorized(moment)){
+              momentsVerified=false;
+              visible.remove(moment.id);authorized.remove(moment.id);authors.remove(moment.id);
+              await publish();return;
+            }
+            var author=authors[moment.id]??'Orbit member';
+            final supplied=moment.creatorDisplayName?.trim();
+            if(supplied==null||supplied.isEmpty){
+              try{author=await _moments.name(moment.creatorId);}
+              on OrbitIdentityException catch(e){if(e.statusCode!=404)rethrow;}
+            }
+            if(!current())return;
+            final avatarId=moment.creatorAvatarMediaId;
+            if(avatarId!=null&&avatarId.isNotEmpty){
+              try{avatar=await _moments.authorAvatar(avatarId);}catch(_){}
+            }
+            if(!await _moments.remainsAuthorized(moment)){
+              momentsVerified=false;
+              visible.remove(moment.id);authorized.remove(moment.id);authors.remove(moment.id);
+              await publish();return;
+            }
+            if(!await stillOwner())return;
+            visible[moment.id]=card(moment,author,thumbnail:thumbnail,avatar:avatar);
+            authors[moment.id]=author;
+            adopted=await publish();
+          }catch(e){
+            if(e is OrbitIdentityException&&e.statusCode==401)rethrow;
+            momentsVerified=false;
+            if(current()){
+              if(!await _moments.remainsAuthorized(moment)){
+                visible.remove(moment.id);authorized.remove(moment.id);authors.remove(moment.id);
+              }
+              await publish();
+              debugPrint('[OrbitMomentSync] Home preview unavailable: ${e is OrbitIdentityException?e.statusCode:e.runtimeType}');
+            }
+          }finally{
+            if(!adopted){_evictAvatar(thumbnail);_evictAvatar(avatar);}
           }
         }
-      }catch(e){
-        if(_denied(e))rethrow;
-        partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
-      }
-      if(!await stillOwner()){
-        for(final data in visible){
-          final bytes=data.encryptedImageBytes;
-          if(bytes!=null)unawaited(MemoryImage(bytes).evict());
-          _evictAvatar(data.senderAvatarBytes);
+        try {
+          final canRead=_showMoments&&OrbitM7Rollout.enabled&&(snapshot==null||snapshot.can('moments'));
+          if(snapshot?.moments.state==DashboardState.unavailable||(_showMoments&&!canRead)){
+            partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
+          }else if(canRead){
+            final allowed=snapshot==null?null:{for(final m in snapshot.moments.items)m.id:m.revision};
+            var rail=await _moments.feed(rail:true,maxItems:20);
+            final personal=rail.where((m)=>allowed==null||allowed[m.id]==m.audienceRevision).toList();
+            if(personal.isEmpty&&await _moments.publicEnabled())rail=await _moments.publicFeed(rail:true,maxItems:3);
+            final limit=snapshot==null?hints.dashboardMoments:3;
+            final candidates=rail.where((m)=>m.audienceKind=='everyone'||allowed==null||allowed[m.id]==m.audienceRevision).toList();
+            // Verify only the needed cards, with at most three concurrent checks.
+            for(var offset=0;offset<candidates.length&&visible.length<limit;){
+              if(!current())return;
+              final room=limit-visible.length;
+              final batch=candidates.skip(offset).take(room<3?room:3).toList();
+              offset+=batch.length;
+              final checks=await Future.wait(batch.map(_moments.remainsAuthorized));
+              if(!await stillOwner())return;
+              for(var i=0;i<batch.length;i++){
+                final m=batch[i];
+                if(!checks[i]){momentsVerified=false;continue;}
+                if(visible.containsKey(m.id))continue;
+                final supplied=m.creatorDisplayName?.trim();
+                final author=supplied!=null&&supplied.isNotEmpty?supplied:'Orbit member';
+                authorized[m.id]=m;authors[m.id]=author;visible[m.id]=card(m,author);
+              }
+            }
+            // Publish verified metadata immediately; encrypted media does not block the rail.
+            if(!await publish())return;
+            debugPrint('[OrbitHomeTiming] moment cards ready: ${loadTimer.elapsedMilliseconds} ms');
+            final selected=authorized.values.toList(growable:false);
+            for(var offset=0;offset<selected.length;offset+=3){
+              if(!current())return;
+              await Future.wait<void>(selected.skip(offset).take(3).map(hydrate));
+            }
+          }
+        }catch(e){
+          if(_denied(e))rethrow;
+          partialUnavailable=true;momentsVerified=false;momentFeedUnavailable=true;
         }
-        return;
-      }
-      setState((){
-        _momentsStatus=momentsVerified?HomeSectionStatus.ready:HomeSectionStatus.unavailable;
-        _momentPreviewOnlyFailure=!momentsVerified&&!momentFeedUnavailable;
-        for(final item in _recent) {
-          final bytes=item.encryptedImageBytes;
-          if(bytes!=null)unawaited(MemoryImage(bytes).evict());
-          _evictAvatar(item.senderAvatarBytes);
-        }
-        _recent=visible;
-        _byId..clear()..addAll(authorized);
-        _authors..clear()..addAll(authors);
-      });
-      }
+        await publish();
       }
       await Future.wait<void>([
         lane('circles',loadCircles),lane('friends',loadFriends),lane('moments',loadMoments),
