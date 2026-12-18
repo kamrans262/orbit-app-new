@@ -374,13 +374,16 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       !_peopleLoading&&OrbitRealtimeRefresh.current(this);
     try{
       if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner){
-        if(current())setState((){_friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();});
-        _peopleLoaded=false;_peopleRefresh?.request();return;
+        if(current()){
+          setState((){_peopleLoaded=false;_friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();});
+          _peopleRefresh?.request();
+        }
+        return;
       }
       final revision=await _social.currentRevision();
       if(!current())return;
       if(revision!=_peopleRevision){
-        _peopleRefresh?.request();return;
+        await _loadPeople();return;
       }
       final previous=Map<String,OrbitLiveMoment>.of(_latest);
       final invalid=<String>[];
@@ -401,9 +404,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       // Preserve the existing fail-closed behavior when authorization cannot
       // be verified. A later realtime event or recovery read may restore it.
       if(current())setState((){
-        _friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
+        _peopleLoaded=false;_friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
       });
-      _peopleLoaded=false;
     }finally{_checkingPeopleAccess=false;}
   }
   Future<void> _loadPeople() async{
@@ -444,6 +446,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       });
       final latest=<String,OrbitLiveMoment>{};
       Set<String> seen={};
+      var feedVerified=true;
       try{
         final feed=await _moments.feed(rail:true,maxItems:40);
         for(final m in feed){
@@ -462,7 +465,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
             if(await _moments.remainsAuthorized(m))photos[m.creatorId]=bytes;
           }catch(_){}
         }
-      }catch(_){latest.clear();photos.clear();seen={};}
+      }catch(_){feedVerified=false;latest.clear();photos.clear();seen={};}
       if(!mounted||epoch!=_peopleEpoch||
           await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner)return;
       setState((){
@@ -470,7 +473,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         _friends..clear()..addAll(friends);
         _latest..clear()..addAll(latest);
         _photos..clear()..addAll(photos);
-        _seen=seen;_peopleRevision=revision;_peopleLoaded=true;_rebuildAuthorizedPeople();
+        _seen=seen;_peopleRevision=revision;_peopleLoaded=feedVerified;_rebuildAuthorizedPeople();
       });
     }catch(_){
       if(mounted&&epoch==_peopleEpoch)setState((){
