@@ -7,10 +7,14 @@ import '../data/orbit_realtime_runtime.dart';
 class OrbitRealtimeRefresh {
   OrbitRealtimeRefresh({required this.modules,required this.visible,required this.refresh,
     this.fallback=false,this.invalidate,Stream<Set<String>>? changes,bool? enabled,
-    Duration Function()? interval,this.minimumInterval=const Duration(seconds:3),
+    Duration Function()? interval,bool Function(Set<String>)? coverage,this.minimumInterval=const Duration(seconds:3),
     this.debounce=const Duration(milliseconds:750)}):_changes=changes??OrbitRealtimeRuntime.instance.changes,
     _enabled=enabled??OrbitRealtimeRollout.selected,
-    _interval=interval??(()=>OrbitRealtimeRuntime.instance.pollInterval);
+    _interval=interval??(()=>OrbitRealtimeRuntime.instance.pollInterval),
+    _coverage=coverage??((modules){
+      final runtime=OrbitRealtimeRuntime.instance;
+      return OrbitRealtimeRollout.selected&&runtime.connected&&modules.every(runtime.allows);
+    });
   final Set<String> modules;
   final bool Function() visible;
   final Future<void> Function() refresh;
@@ -20,6 +24,10 @@ class OrbitRealtimeRefresh {
   final Stream<Set<String>> _changes;
   final bool _enabled;
   final Duration Function() _interval;
+  final bool Function(Set<String>) _coverage;
+  /// A healthy connection alone is insufficient: every required module must
+  /// be enabled for this viewer before a content polling fallback is skipped.
+  bool get hasLiveCoverage=>_enabled&&_coverage(modules);
   StreamSubscription<Set<String>>? _sub;
   Timer? _debounce,_poll,_cooldown;
   bool _running=false,_pending=false,_disposed=false,_hiddenDirty=false;
@@ -44,12 +52,15 @@ class OrbitRealtimeRefresh {
     if(_running||_cooldown!=null||_debounce!=null)return;
     request();
   }
+  /// Only recover via polling when the required realtime transport is absent.
+  /// Mandatory permission, expiry and safety checks may still use poll().
+  void pollWhenUncovered(){if(!hasLiveCoverage)poll();}
   /// Called when a retained tab becomes active. Catch up only if an event
   /// was received while hidden; do not discard the mounted view or scroll.
-  void becameVisible(){
-    if(_disposed||!visible()||!_hiddenDirty)return;
-    _hiddenDirty=false;
-    request();
+  void becameVisible({bool recoverIfUncovered=false}){
+    if(_disposed||!visible())return;
+    if(_hiddenDirty){_hiddenDirty=false;request();}
+    else if(recoverIfUncovered)pollWhenUncovered();
   }
   void request(){
     if(_disposed||!visible())return;
