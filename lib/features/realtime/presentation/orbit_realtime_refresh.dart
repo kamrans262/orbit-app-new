@@ -63,7 +63,8 @@ class OrbitRealtimeRefresh {
     else if(recoverIfUncovered)pollWhenUncovered();
   }
   void request(){
-    if(_disposed||!visible())return;
+    if(_disposed)return;
+    if(!visible()){_hiddenDirty=true;return;}
     _pending=true;
     if(_running||_debounce!=null||_cooldown!=null)return;
     _debounce=Timer(debounce,(){_debounce=null;unawaited(_run());});
