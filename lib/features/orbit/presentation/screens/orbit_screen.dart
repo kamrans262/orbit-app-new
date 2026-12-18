@@ -185,7 +185,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
   Set<String> _seen={};
   Timer? _peopleTimer;
   OrbitRealtimeRefresh? _peopleRefresh;
-  bool _peopleLoading=false,_sending=false;
+  bool _peopleLoading=false,_sending=false,_checkingPeopleAccess=false,_peopleLoaded=false;
+  int? _peopleRevision;
   int _peopleEpoch=0;
   String? _owner;
   bool? _tabActive;
@@ -206,7 +207,11 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         visible:()=>OrbitRealtimeRefresh.current(this),refresh:_loadPeople,
         minimumInterval:const Duration(seconds:25))..start();
       _peopleTimer=Timer.periodic(const Duration(seconds:25),(_){
-        if(OrbitRealtimeRefresh.current(this))unawaited(_loadPeople());
+        if(!OrbitRealtimeRefresh.current(this))return;
+        final binding=_peopleRefresh;
+        if(binding==null)return;
+        if(!_peopleLoaded||!binding.hasLiveCoverage){binding.poll();}
+        else{unawaited(_checkPeopleAccess());}
       });
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(_loadPeople());});
     }
@@ -221,14 +226,18 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
     super.didChangeDependencies();
     final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
     if(widget.liveMode&&active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)unawaited(_loadPeople());
+      if(!mounted)return;
+      final binding=_peopleRefresh;
+      binding?.becameVisible(recoverIfUncovered:true);
+      if(!_peopleLoaded)binding?.poll();
+      else unawaited(_checkPeopleAccess());
     });
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(!widget.liveMode)return;
     if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden){
-      ++_peopleEpoch;
+      ++_peopleEpoch;_peopleLoaded=false;
       if(mounted)setState((){_clearMomentPhotos();_rebuildAuthorizedPeople();});
     }else if(state==AppLifecycleState.resumed&&OrbitRealtimeRefresh.current(this)){
       unawaited(_loadPeople());
@@ -354,6 +363,49 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       _rebuildAuthorizedPeople();
     });
   }
+  // A quiet, bounded access check is not a feed refresh. Keep expiry and
+  // revocation enforced even when no new realtime signal reaches this device.
+  Future<void> _checkPeopleAccess() async{
+    if(!mounted||_peopleLoading||_checkingPeopleAccess||
+        !OrbitRealtimeRefresh.current(this))return;
+    _checkingPeopleAccess=true;
+    final epoch=_peopleEpoch,owner=_owner;
+    bool current()=>mounted&&epoch==_peopleEpoch&&owner==_owner&&
+      !_peopleLoading&&OrbitRealtimeRefresh.current(this);
+    try{
+      if(owner==null||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner){
+        if(current())setState((){_friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();});
+        _peopleLoaded=false;_peopleRefresh?.request();return;
+      }
+      final revision=await _social.currentRevision();
+      if(!current())return;
+      if(revision!=_peopleRevision){
+        _peopleRefresh?.request();return;
+      }
+      final previous=Map<String,OrbitLiveMoment>.of(_latest);
+      final invalid=<String>[];
+      for(final entry in previous.entries){
+        if(!current())return;
+        if(!await _moments.remainsAuthorized(entry.value))invalid.add(entry.key);
+      }
+      if(!current()||await OrbitIdentityClient.instance.currentLocalSocialOwner()!=owner||!current())return;
+      if(invalid.isNotEmpty)setState((){
+        for(final id in invalid){
+          _latest.remove(id);
+          final bytes=_photos.remove(id);
+          if(bytes!=null)unawaited(MemoryImage(bytes).evict());
+        }
+        _rebuildAuthorizedPeople();
+      });
+    }catch(_){
+      // Preserve the existing fail-closed behavior when authorization cannot
+      // be verified. A later realtime event or recovery read may restore it.
+      if(current())setState((){
+        _friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
+      });
+      _peopleLoaded=false;
+    }finally{_checkingPeopleAccess=false;}
+  }
   Future<void> _loadPeople() async{
     if(!mounted||_peopleLoading||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)return;
     _peopleLoading=true;final epoch=++_peopleEpoch;
@@ -369,8 +421,10 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
       _owner=owner;
       if(owner==null)return;
       final friends=<String,OrbitPerson>{};
+      int? revision;
       for(var page=1;page<=10;page++){
         final result=await _social.friends(page:page);
+        revision??=result.revision;
         for(final p in result.items){friends[p.id]=p;}
         if(!result.hasMore)break;
       }
@@ -401,7 +455,8 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
           if(!mounted||epoch!=_peopleEpoch)break;
           try{
             final old=_latest[m.creatorId];
-            final retained=old?.id==m.id&&old?.audienceRevision==m.audienceRevision
+            final retained=old?.id==m.id&&old?.audienceRevision==m.audienceRevision&&
+              old?.contextId==m.contextId&&old?.mediaId==m.mediaId&&old?.publishVersion==m.publishVersion
               ?_photos[m.creatorId]:null;
             final bytes=retained??await _moments.photo(m);
             if(await _moments.remainsAuthorized(m))photos[m.creatorId]=bytes;
@@ -415,11 +470,11 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
         _friends..clear()..addAll(friends);
         _latest..clear()..addAll(latest);
         _photos..clear()..addAll(photos);
-        _seen=seen;_rebuildAuthorizedPeople();
+        _seen=seen;_peopleRevision=revision;_peopleLoaded=true;_rebuildAuthorizedPeople();
       });
     }catch(_){
       if(mounted&&epoch==_peopleEpoch)setState((){
-        _friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
+        _peopleLoaded=false;_friends.clear();_clearMomentPhotos();_rebuildAuthorizedPeople();
       });
     }finally{
       if(!mounted||epoch!=_peopleEpoch){
