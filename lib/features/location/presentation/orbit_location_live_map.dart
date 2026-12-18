@@ -106,8 +106,10 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
     if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted)return;
       // Map positions are time-limited; revalidate without clearing the map.
-      _firebaseRefresh?.becameVisible();
-      unawaited(_refresh(silent:true));
+      final binding=_firebaseRefresh;
+      binding?.becameVisible(recoverIfUncovered:true);
+      // Revalidate expiring locations and active grants, not an unchanged empty map.
+      if(_snapshot==null||_active||(_snapshot?.markers.isNotEmpty??false))binding?.poll();
     });
   }
 
@@ -125,11 +127,16 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
       unawaited(_refresh());
       _refreshTimer=Timer.periodic(const Duration(seconds:20),(_){
         if(!_foreground)return;
-        if(_active){unawaited(_refresh(silent:true));return;}
+        if(_active&&!OrbitRealtimeRefresh.current(this)){
+          // Outgoing sharing needs its existing permission/GPS heartbeat even on another tab.
+          unawaited(_refresh(silent:true));return;
+        }
         if(OrbitRealtimeRefresh.current(this)) {
-          if(OrbitRealtimeRollout.selected){_firebaseRefresh?.poll();}else{
-          unawaited(_refresh(silent:true));
-          }
+          final binding=_firebaseRefresh;
+          if(binding==null)return;
+          // Nonempty location projections expire; keep their bounded privacy check.
+          if(_active||_snapshot==null||(_snapshot?.markers.isNotEmpty??false))binding.poll();
+          else binding.pollWhenUncovered();
         }
       });
     }
