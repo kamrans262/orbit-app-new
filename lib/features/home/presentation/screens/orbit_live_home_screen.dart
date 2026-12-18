@@ -146,7 +146,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   int? _notificationUnread;
   bool _refreshingUnread=false;
   int _epoch=0;
-  OrbitRealtimeRefresh? _realtimeRefresh,_otherHomeRefresh,_inboxRefresh;
+  OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
+  String? _lastDashboardRevision;
+  bool _homeChangePending=false;
+  DateTime? _lastAccessCheck;
   bool _momentFriendSyncBusy=false,_checkingVisibleAccess=false;
   String? _momentSyncOwner;
   DateTime? _momentSyncAt;
@@ -156,7 +159,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     super.didChangeDependencies();
     final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
     if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted){_realtimeRefresh?.becameVisible();_otherHomeRefresh?.becameVisible();}
+      if(mounted)_realtimeRefresh?.becameVisible();
     });
   }
 
@@ -165,16 +168,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     super.initState();
     if(OrbitRealtimeRollout.selected){
       OrbitRealtimeRuntime.instance.start();
-      // Social/Moment events only revalidate displayed cards. New content
-      // and thumbnails load on pull-to-refresh, not background events.
-      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments'},
+      // M25 intentionally emits a generic revision, not a domain payload.
+      // Share one lane; compare the authorized dashboard revision before
+      // fetching cards again. Plans have their own independent read.
+      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','check_in','activity'},
         visible:()=>OrbitRealtimeRefresh.current(this),
-        refresh:_revalidateVisibleAccess,minimumInterval:const Duration(seconds:25))..start();
-      _otherHomeRefresh=OrbitRealtimeRefresh(modules:const {'circles','plans','check_in','activity'},
-        visible:()=>OrbitRealtimeRefresh.current(this),refresh:() async {
-          await _reload(section:'circles');
-          await _refreshPlans();
-        },minimumInterval:const Duration(seconds:25))..start();
+        refresh:_handleHomeChange,minimumInterval:const Duration(seconds:25))..start();
       _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
         // Safety and unread badges remain session-wide even on other tabs.
         visible:()=>OrbitRealtimeRefresh.routeCurrent(this),refresh:() async {
@@ -188,7 +187,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
       if(OrbitRealtimeRefresh.current(this)){
         final binding=_realtimeRefresh;
-        if(binding!=null){binding.request();}else{unawaited(_revalidateVisibleAccess());}
+        if(binding!=null){binding.request();}else{unawaited(_handleHomeChange());}
       }
     });
     if(OrbitM7Rollout.enabled) {
@@ -217,7 +216,10 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
         if(OrbitRealtimeRefresh.current(this)){
           // No feed reload or thumbnail retry on a timer.
-          unawaited(_revalidateVisibleAccess());
+          final last=_lastAccessCheck;
+          if(last==null||DateTime.now().difference(last)>=const Duration(seconds:25)){
+            unawaited(_revalidateVisibleAccess());
+          }
         }
       }
       if(mounted && !_loading &&
@@ -429,7 +431,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   @override
   void dispose(){
-    _realtimeRefresh?.dispose();_otherHomeRefresh?.dispose();_inboxRefresh?.dispose();
+    _realtimeRefresh?.dispose();_inboxRefresh?.dispose();
     ++_epoch;
     _revalidation?.cancel();
     if (OrbitPresenceRollout.enabled) {
@@ -472,9 +474,27 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   // The background lane never fetches a feed, downloads a thumbnail or
   // inserts cards. It only checks the mounted account and removes invalid
   // content. Explicit refresh retains the existing full loading pipeline.
-  Future<void> _revalidateVisibleAccess({bool reloadOnOwnerChange=false}) async {
+  Future<void> _handleHomeChange() async {
+    if(!mounted||!OrbitRealtimeRefresh.current(this))return;
+    if(_loading||_checkingVisibleAccess){_homeChangePending=true;return;}
+    await _revalidateVisibleAccess(refreshChanged:true);
+    // Plans are not included in the M8 dashboard revision. Preserve their
+    // existing event-driven refresh, without a second dashboard request.
+    if(mounted&&!_loading)await _refreshPlans();
+  }
+
+  void _drainHomeChange(){
+    if(!_homeChangePending||!mounted||_loading||_checkingVisibleAccess||
+        !OrbitRealtimeRefresh.current(this))return;
+    _homeChangePending=false;
+    final binding=_realtimeRefresh;
+    if(binding!=null){binding.request();}else{unawaited(_handleHomeChange());}
+  }
+
+  Future<void> _revalidateVisibleAccess({bool reloadOnOwnerChange=false,bool refreshChanged=false}) async {
     if(_checkingVisibleAccess||!_momentSyncActive||_loading)return;
     _checkingVisibleAccess=true;
+    _lastAccessCheck=DateTime.now();
     final serial=_epoch,owner=_owner;
     bool current()=>_momentSyncActive&&!_loading&&serial==_epoch&&owner==_owner;
     try{
@@ -499,6 +519,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
       }
       if(!current())return;
+      final revisionChanged=refreshChanged&&snapshot!=null&&snapshot.revision.isNotEmpty&&
+          snapshot.revision!=_lastDashboardRevision;
       final hints=OrbitOperationalHints.current;
       bool hidden(DashboardState? state)=>state==DashboardState.disabled||
           state==DashboardState.permissionDenied;
@@ -579,6 +601,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           }
         });
       }
+      // A new backend revision is a real authorized change, not a timer.
+      // Legacy deployments without M8 retain the previous Circle event read.
+      if(current()&&refreshChanged){
+        if(revisionChanged){await _reload();}
+        else if(snapshot==null){await _reload(section:'circles');}
+      }
     }catch(e){
       if(current()&&_denied(e)){
         setState((){
@@ -589,7 +617,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         _dropHomePresence();
         try{await _identity.clearDashboardSafeShell();}catch(_){}
       }
-    }finally{_checkingVisibleAccess=false;}
+    }finally{_checkingVisibleAccess=false;_drainHomeChange();}
   }
 
   bool _denied(Object e)=>e is OrbitIdentityException &&
@@ -625,6 +653,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           _clearProtected();
           _name='';
           _owner=owner;
+          _lastDashboardRevision=null;
         });
         final safe=await _identity.readDashboardSafeName();
         if(mounted && serial==_epoch && _owner==owner && safe!=null){
@@ -939,6 +968,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         lane('circles',loadCircles),lane('friends',loadFriends),lane('moments',loadMoments),
         if(full)lane('favorites',loadFavorites),if(full)lane('greeting',loadName),
       ]);
+      if(current()&&full&&snapshot!=null)_lastDashboardRevision=snapshot.revision;
       if(current())setState((){
         if(full||partialUnavailable)_notice=partialUnavailable?'Some Home sections could not be verified.':null;
         else if(_notice=='Some Home sections could not be verified.'&&
@@ -972,6 +1002,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(_reloadQueued){_reloadQueued=false;_queuedSections.clear();unawaited(_reload());}
         else if(_queuedSections.isNotEmpty){final next=_queuedSections.first;_queuedSections.remove(next);unawaited(_reload(section:next));}
       }
+      _drainHomeChange();
       debugPrint('[OrbitHomeTiming] ${section??'full'} total: ${loadTimer.elapsedMilliseconds} ms');
       if(full&&mounted&&serial==_epoch&&_owner.isNotEmpty&&!_loading){
         // Do not let optional encrypted work contend with the first Home read.
