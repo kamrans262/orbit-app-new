@@ -159,7 +159,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     super.didChangeDependencies();
     final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
     if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted)_realtimeRefresh?.becameVisible();
+      if(mounted){_realtimeRefresh?.becameVisible();_drainHomeChange();}
     });
   }
 
@@ -217,7 +217,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(OrbitRealtimeRefresh.current(this)){
           // No feed reload or thumbnail retry on a timer.
           final last=_lastAccessCheck;
-          if(last==null||DateTime.now().difference(last)>=const Duration(seconds:25)){
+          if(last==null||DateTime.now().difference(last)>=const Duration(seconds:3)){
             unawaited(_revalidateVisibleAccess());
           }
         }
@@ -471,13 +471,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     finally{_momentFriendSyncBusy=false;}
   }
 
-  // The background lane never fetches a feed, downloads a thumbnail or
-  // inserts cards. It only checks the mounted account and removes invalid
-  // content. Explicit refresh retains the existing full loading pipeline.
+  // Backend events may trigger a reload only after the authorized revision
+  // changes. Timer-only access checks remove invalid content, never hydrate.
   Future<void> _handleHomeChange() async {
     if(!mounted||!OrbitRealtimeRefresh.current(this))return;
     if(_loading||_checkingVisibleAccess){_homeChangePending=true;return;}
-    await _revalidateVisibleAccess(refreshChanged:true);
+    await _revalidateVisibleAccess(refreshChanged:true,reloadOnOwnerChange:true);
     // Plans are not included in the M8 dashboard revision. Preserve their
     // existing event-driven refresh, without a second dashboard request.
     if(mounted&&!_loading)await _refreshPlans();
@@ -837,6 +836,8 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       }
       Future<void> loadMoments() async {
         if(!includes('moments'))return;
+        final previousMoments=Map<String,OrbitLiveMoment>.of(_byId);
+        final previousCards={for(final item in _recent)item.id:item};
         final visible=<String,MomentData>{};
         final authorized=<String,OrbitLiveMoment>{};
         final authors=<String,String>{};
@@ -872,7 +873,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             if(!current())return;
             final key=(moment.id,moment.contextId,moment.mediaId,
               moment.publishVersion,moment.audienceRevision,moment.mediaKind);
-            if(!_missingMomentPreviews.contains(key)){
+            thumbnail=visible[moment.id]?.encryptedImageBytes;
+            avatar=visible[moment.id]?.senderAvatarBytes;
+            if(thumbnail==null&&!_missingMomentPreviews.contains(key)){
               try{thumbnail=await _moments.photo(moment);}
               on OrbitIdentityException catch(e){
                 if(e.statusCode!=404)rethrow;
@@ -895,7 +898,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
             }
             if(!current())return;
             final avatarId=moment.creatorAvatarMediaId;
-            if(avatarId!=null&&avatarId.isNotEmpty){
+            if(avatar==null&&avatarId!=null&&avatarId.isNotEmpty){
               try{avatar=await _moments.authorAvatar(avatarId);}catch(_){}
             }
             if(!await _moments.remainsAuthorized(moment)){
@@ -946,7 +949,15 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
                 if(visible.containsKey(m.id))continue;
                 final supplied=m.creatorDisplayName?.trim();
                 final author=supplied!=null&&supplied.isNotEmpty?supplied:'Orbit member';
-                authorized[m.id]=m;authors[m.id]=author;visible[m.id]=card(m,author);
+                final prior=previousMoments[m.id];
+                final same=prior!=null&&prior.contextId==m.contextId&&
+                  prior.mediaId==m.mediaId&&prior.audienceRevision==m.audienceRevision&&
+                  prior.publishVersion==m.publishVersion&&prior.mediaKind==m.mediaKind;
+                final old=same?previousCards[m.id]:null;
+                authorized[m.id]=m;authors[m.id]=author;
+                // Only reuse bytes after the fresh live authorization check above.
+                visible[m.id]=card(m,author,thumbnail:old?.encryptedImageBytes,
+                  avatar:prior?.creatorAvatarMediaId==m.creatorAvatarMediaId?old?.senderAvatarBytes:null);
               }
             }
             // Publish verified metadata immediately; encrypted media does not block the rail.
