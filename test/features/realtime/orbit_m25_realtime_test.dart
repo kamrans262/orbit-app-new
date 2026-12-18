@@ -224,6 +224,41 @@ void main(){
     binding.dispose();await changes.close();
   });
 
+  testWidgets('covered realtime stops content polling but keeps events and recovery',(tester) async{
+    final changes=StreamController<Set<String>>.broadcast();
+    var calls=0;
+    var visible=true;
+    final covered=<String>{'social','moments'};
+    final binding=OrbitRealtimeRefresh(modules:const {'social','moments'},
+      visible:()=>visible,refresh:() async{calls++;},
+      changes:changes.stream,enabled:true,coverage:(modules)=>modules.every(covered.contains),
+      minimumInterval:Duration.zero)..start();
+    try{
+      expect(binding.hasLiveCoverage,isTrue);
+      for(var i=0;i<4;i++)binding.pollWhenUncovered();
+      await tester.pump(const Duration(seconds:2));
+      expect(calls,0);
+      changes.add({'moments'});
+      await tester.pump();await tester.pump(const Duration(seconds:1));
+      expect(calls,1);
+      visible=false;
+      changes.add({'social'});await tester.pump();
+      expect(calls,1);
+      visible=true;
+      binding.becameVisible(recoverIfUncovered:true);
+      await tester.pump(const Duration(seconds:1));
+      expect(calls,2);
+      binding.becameVisible(recoverIfUncovered:true);
+      await tester.pump(const Duration(seconds:1));
+      expect(calls,2);
+      covered.remove('moments');
+      expect(binding.hasLiveCoverage,isFalse);
+      binding.pollWhenUncovered();binding.pollWhenUncovered();
+      await tester.pump(const Duration(seconds:1));
+      expect(calls,3);
+    }finally{binding.dispose();await changes.close();}
+  });
+
   test('typing signals reauthorize, expire and fall back only when needed',() async{
     final changes=StreamController<Set<String>>.broadcast();
     final timers=ManualTimers();
