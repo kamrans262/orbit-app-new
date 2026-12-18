@@ -120,9 +120,9 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
     final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
     if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted)return;
-      // Private feed freshness is rechecked without a full-screen spinner.
+      // A pending event and the tab-return access check share one lane.
       _m25Refresh?.becameVisible();
-      unawaited(_load(background:true));
+      _m25Refresh?.poll();
     });
   }
   @override
@@ -136,9 +136,9 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(!mounted || _busy ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
           !OrbitRealtimeRefresh.current(this)||_viewerOpening)return;
-      final realtime=OrbitRealtimeRuntime.instance;
-      if(OrbitRealtimeRollout.selected&&realtime.connected&&realtime.allows('moments'))return;
-      if(OrbitRealtimeRollout.selected){_m25Refresh?.poll();}else{unawaited(_load(background:true));}
+      // Do not poll a healthy transport; preserve HTTPS recovery if any
+      // feed dependency is unavailable, even in a legacy build.
+      _m25Refresh?.pollWhenUncovered();
     });
     unawaited(_load(retryDrafts:true));
   }
