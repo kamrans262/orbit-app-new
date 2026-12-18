@@ -47,11 +47,9 @@ class _OrbitLiveFriendsScreenState extends State<OrbitLiveFriendsScreen>
       // A stale offline view must not remain stuck after connectivity returns.
       // Refresh via authenticated server read; never replay offline mutations.
       if(!OrbitRealtimeRefresh.current(this))return;
-      if (_offline) {
-        _load(reset: true);
-      } else {
-        _checkRevision();
-      }
+      // Revision-only authorization check shares the event cooldown.
+      // An offline snapshot is recovered by the same lane.
+      _m25Refresh?.poll();
     });
   }
   @override
