@@ -762,6 +762,8 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         author:_names[item.creatorId]??'Orbit member',
         authorNames:Map<String,String>.from(_names),
         playlist:playlist,initialIndex:first<0?0:first,
+        enableStoryAds:storyGroup && !comments && widget.circleId==null &&
+            widget.profileId==null,
         openComments:comments,onViewed:(id){
           if(mounted)setState(()=>_seen.add(id));
         })));}finally{_viewerOpening=false;}
