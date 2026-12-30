@@ -1135,7 +1135,13 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     }else if(option=='hide'||option=='report'){
       try{
         if(await _advertising.feedback(ad,option)&&_sponsorCurrent(ad)){
-          setState(_clearSponsored);
+          _sponsorExpiry?.cancel();_sponsorExpiry=null;
+          ++_sponsorEpoch;
+          setState((){
+            _sponsored=null;
+            _sponsorImpressionAccepted=false;
+            _sponsorMeasuring=false;
+          });
         }
       }catch(_){}
     }
