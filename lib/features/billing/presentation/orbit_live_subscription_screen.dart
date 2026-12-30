@@ -47,7 +47,7 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){final c=_controller;if(c!=null)unawaited(c.refresh());}
   }
-  OrbitSubscriptionTier? _tier(String? t)=>switch(t){'free'=>OrbitSubscriptionTier.free,'lite'=>OrbitSubscriptionTier.lite,'plus'=>OrbitSubscriptionTier.plus,'family'=>OrbitSubscriptionTier.family,_=>null};
+  OrbitSubscriptionTier? _tier(String? t)=>switch(t){'free'=>OrbitSubscriptionTier.free,'lite'=>OrbitSubscriptionTier.lite,'silver'=>OrbitSubscriptionTier.lite,'plus'=>OrbitSubscriptionTier.plus,'gold'=>OrbitSubscriptionTier.plus,'family'=>OrbitSubscriptionTier.family,_=>null};
   @override Widget build(BuildContext context){
     final c=_controller,tier=_tier(_controller?.tier);
     String? status;
@@ -56,13 +56,32 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
       if(c.effectiveUntil!=null)status+=' · through '+c.effectiveUntil!.toLocal().toIso8601String().substring(0,10);
       if(c.autoRenew!=null&&tier!=OrbitSubscriptionTier.free)status+=c.autoRenew==true?' · Auto-renew on':' · Auto-renew off';
     }
+    final shownPrices={
+      if(c?.prices['silver']!=null||c?.prices['lite']!=null)
+        'lite':c!.prices['silver']??c.prices['lite']!,
+      if(c?.prices['gold']!=null||c?.prices['plus']!=null)
+        'plus':c!.prices['gold']??c.prices['plus']!,
+      if(c?.prices['family']!=null)'family':c!.prices['family']!,
+    };
     return SubscriptionScreen(liveBilling:true,currentTier:tier,statusText:status,
       initialTier:widget.initialTier,
-      externalBusy:_initializing||(c?.busy??false),storePrices:c?.prices??const {},
+      externalBusy:_initializing||(c?.busy??false),storePrices:shownPrices,
       billingNotice:c?.message??'Billing is unavailable. Live purchases are disabled.',
-      allowedPurchaseTiers:{if(c?.canBuy('lite')==true)'lite',if(c?.canBuy('plus')==true)'plus'},
+      allowedPurchaseTiers:{
+        if(c?.canBuy('silver')==true||c?.canBuy('lite')==true)'lite',
+        if(c?.canBuy('gold')==true||c?.canBuy('plus')==true)'plus',
+        if(c?.canBuy('family')==true)'family',
+      },
       canManage:c?.canManage??false,restoreEnabled:c?.checkoutEnabled??false,
-      onPlanRequested:(tier)async{await c?.choose(tier.name);},
+      onPlanRequested:(tier)async{
+        final sku=switch(tier){
+          OrbitSubscriptionTier.free=>'free',
+          OrbitSubscriptionTier.lite=>c?.canBuy('silver')==true?'silver':'lite',
+          OrbitSubscriptionTier.plus=>c?.canBuy('gold')==true?'gold':'plus',
+          OrbitSubscriptionTier.family=>'family',
+        };
+        await c?.choose(sku);
+      },
       onRestoreRequested:()async{await c?.restore();},onManageRequested:()async{await c?.manage();});
   }
   @override void dispose(){
