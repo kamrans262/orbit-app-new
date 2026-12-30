@@ -25,6 +25,7 @@ import '../../../check_in/presentation/screens/check_in_screen.dart';
 import '../../../check_in/presentation/navigation/orbit_check_in_navigation.dart';
 import '../../../location/data/orbit_location_models.dart';
 import '../../../location/presentation/orbit_location_live_map.dart';
+import '../../../advertising/presentation/orbit_person_sponsored_banner.dart';
 import '../../../friends/data/orbit_social_repository.dart';
 import '../../../friends/presentation/screens/orbit_person_screen.dart';
 import '../../../moments/presentation/screens/orbit_live_moments_screen.dart';
@@ -317,6 +318,7 @@ class _OrbitScreenState extends State<OrbitScreen> with WidgetsBindingObserver {
                       return _OrbitBottomPanel(
                         scrollController: scrollController,
                         expanded: _expandedContent && _selectedPerson != null,
+                        enableSponsored:widget.liveMode,
                         people: widget.liveMode?_authorizedPeople:widget.people,
                         showCheckIn:true,
                         gifts: widget.gifts,
@@ -904,6 +906,7 @@ class _OrbitBottomPanel extends StatelessWidget {
     required this.scrollController,
     required this.expanded,
     this.showCheckIn = true,
+    this.enableSponsored=false,
     required this.people,
     required this.gifts,
     required this.selectedPerson,
@@ -919,7 +922,7 @@ class _OrbitBottomPanel extends StatelessWidget {
   final VoidCallback? onProfilePressed,onMomentPressed;
   final ScrollController scrollController;
   final bool expanded;
-  final bool showCheckIn;
+  final bool showCheckIn,enableSponsored;
   final List<OrbitPersonData> people;
   final List<OrbitGiftData> gifts;
   final OrbitPersonData? selectedPerson;
@@ -962,6 +965,7 @@ class _OrbitBottomPanel extends StatelessWidget {
                   key: ValueKey<String>('expanded-${selectedPerson!.id}'),
                   scrollController: scrollController,
                   person: selectedPerson!,
+                  showSponsored:enableSponsored,
                   gifts: gifts,
                   messageController: messageController,
                   onCameraPressed: onCameraPressed,
@@ -1163,10 +1167,12 @@ class _ExpandedPanelContent extends StatelessWidget {
     required this.onSendPressed,
     required this.onGiftPressed,
     this.onHeaderPressed,this.onMomentPressed,
+    this.showSponsored=false,
     super.key,
   });
 
   final VoidCallback? onHeaderPressed,onMomentPressed;
+  final bool showSponsored;
   final ScrollController scrollController;
   final OrbitPersonData person;
   final List<OrbitGiftData> gifts;
@@ -1214,12 +1220,25 @@ class _ExpandedPanelContent extends StatelessWidget {
         const SizedBox(height: 16),
         const Divider(height: 1, thickness: 1, color: Color(0xFFE8E8E8)),
         const SizedBox(height: 13),
-        OrbitMessageActionRow(
-          personName: person.name,
-          controller: messageController,
-          onCameraPressed: onCameraPressed,
-          onSendPressed: onSendPressed,
-        ),
+        // The sponsored person panel has a Message button, never a typing
+        // box next to an ad. Tapping still opens the existing private chat.
+        if(showSponsored)
+          Align(alignment:Alignment.centerLeft,
+            child:OutlinedButton.icon(
+              onPressed:onSendPressed,
+              icon:const Icon(Icons.chat_bubble_outline_rounded),
+              label:const Text('Message'),
+              style:OutlinedButton.styleFrom(
+                foregroundColor:AppColors.primaryEnd,
+                minimumSize:const Size(124,44)),
+            ))
+        else
+          OrbitMessageActionRow(
+            personName: person.name,
+            controller: messageController,
+            onCameraPressed: onCameraPressed,
+            onSendPressed: onSendPressed,
+          ),
         if(person.momentBytes!=null&&onMomentPressed!=null)...[
           const SizedBox(height:10),
           Align(alignment:Alignment.centerLeft,child:SizedBox(width:110,
@@ -1230,6 +1249,7 @@ class _ExpandedPanelContent extends StatelessWidget {
           const SizedBox(height:10),
           KeyedSubtree(key: OrbitKeys.giftGrid,child: OrbitGiftGrid(items: gifts, onTap: onGiftPressed)),
         ],
+        if(showSponsored)const OrbitPersonSponsoredBanner(),
       ],
     );
   }
