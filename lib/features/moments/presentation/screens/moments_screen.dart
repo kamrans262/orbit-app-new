@@ -687,6 +687,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
             imageBytes: promo.imageBytes,
           ),
           onTap: () => widget.onFeedItemPressed(promo),
+          onAdOption: promo.onAdOption,
         );
         return promo.onVisible!=null&&promo.minimumVisibleMs>0
             ? OrbitAdVisibility(
