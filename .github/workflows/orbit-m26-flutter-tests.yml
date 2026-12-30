@@ -19,7 +19,7 @@ jobs:
       - run: flutter pub get
       - name: Analyze new sponsor and live shopping integration
         run: |
-          dart analyze --no-fatal-infos --no-fatal-warnings lib/features/advertising lib/features/billing \
+          dart analyze --no-fatal-warnings lib/features/advertising lib/features/billing \
             lib/features/profile/presentation/screens/subscription_screen.dart \
             lib/features/home/presentation/screens/home_screen.dart \
             lib/features/home/presentation/screens/orbit_live_home_screen.dart \
