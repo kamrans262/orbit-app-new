@@ -19,43 +19,55 @@ abstract final class SubscriptionKeys {
   static Key plan(String id) => Key('subscription_plan_$id');
 }
 
-enum OrbitSubscriptionTier { free, lite, plus }
+// Internal lite/plus identifiers remain to preserve existing sandbox
+// receipt handling. Their client-facing labels follow the Dec 29 specification.
+enum OrbitSubscriptionTier { free, lite, plus, family }
 
 extension OrbitSubscriptionTierDetails on OrbitSubscriptionTier {
   String get label => switch (this) {
     OrbitSubscriptionTier.free => 'Free',
-    OrbitSubscriptionTier.lite => 'Orbit Lite',
-    OrbitSubscriptionTier.plus => 'Orbit Plus',
+    OrbitSubscriptionTier.lite => 'Silver',
+    OrbitSubscriptionTier.plus => 'Gold',
+    OrbitSubscriptionTier.family => 'Family',
   };
 
   String get price => switch (this) {
     OrbitSubscriptionTier.free => r'$0',
-    OrbitSubscriptionTier.lite => r'$1.99',
+    OrbitSubscriptionTier.lite => r'$2.99',
     OrbitSubscriptionTier.plus => r'$4.99',
+    OrbitSubscriptionTier.family => r'$8.99',
   };
 
   String get details => switch (this) {
-    OrbitSubscriptionTier.free => 'Core Orbit essentials',
-    OrbitSubscriptionTier.lite => 'More history, fewer distractions',
-    OrbitSubscriptionTier.plus => 'Extended history and advanced tools',
+    OrbitSubscriptionTier.free => 'Everyday Orbit essentials · Has ads',
+    OrbitSubscriptionTier.lite => 'More Moments and driving history · Has ads',
+    OrbitSubscriptionTier.plus => 'Advanced insight and no advertisements',
+    OrbitSubscriptionTier.family => 'Share eligible benefits with up to six people',
   };
 
   List<String> get benefits => switch (this) {
     OrbitSubscriptionTier.free => const <String>[
-      'Circles, messaging, Moments, presence, SOS and Ping',
-      '30-day activity history and 7-day Moments history',
-      'Sponsored cards in the Activity Feed only',
+      'Live map, check-ins, chat, SOS and crash alerts',
+      'Two Moments each day; optional rewarded videos when enabled',
+      'Last 24 hours of trips',
+      'Sponsored ads in approved areas',
     ],
     OrbitSubscriptionTier.lite => const <String>[
-      'Everything in Free, without Activity Feed ads',
-      '90-day activity history',
-      '14-day Moments history',
+      'Everything in Free; ads still appear',
+      'Unlimited Moments',
+      'Up to 30 days of trip history',
+      'Driving insights: hard braking, fast starts and top speed',
     ],
     OrbitSubscriptionTier.plus => const <String>[
-      'Everything in Lite',
-      '1-year activity and 30-day Moments history',
-      'Enhanced SOS routing and SMS fallback where supported',
-      'Advanced visibility rules and premium themes',
+      'Everything in Silver, without advertisements',
+      'Weekly drive report, places and time spent',
+      'Additional crash details where available',
+      'Eligible seven-day Gold trial, subject to store verification',
+    ],
+    OrbitSubscriptionTier.family => const <String>[
+      'Gold-level benefits for up to six people, without ads',
+      'Family entitlement requires verified store and account access',
+      'All privacy and safety controls remain unchanged',
     ],
   };
 }
@@ -76,6 +88,7 @@ class SubscriptionScreen extends StatefulWidget {
     this.liveBilling=false,this.statusText,this.billingNotice,this.storePrices=const {},
     this.allowedPurchaseTiers=const {},this.externalBusy=false,this.canManage=false,
     this.onManageRequested,this.restoreEnabled=true,
+    this.initialTier,
     super.key,
   });
 
@@ -88,6 +101,7 @@ class SubscriptionScreen extends StatefulWidget {
   final String? statusText,billingNotice;
   final Map<String,String> storePrices;
   final Set<String> allowedPurchaseTiers;
+  final OrbitSubscriptionTier? initialTier;
   final FutureOr<void> Function()? onManageRequested;
 
   @override
@@ -97,7 +111,13 @@ class SubscriptionScreen extends StatefulWidget {
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
   static const double _contentWidth = 600;
   static const double _sidePadding = 20;
-  OrbitSubscriptionTier _selectedTier = OrbitSubscriptionTier.free;
+  OrbitSubscriptionTier _selectedTier = OrbitSubscriptionTier.plus;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTier=widget.initialTier??OrbitSubscriptionTier.plus;
+  }
   bool _isBusy = false;
 
   @override
