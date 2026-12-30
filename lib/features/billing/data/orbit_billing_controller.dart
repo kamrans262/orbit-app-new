@@ -40,7 +40,7 @@ class OrbitBillingController extends ChangeNotifier{
     final s=e['state'],t=e['tier'];
     if(!['unknown','free','active','grace','pending','hold','paused','expired','revoked'].contains(s))throw const FormatException('Invalid subscription state.');
     final expiry=DateTime.tryParse(e['effective_until']?.toString()??'')?.toUtc();
-    if(t=='lite'||t=='plus'){
+    if(['lite','plus','silver','gold','family'].contains(t)){
       if(!['active','grace'].contains(s)||expiry==null||!expiry.isAfter(DateTime.now().toUtc()))throw const FormatException('Expired subscription evidence.');
     }else if(t!='free'&&t!=null){throw const FormatException('Invalid subscription tier.');}
     else if(['active','grace'].contains(s)){throw const FormatException('Missing paid tier.');}
@@ -73,10 +73,10 @@ class OrbitBillingController extends ChangeNotifier{
     final rows=<BillingJson>[];
     for(final raw in c['products'] as List){
       if(raw is! Map)continue;final p=Map<String,dynamic>.from(raw);
-      if(p['available']!=true||!['lite','plus'].contains(p['tier'])||p['interval']!='month'||p['id'] is! String||p['product_id'] is! String)continue;
+      if(p['available']!=true||!['lite','plus','silver','gold','family'].contains(p['tier'])||p['interval']!='month'||p['id'] is! String||p['product_id'] is! String)continue;
       rows.add(p);
     }
-    for(final t in ['lite','plus']){
+    for(final t in ['lite','plus','silver','gold','family']){
       final matches=rows.where((p)=>p['tier']==t).toList();if(matches.length==1)_mapping[t]=matches.single;
     }
     purchaseEnabled=checkoutEnabled&&c['purchase_enabled']==true;
