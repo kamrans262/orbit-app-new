@@ -26,6 +26,7 @@ import '../data/orbit_location_permission_service.dart';
 import '../data/orbit_location_repository.dart';
 import '../data/orbit_m10_rollout.dart';
 import 'orbit_location_share_sheet.dart';
+import 'orbit_sponsored_map_overlay.dart';
 import '../../realtime/presentation/orbit_realtime_refresh.dart';
 import '../../realtime/data/orbit_realtime_contract.dart';
 
@@ -97,6 +98,8 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
   bool _friendFocusPending=false,_friendFocusBusy=false;
   bool _focusRefreshRequested=false;
   int _mapRevision=0;
+  int _sponsoredRevision=0;
+  bool _sponsoredMoving=false;
   bool _refreshAgain=false;
   bool? _tabActive;
   @override
@@ -695,7 +698,7 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           onMapCreated:(controller){
             debugPrint('Orbit native GoogleMap view created');
             _onMapCreated(controller);
-            if(mounted)setState(()=>_styleReady=true);
+            if(mounted)setState((){_styleReady=true;++_sponsoredRevision;});
             unawaited(_syncAnnotations());
             unawaited(_focusSelectedFriend());
              // The local fix takes priority irrespective of shared markers.
@@ -707,13 +710,30 @@ class _OrbitLocationLiveMapState extends State<OrbitLocationLiveMap>
           },
           onCameraMoveStarted:(){
             ++_projectSerial;
-            if(mounted)setState(()=>_pinGroups=const []);
+            if(mounted)setState((){
+              _pinGroups=const [];
+              _sponsoredMoving=true;
+            });
           },
           onCameraMove:(position)=>_lastCamera=position,
-          onCameraIdle:()=>unawaited(_syncAnnotations()),
+          onCameraIdle:(){
+            unawaited(_syncAnnotations());
+            if(mounted)setState((){
+              _sponsoredMoving=false;
+              ++_sponsoredRevision;
+            });
+          },
         ))
         // Map tiles do not grant access to private member locations.
         :const ColoredBox(color:AppColors.background)),
+      // No private GPS is used for ads: the isolated overlay requests
+      // sponsor venues only within the currently visible map bounds.
+      if(_foreground && _styleReady && configured && !_sponsoredMoving && _map!=null)
+        Positioned.fill(child:OrbitSponsoredMapOverlay(
+          map:_map!,revision:_sponsoredRevision,
+          friendPositions:[for(final group in _pinGroups)Offset(group.x,group.y)],
+          bottomInset:widget.bottomOverlayHeight,
+        )),
       // Render the original Orbit avatar component at authorized coordinates.
       // Never synthesize profile photos or reveal names for absent records.
       if(_foreground && _styleReady && configured && OrbitM10Rollout.enabled)
