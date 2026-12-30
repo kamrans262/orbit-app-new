@@ -137,6 +137,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       if(!mounted || _busy ||
           WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
           !OrbitRealtimeRefresh.current(this)||_viewerOpening)return;
+      unawaited(_refreshSponsored());
       // Do not poll a healthy transport; preserve HTTPS recovery if any
       // feed dependency is unavailable, even in a legacy build.
       _m25Refresh?.pollWhenUncovered();
