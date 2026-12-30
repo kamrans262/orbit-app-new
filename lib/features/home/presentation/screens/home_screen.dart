@@ -55,6 +55,7 @@ class HomeScreen extends StatefulWidget {
     required this.onPlanPressed,
     required this.onPromoPressed,
     this.onPromoVisible,
+    this.onPromoOption,
     this.promoMinimumVisibleMs=0,
     required this.onFavoritePersonPressed,
     required this.onFavoriteToggle,
@@ -262,6 +263,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback onPromoPressed;
   /// Invisible exposure observation; never changes the approved banner UI.
   final ValueChanged<int>? onPromoVisible;
+  final ValueChanged<String>? onPromoOption;
   final int promoMinimumVisibleMs;
   final ValueChanged<FavoritePersonData> onFavoritePersonPressed;
   final ValueChanged<FavoritePersonData> onFavoriteToggle;
@@ -502,11 +504,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       child:PromoBannerCard(
                         data:widget.promoBanner!,
                         onTap:widget.onPromoPressed,
+                        onAdOption:widget.onPromoOption,
                       ),
                     )
                   : PromoBannerCard(
                       data: widget.promoBanner!,
                       onTap: widget.onPromoPressed,
+                      onAdOption:widget.onPromoOption,
                     ),
             ),
           ),
