@@ -11,10 +11,12 @@ abstract final class PromoBannerKeys {
 }
 
 class PromoBannerCard extends StatefulWidget {
-  const PromoBannerCard({required this.data, required this.onTap, super.key});
+  const PromoBannerCard({required this.data, required this.onTap, this.onAdOption, super.key});
 
   final PromoBannerData data;
   final VoidCallback onTap;
+  /// Only set for real sponsored ads. In demos, retain the approved card action.
+  final ValueChanged<String>? onAdOption;
 
   @override
   State<PromoBannerCard> createState() => _PromoBannerCardState();
@@ -65,7 +67,7 @@ class _PromoBannerCardState extends State<PromoBannerCard> {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: widget.onTap,
+        onTap: widget.onAdOption == null ? widget.onTap : null,
         child: Stack(
           children: <Widget>[
             Positioned.fill(
@@ -118,16 +120,23 @@ class _PromoBannerCardState extends State<PromoBannerCard> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text(
-                            'Sponsored',
-                            key: PromoBannerKeys.logo,
-                            style: TextStyle(
-                              fontFamily: AppTypography.fontFamily,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: contrast?.foreground ?? const Color(0xFF818A9D),
+                          Row(mainAxisSize:MainAxisSize.min,children:[
+                            Text('Sponsored',key: PromoBannerKeys.logo,
+                              style:TextStyle(fontFamily:AppTypography.fontFamily,
+                                fontSize:12,fontWeight:FontWeight.w600,
+                                color:contrast?.foreground ?? const Color(0xFF818A9D))),
+                            if(widget.onAdOption!=null)PopupMenuButton<String>(
+                              tooltip:'Ad options',
+                              icon:const Icon(Icons.more_horiz_rounded,size:19),
+                              onSelected:widget.onAdOption!,
+                              itemBuilder:(_)=>const [
+                                PopupMenuItem(value:'why',child:Text('Why this ad')),
+                                PopupMenuItem(value:'hide',child:Text('Hide ad')),
+                                PopupMenuItem(value:'report',child:Text('Report ad')),
+                                PopupMenuItem(value:'remove',child:Text('Remove ads')),
+                              ],
                             ),
-                          ),
+                          ]),
                           const SizedBox(height: 10),
                           Text(
                             data.title,
@@ -169,17 +178,21 @@ class _PromoBannerCardState extends State<PromoBannerCard> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const SizedBox.square(
-                      dimension: 32,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 20,
-                          color: Color(0xFF7C3AED),
+                    InkWell(
+                      borderRadius:BorderRadius.circular(22),
+                      onTap:widget.onAdOption!=null ? widget.onTap : null,
+                      child:const SizedBox.square(
+                        dimension: 38,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            size: 20,
+                            color: Color(0xFF7C3AED),
+                          ),
                         ),
                       ),
                     ),
