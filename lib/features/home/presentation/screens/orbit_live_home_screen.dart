@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../auth/data/orbit_identity_client.dart';
 import '../../../advertising/data/orbit_advertising_repository.dart';
+import '../../../billing/presentation/orbit_live_subscription_screen.dart';
 import '../../../circles/data/orbit_circle_repository.dart';
 import '../../../circles/presentation/screens/orbit_live_circles_screen.dart';
 import '../../../circles/presentation/screens/orbit_live_create_circle_screen.dart';
@@ -1119,6 +1120,27 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     }
   }
 
+  Future<void> _sponsorOption(String option)async {
+    final ad=_sponsored;
+    if(ad==null||!_sponsorCurrent(ad))return;
+    if(option=='why'){
+      await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+        title:const Text('Why this ad?'),
+        content:const Text('This is a sponsored placement in the Orbit Home screen. We do not share your private location, friends, messages or travel history with advertisers.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(dialog),
+          child:const Text('Close'))]));
+    }else if(option=='remove'){
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder:(_)=>const OrbitLiveSubscriptionScreen()));
+    }else if(option=='hide'||option=='report'){
+      try{
+        if(await _advertising.feedback(ad,option)&&_sponsorCurrent(ad)){
+          setState(_clearSponsored);
+        }
+      }catch(_){}
+    }
+  }
+
   Future<void> _refreshPlans() async {
     if(!mounted)return;
     if(_planRefreshing){_planRefreshQueued=true;return;}
@@ -1377,6 +1399,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       imageBytes:_sponsored!.imageBytes),
     promoMinimumVisibleMs:_sponsored?.minimumVisibleMs??0,
     onPromoVisible:(elapsed)=>unawaited(_sponsorVisible(elapsed)),
+    onPromoOption:(option)=>unawaited(_sponsorOption(option)),
     favoritePeople:_people.isEmpty?_suggestedById.values.map((p)=>FavoritePersonData(id:p.id,name:p.name,status:'Suggested friend',imagePath:'',isOnline:null,isFavorite:false)).toList():_peopleWithPresence,recentMoments:_recent,
     onNotificationPressed:()=>unawaited(_openNotifications()),
     onChatPressed:()=>unawaited(OrbitMessagingNavigation.openList(context)),
