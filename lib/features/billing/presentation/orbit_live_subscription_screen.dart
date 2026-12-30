@@ -10,8 +10,9 @@ import '../data/orbit_billing_repository.dart';
 
 /// Uses the approved SubscriptionScreen rather than a second paywall.
 class OrbitLiveSubscriptionScreen extends StatefulWidget{
-  const OrbitLiveSubscriptionScreen({super.key,this.controller});
+  const OrbitLiveSubscriptionScreen({super.key,this.controller,this.initialTier=OrbitSubscriptionTier.plus});
   final OrbitBillingController? controller;
+  final OrbitSubscriptionTier initialTier;
   @override State<OrbitLiveSubscriptionScreen> createState()=>_OrbitLiveSubscriptionScreenState();
 }
 class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScreen> with WidgetsBindingObserver{
@@ -46,7 +47,7 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed){final c=_controller;if(c!=null)unawaited(c.refresh());}
   }
-  OrbitSubscriptionTier? _tier(String? t)=>switch(t){'free'=>OrbitSubscriptionTier.free,'lite'=>OrbitSubscriptionTier.lite,'plus'=>OrbitSubscriptionTier.plus,_=>null};
+  OrbitSubscriptionTier? _tier(String? t)=>switch(t){'free'=>OrbitSubscriptionTier.free,'lite'=>OrbitSubscriptionTier.lite,'plus'=>OrbitSubscriptionTier.plus,'family'=>OrbitSubscriptionTier.family,_=>null};
   @override Widget build(BuildContext context){
     final c=_controller,tier=_tier(_controller?.tier);
     String? status;
@@ -56,6 +57,7 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
       if(c.autoRenew!=null&&tier!=OrbitSubscriptionTier.free)status+=c.autoRenew==true?' · Auto-renew on':' · Auto-renew off';
     }
     return SubscriptionScreen(liveBilling:true,currentTier:tier,statusText:status,
+      initialTier:widget.initialTier,
       externalBusy:_initializing||(c?.busy??false),storePrices:c?.prices??const {},
       billingNotice:c?.message??'Billing is unavailable. Live purchases are disabled.',
       allowedPurchaseTiers:{if(c?.canBuy('lite')==true)'lite',if(c?.canBuy('plus')==true)'plus'},
