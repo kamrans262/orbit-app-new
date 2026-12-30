@@ -20,7 +20,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(SubscriptionKeys.plan('lite')).hitTestable());
       await tester.pump();
-      expect(find.text('Choose Orbit Lite'), findsOneWidget);
+      expect(find.text('Choose Silver'), findsOneWidget);
 
       await tester.tap(find.byKey(SubscriptionKeys.purchaseButton));
       await tester.pump();
