@@ -1,0 +1,41 @@
+name: Orbit M26 Monetization Flutter Verification
+on:
+  push:
+    branches: [feature/m26-monetization-spec-2026-12-30]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flutter-spec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Analyze new sponsor and live shopping integration
+        run: |
+          dart analyze lib/features/advertising lib/features/billing \
+            lib/features/profile/presentation/screens/subscription_screen.dart \
+            lib/features/home/presentation/screens/home_screen.dart \
+            lib/features/home/presentation/screens/orbit_live_home_screen.dart \
+            lib/features/home/presentation/widgets/promo_banner_card.dart \
+            lib/features/moments/domain/models/moments_models.dart \
+            lib/features/moments/presentation/screens/moments_screen.dart \
+            lib/features/moments/presentation/screens/orbit_live_moments_screen.dart \
+            lib/features/moments/presentation/screens/orbit_live_moment_viewer.dart \
+            lib/features/location/presentation/orbit_location_live_map.dart \
+            lib/features/location/presentation/orbit_sponsored_map_overlay.dart \
+            lib/features/orbit/presentation/screens/orbit_screen.dart \
+            lib/features/plans/presentation/screens/orbit_live_plan_editor_screen.dart
+      - name: Sponsor / subscription / Home / Moments / Map contract tests
+        run: |
+          flutter test test/features/advertising test/features/billing \
+            test/features/profile/presentation/screens/subscription_screen_test.dart \
+            test/features/home/presentation/home_screen_test.dart \
+            test/features/moments/presentation/moments_screen_test.dart \
+            test/features/location/orbit_m10_existing_orbit_screen_test.dart
