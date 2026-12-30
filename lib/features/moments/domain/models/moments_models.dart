@@ -93,11 +93,13 @@ class MomentPromoFeedItem extends MomentFeedItem {
     this.imageBytes,
     this.minimumVisibleMs=0,
     this.onVisible,
+    this.onAdOption,
   });
 
   final Uint8List? imageBytes;
   final int minimumVisibleMs;
   final ValueChanged<int>? onVisible;
+  final ValueChanged<String>? onAdOption;
   final String backgroundImagePath;
   final String logoImagePath;
   final String title;
