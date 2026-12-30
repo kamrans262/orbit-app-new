@@ -24,10 +24,12 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
     super.initState();WidgetsBinding.instance.addObserver(this);
     _end=Timer(const Duration(seconds:6),_next);
   }
-  void _next(){
+  void _next({bool skipped=false}){
     if(_done)return;
     _done=true;_end?.cancel();
-    unawaited(_repository.feedback(widget.ad,'skip').catchError((Object _)=>false));
+    // Natural six-second completion is not a user skip.
+    if(skipped)unawaited(_repository.feedback(widget.ad,'skip')
+      .catchError((Object _)=>false));
     widget.onNext();
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
@@ -74,7 +76,12 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
       child:OrbitAdVisibility(
         minimumVisibleMs:widget.ad.minimumVisibleMs,
         onVisible:(elapsed)=>unawaited(_visible(elapsed)),
-        child:Stack(fit:StackFit.expand,children:[
+        child:GestureDetector(
+          behavior:HitTestBehavior.opaque,
+          onHorizontalDragEnd:(details){
+            if((details.primaryVelocity??0)<-180)_next(skipped:true);
+          },
+          child:Stack(fit:StackFit.expand,children:[
           Positioned.fill(child:Image.memory(widget.ad.imageBytes,
             fit:BoxFit.cover)),
           Positioned.fill(child:IgnorePointer(child:DecoratedBox(
@@ -86,7 +93,7 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
             const Text('Sponsored',style:TextStyle(color:Colors.white,
               fontWeight:FontWeight.w700,fontSize:15)),
             const Spacer(),
-            TextButton(onPressed:_next,
+            TextButton(onPressed:()=>_next(skipped:true),
               child:const Text('Skip',style:TextStyle(color:Colors.white))),
             PopupMenuButton<String>(
               tooltip:'Sponsored options',
@@ -112,6 +119,7 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
               onPressed:()=>unawaited(_open()),child:const Text('View offer'))),
           ])),
         ]),
+        ),
       ),
     ));
   }
