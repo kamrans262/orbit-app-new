@@ -1036,9 +1036,17 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
     // M20 uses the already approved Moments promo card; no new placement in
     // Circle/profile/private/offline/notifications/messaging/SOS screens.
     final ad=_sponsored;
+    // Ads are never shown before the fourth organic Moment. Check-ins do not
+    // count toward the sponsored-Moment cadence. Never show an empty ad slot.
+    final naturalMoments=feed.where((item)=>item is MomentImageFeedItem).length;
     if(!_savedOnly&&ad!=null&&!ad.expired&&!_showingOfflinePreviews&&
-       widget.circleId==null&&widget.profileId==null){
-      feed.insert(feed.isEmpty?0:1,MomentPromoFeedItem(
+       widget.circleId==null&&widget.profileId==null&&naturalMoments>=4){
+      var seenOrganic=0, insertAt=feed.length;
+      for(var index=0;index<feed.length;index++){
+        if(feed[index] is MomentImageFeedItem)seenOrganic++;
+        if(seenOrganic==4){insertAt=index+1;break;}
+      }
+      feed.insert(insertAt,MomentPromoFeedItem(
         id:'ad:'+ad.id,
         backgroundImagePath:'',logoImagePath:'',
         title:ad.title,subtitle:ad.subtitle,
