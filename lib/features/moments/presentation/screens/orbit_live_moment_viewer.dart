@@ -24,13 +24,16 @@ import '../../../auth/data/orbit_identity_client.dart';
 import '../widgets/orbit_private_moment_player.dart';
 import '../widgets/orbit_moment_comment_components.dart';
 import '../orbit_moment_author_navigation.dart';
+import '../../../advertising/data/orbit_advertising_repository.dart';
+import '../../../advertising/presentation/orbit_sponsored_story_interlude.dart';
 
 /// Private viewer reuses the existing Orbit detail scaffold, action icons and
 /// approved detail components. Shared HTTPS references never grant media access.
 class OrbitLiveMomentViewer extends StatefulWidget {
   const OrbitLiveMomentViewer({required this.moment,required this.repository,
     required this.author,this.playlist=const [],this.initialIndex=0,
-    this.authorNames=const {},this.openComments=false,this.onViewed,super.key});
+    this.authorNames=const {},this.openComments=false,this.onViewed,
+    this.enableStoryAds=false,super.key});
   final OrbitLiveMoment moment;
   final OrbitMomentRepository repository;
   final String author;
@@ -39,6 +42,7 @@ class OrbitLiveMomentViewer extends StatefulWidget {
   final Map<String,String> authorNames;
   final bool openComments;
   final ValueChanged<String>? onViewed;
+  final bool enableStoryAds;
   @override
   State<OrbitLiveMomentViewer> createState()=>_OrbitLiveMomentViewerState();
 }
@@ -77,6 +81,10 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
   Timer? _revalidation;
   int _loadEpoch=0;
   late int _index;
+  final OrbitAdvertisingRepository _sponsorRepository=OrbitAdvertisingRepository();
+  OrbitSponsoredDecision? _nextStoryAd,_activeStoryAd;
+  bool _storyAdLoading=false,_showingStoryAd=false,_skipStoryAdGate=false;
+  int _afterStoryAd=0,_storyAdEpoch=0,_storyAdsShown=0;
   OrbitLiveMoment get _current => widget.playlist.isEmpty
       ? widget.moment : widget.playlist[_index];
   String get _name => OrbitMomentRepository.firstName(
@@ -106,6 +114,39 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       }
     });
     unawaited(_load());
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted && widget.enableStoryAds)unawaited(_prefetchStoryAd());
+    });
+  }
+
+  Future<void> _prefetchStoryAd() async {
+    if(!mounted||!widget.enableStoryAds||widget.playlist.length<3||
+       _storyAdsShown>=8||_showingStoryAd||_nextStoryAd!=null||
+       _storyAdLoading||_index>=widget.playlist.length-1)return;
+    _storyAdLoading=true;
+    final serial=++_storyAdEpoch;
+    try{
+      final next=await _sponsorRepository.load(OrbitAdvertisingRepository.storyPlacement);
+      if(!mounted||serial!=_storyAdEpoch)return;
+      if(next!=null&&!next.expired)setState(()=>_nextStoryAd=next);
+    }catch(_){
+      // Missing sponsor/provider approval never blocks genuine stories.
+    }finally{
+      if(serial==_storyAdEpoch)_storyAdLoading=false;
+    }
+  }
+
+  void _finishStoryAd(){
+    if(!mounted||!_showingStoryAd)return;
+    final target=_afterStoryAd;
+    setState((){
+      _showingStoryAd=false;
+      _activeStoryAd=null;
+      _paused=false;
+    });
+    _skipStoryAdGate=true;
+    _move(target-_index);
+    _skipStoryAdGate=false;
   }
 
   // Read the already-authorized image header once per media replacement.
@@ -201,6 +242,20 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
     if(!mounted || widget.playlist.isEmpty||_commentsOpen)return;
     final to=_index+amount;
     if(to<0)return;
+    if(amount>0&&!_skipStoryAdGate&&widget.enableStoryAds&&
+       !_showingStoryAd&&_index.isOdd&&_storyAdsShown<8){
+      final ad=_nextStoryAd;
+      if(ad!=null&&!ad.expired){
+        _advance?.cancel();_progress.stop();
+        setState((){
+          _paused=true;
+          _activeStoryAd=ad;_nextStoryAd=null;
+          _showingStoryAd=true;_afterStoryAd=to;
+          _storyAdsShown++;
+        });
+        return;
+      }
+    }
     if(to>=widget.playlist.length){
       _advance?.cancel();_progress.stop();
       setState((){
@@ -218,6 +273,7 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
       _error=null;
     });
     unawaited(_load());
+    if(widget.enableStoryAds)unawaited(_prefetchStoryAd());
   }
   void _pause(bool value){
     _paused=value||_commentsOpen;
@@ -1146,6 +1202,10 @@ class _OrbitLiveMomentViewerState extends State<OrbitLiveMomentViewer> with Widg
             ]),
         ]),
       )),
+      if(_showingStoryAd&&_activeStoryAd!=null)
+        Positioned.fill(child:OrbitSponsoredStoryInterlude(
+          key:ValueKey('orbit_story_ad_${_activeStoryAd!.id}'),
+          ad:_activeStoryAd!,onNext:_finishStoryAd)),
       if(_mediaLoading)const Positioned.fill(
         child:IgnorePointer(child:Center(child:CircularProgressIndicator(
           key:ValueKey('moment_viewer_loading'),color:AppColors.primaryEnd)))),
