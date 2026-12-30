@@ -18,11 +18,17 @@ class OrbitSponsoredStoryInterlude extends StatefulWidget {
 class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterlude>
     with WidgetsBindingObserver {
   Timer? _end;
-  bool _viewed=false,_measuring=false,_foreground=true,_done=false;
+  bool _viewed=false,_measuring=false,_foreground=true,_done=false,_dialogOpen=false;
   final OrbitAdvertisingRepository _repository=OrbitAdvertisingRepository();
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
-    _end=Timer(const Duration(seconds:6),_next);
+    _startAutoAdvance();
+  }
+  void _startAutoAdvance(){
+    _end?.cancel();
+    if(_foreground&&!_dialogOpen&&!_done){
+      _end=Timer(const Duration(seconds:6),()=>_next());
+    }
   }
   void _next({bool skipped=false}){
     if(_done)return;
@@ -35,7 +41,7 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     _foreground=state==AppLifecycleState.resumed;
     if(!_foreground){_end?.cancel();}else if(!_done){
-      _end=Timer(const Duration(seconds:6),_next);
+      _startAutoAdvance();
     }
   }
   Future<void> _visible(int milliseconds)async{
@@ -48,14 +54,28 @@ class _OrbitSponsoredStoryInterludeState extends State<OrbitSponsoredStoryInterl
   }
   Future<void> _option(String value)async{
     if(value=='why'){
-      await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+      _dialogOpen=true;
+      _end?.cancel();
+      try{
+        await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
         title:const Text('Why this ad?'),
         content:const Text('This is a sponsored story placement. Your private messages, location, friends and viewing history are not shared with the advertiser.'),
         actions:[TextButton(onPressed:()=>Navigator.pop(dialog),
           child:const Text('Close'))]));
+      }finally{
+        _dialogOpen=false;
+        if(mounted)_startAutoAdvance();
+      }
     }else if(value=='remove'){
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder:(_)=>const OrbitLiveSubscriptionScreen()));
+      _dialogOpen=true;
+      _end?.cancel();
+      try{
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder:(_)=>const OrbitLiveSubscriptionScreen()));
+      }finally{
+        _dialogOpen=false;
+        if(mounted)_startAutoAdvance();
+      }
     }else if(value=='hide'||value=='report'){
       try{if(await _repository.feedback(widget.ad,value))_next();}catch(_){}
     }
