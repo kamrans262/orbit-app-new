@@ -24,12 +24,27 @@ class OrbitSponsoredDecision {
     minimumVisibleMs==other.minimumVisibleMs && expiresAt==other.expiresAt;
 }
 
+/// A sponsored business, not a person or an indication of someone's location.
+class OrbitSponsoredMapPin {
+  const OrbitSponsoredMapPin({required this.ad,required this.latitude,
+    required this.longitude,required this.address,required this.hours});
+  final OrbitSponsoredDecision ad;
+  final double latitude,longitude;
+  final String address;
+  final String? hours;
+}
+
 /// Foreground-only trusted-device advertising: no disk cache or member profile.
 class OrbitAdvertisingRepository {
   OrbitAdvertisingRepository({OrbitIdentityClient? identity})
     :_identity=identity??OrbitIdentityClient.instance;
   final OrbitIdentityClient _identity;
-  static const homePlacement='home.promo',momentsPlacement='moments.promo';
+  static const homePlacement='home.promo',momentsPlacement='moments.promo',
+      mapPlacement='map.pin',personPlacement='person.panel',
+      storyPlacement='stories.interstitial';
+  static const supportedPlacements={
+    homePlacement,momentsPlacement,mapPlacement,personPlacement,storyPlacement,
+  };
   static final RegExp _uuid=RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
     caseSensitive:false);
@@ -55,7 +70,7 @@ class OrbitAdvertisingRepository {
 
   Future<OrbitSponsoredDecision?> load(String placement,
       {OrbitSponsoredDecision? previous}) async {
-    if(placement!=homePlacement&&placement!=momentsPlacement)
+    if(!supportedPlacements.contains(placement))
       throw ArgumentError.value(placement,'placement');
     final owner=await _owner();
     final caps=await _data('GET','/ads/capabilities',owner);
@@ -74,6 +89,14 @@ class OrbitAdvertisingRepository {
       'placement':placement,'request_id':requestId,
     });
     if(entry==null)return null;
+    return _decodeDecision(entry,owner,placement,requestId,previous,threshold);
+  }
+
+  Future<OrbitSponsoredDecision> _decodeDecision(
+      Map<String,dynamic> entry,String owner,String placement,String requestId,
+      OrbitSponsoredDecision? previous,int threshold) async {
+    final reusable=previous!=null&&previous.owner==owner&&
+      previous.placement==placement&&!previous.expired;
     final id=entry['decision_id'],creative=entry['creative'],cta=entry['cta'];
     final token=entry['measurement_token'],time=entry['expires_at'];
     if(!validId(id)||entry['placement']!=placement||creative is! Map||
@@ -129,6 +152,61 @@ class OrbitAdvertisingRepository {
       subtitle:creative['subtitle'] as String,destination:url,
       expiresAt:expires,measurementToken:token,
       minimumVisibleMs:threshold,imageBytes:bytes);
+
+  }
+
+  /// Request only public sponsor venues inside the MAP VIEWPORT, not GPS.
+  /// Missing providers and missing approvals always mean no pins.
+  Future<List<OrbitSponsoredMapPin>> mapPins({
+    required double south,required double west,
+    required double north,required double east,
+  }) async {
+    if(south>=north||west>=east||north-south>5||east-west>5||
+       south< -90||north>90||west< -180||east>180)return const [];
+    final owner=await _owner();
+    final caps=await _data('GET','/ads/capabilities',owner);
+    if(caps==null||caps['available']!=true||
+       (caps['placements'] is! Map)||
+       (caps['placements'] as Map)[mapPlacement]!=true)return const [];
+    final threshold=caps['minimum_visible_ms'];
+    if(threshold is! int||threshold<1||threshold>300000||
+       caps['measurement_mode']!='signed_receipt'||caps['schema_version']!=1)
+      return const [];
+    final query='/ads/map-pins?south=$south&north=$north&west=$west&east=$east';
+    final data=await _data('GET',query,owner);
+    final raw=data?['pins'];
+    if(raw is! List)return const [];
+    final pins=<OrbitSponsoredMapPin>[];
+    for(final item in raw.take(3)){
+      if(item is! Map)continue;
+      final entry=Map<String,dynamic>.from(item);
+      final loc=entry['map'];
+      if(loc is! Map||loc['latitude'] is! num||loc['longitude'] is! num||
+         loc['address'] is! String)continue;
+      final lat=(loc['latitude'] as num).toDouble();
+      final lon=(loc['longitude'] as num).toDouble();
+      if(lat<south||lat>north||lon<west||lon>east)continue;
+      try{
+        final ad=await _decodeDecision(entry,owner,mapPlacement,
+          const Uuid().v4(),null,threshold);
+        pins.add(OrbitSponsoredMapPin(ad:ad,latitude:lat,longitude:lon,
+          address:loc['address'] as String,
+          hours:loc['hours'] is String?loc['hours'] as String:null));
+      }catch(_){continue;}
+    }
+    return pins;
+  }
+
+  /// Feedback is signed and owner-bound; no location or private identity sent.
+  Future<bool> feedback(OrbitSponsoredDecision ad,String event) async {
+    if(!{'hide','report','skip'}.contains(event)||ad.expired||
+       await _owner()!=ad.owner)return false;
+    final result=await _data('POST','/ads/measurements',ad.owner,body:{
+      'decision_id':ad.id,'event_type':event,
+      'client_event_id':const Uuid().v4(),
+      'measurement_token':ad.measurementToken,
+    });
+    return result?['accepted']==true;
   }
 
   Future<bool> impression(OrbitSponsoredDecision ad,int visibleMs) async {
