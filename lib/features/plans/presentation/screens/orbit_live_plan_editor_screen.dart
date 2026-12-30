@@ -21,7 +21,8 @@ import '../widgets/orbit_plan_place_field.dart';
 /// Uses the approved Orbit field/button vocabulary. Client id is retained
 /// across explicit retries of the same submission; no duplicate creation.
 class OrbitLivePlanEditorScreen extends StatefulWidget {
-  const OrbitLivePlanEditorScreen({super.key,this.planId,this.repository});
+  const OrbitLivePlanEditorScreen({super.key,this.planId,this.repository,this.initialPlace});
+  final String? initialPlace;
   final String? planId;
   final OrbitPlanRepository? repository;
   @override
@@ -105,6 +106,10 @@ class _OrbitLivePlanEditorScreenState extends State<OrbitLivePlanEditorScreen> w
         _circlesPage=circles?.page??1;
         _hasMoreFriends=friends?.hasMore??false;
         _hasMoreCircles=circles?.hasMore??false;
+        if(plan==null&&pending==null&&widget.initialPlace!=null){
+          // Sponsor's PUBLIC venue only. No viewer GPS or friend address.
+          _location.text=widget.initialPlace!;
+        }
         if(plan!=null){
           _title.text=plan.title;_description.text=plan.description;
           _location.text=plan.placeLabel??'';
