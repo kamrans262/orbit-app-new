@@ -18,6 +18,7 @@ import '../../../../core/widgets/app_primary_button.dart';
 import '../../data/orbit_moment_repository.dart';
 import '../../../activity/data/orbit_activity_repository.dart';
 import '../../../advertising/data/orbit_advertising_repository.dart';
+import '../../../billing/presentation/orbit_live_subscription_screen.dart';
 import '../../../check_in/data/orbit_check_in_repository.dart';
 import '../../../check_in/presentation/navigation/orbit_check_in_navigation.dart';
 import '../../data/orbit_m7_rollout.dart';
@@ -258,6 +259,26 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
       await launchUrl(value.destination,mode:LaunchMode.externalApplication);
     }catch(_){
       // Revoked or unavailable advertiser destinations never open.
+    }
+  }
+
+  Future<void> _sponsorOption(String option)async {
+    final ad=_sponsored;
+    if(ad==null||!_sponsorCurrent(ad))return;
+    if(option=='why'){
+      await showDialog<void>(context:context,builder:(dialog)=>AlertDialog(
+        title:const Text('Why this ad?'),
+        content:const Text('This is a sponsored Moment feed placement. Your private Moment audience, messages, friends and location are not passed to the advertiser.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(dialog),
+          child:const Text('Close'))]));
+    }else if(option=='remove'){
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder:(_)=>const OrbitLiveSubscriptionScreen()));
+    }else if(option=='hide'||option=='report'){
+      try{
+        if(await _advertising.feedback(ad,option)&&_sponsorCurrent(ad))
+          setState(_clearSponsored);
+      }catch(_){}
     }
   }
 
@@ -1053,6 +1074,7 @@ class _OrbitLiveMomentsScreenState extends State<OrbitLiveMomentsScreen> with Wi
         imageBytes:ad.imageBytes,
         minimumVisibleMs:ad.minimumVisibleMs,
         onVisible:(milliseconds)=>unawaited(_sponsorVisible(milliseconds)),
+        onAdOption:(option)=>unawaited(_sponsorOption(option)),
       ));
     }
     return Stack(children:[
