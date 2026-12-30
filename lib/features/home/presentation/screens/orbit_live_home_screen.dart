@@ -214,8 +214,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     unawaited(_refreshNotificationUnread());
     _revalidation=Timer.periodic(const Duration(seconds:25),(_){
       if(mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
-        if(ModalRoute.of(context)?.isCurrent==true)
-          unawaited(_refreshSponsored());
         if(OrbitM7Rollout.enabled)unawaited(_syncOwnMomentFriends());
         if(OrbitRealtimeRefresh.current(this)){
           // No feed reload or thumbnail retry on a timer.
