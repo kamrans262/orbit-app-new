@@ -160,14 +160,14 @@ void main() {
       expect(liked, isTrue);
       expect(action('Unlike moment'), findsOneWidget);
 
-      final bookmark = action('Bookmark moment');
+      final bookmark = action('Save Moment');
       expect(bookmark, findsOneWidget);
       await tester.ensureVisible(bookmark);
       await tester.pumpAndSettle();
       await tester.tap(bookmark);
       await tester.pump();
       expect(bookmarked, isTrue);
-      expect(action('Remove bookmark'), findsOneWidget);
+      expect(action('Remove from Saved'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -209,12 +209,12 @@ void main() {
     await tester.pump();
     expect(likes,0);
     expect(action('Unlike moment'),findsNothing);
-    final bookmark=action('Bookmark moment');
+    final bookmark=action('Save Moment');
     await tester.ensureVisible(bookmark);
     await tester.tap(bookmark);
     await tester.pump();
     expect(saves,0);
-    expect(action('Remove bookmark'),findsNothing);
+    expect(action('Remove from Saved'),findsNothing);
   });
 
   testWidgets('dynamic feed accepts mixed order and future video items', (
