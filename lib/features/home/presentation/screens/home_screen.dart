@@ -125,11 +125,11 @@ class HomeScreen extends StatefulWidget {
       greetingName: 'Emma',
       quickActions: const <QuickActionData>[
         QuickActionData(
-          id: 'ping',
-          title: 'Ping',
-          icon: Icons.bolt_rounded,
-          iconColor: Color(0xFF7C3AED),
-          iconBackground: Color(0xFFF2EAFE),
+          id: 'checkin',
+          title: 'Check-In',
+          icon: Icons.favorite_border_rounded,
+          iconColor: Color(0xFFD40D7B),
+          iconBackground: Color(0xFFFFE9F5),
         ),
         QuickActionData(
           id: 'sos',
