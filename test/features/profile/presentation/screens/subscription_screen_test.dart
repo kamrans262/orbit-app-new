@@ -20,7 +20,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(SubscriptionKeys.plan('lite')).hitTestable());
       await tester.pump();
-      expect(find.text('Choose Silver'), findsOneWidget);
+      expect(find.text('Get Silver'), findsOneWidget);
 
       await tester.tap(find.byKey(SubscriptionKeys.purchaseButton));
       await tester.pump();
@@ -51,7 +51,7 @@ void main() {
       ),
     );
 
-    // ListView lazily creates Plus. ensureVisible cannot work on a widget
+    // ListView lazily creates Gold. ensureVisible cannot work on a widget
     // that does not yet exist in the element tree.
     await tester.scrollUntilVisible(
       find.byKey(SubscriptionKeys.plan('plus')),
@@ -75,7 +75,7 @@ void main() {
     expect(find.text('Not connected to your account yet'), findsOneWidget);
   });
 
-  testWidgets('live screen uses native prices and never promises unapproved benefits',(tester)async{
+  testWidgets('live screen uses native prices and keeps unconfigured purchases disabled',(tester)async{
     await tester.binding.setSurfaceSize(const Size(390,844));addTearDown(()=>tester.binding.setSurfaceSize(null));
     var launches=0;
     await tester.pumpWidget(MaterialApp(home:SubscriptionScreen(liveBilling:true,storePrices:const {'lite':'PKR 500'},
@@ -87,5 +87,17 @@ void main() {
     await tester.tap(find.byKey(SubscriptionKeys.plan('lite')).hitTestable());await tester.pump();
     await tester.tap(find.byKey(SubscriptionKeys.purchaseButton));await tester.pump();
     expect(launches,0);
+  });
+
+  testWidgets('Gold is recommended and shows its trial price terms',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home:SubscriptionScreen()));
+    expect(find.textContaining('up to three extra Moments'),findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(SubscriptionKeys.plan('plus')),170,
+      scrollable:find.descendant(of:find.byKey(SubscriptionKeys.scrollView),
+        matching:find.byType(Scrollable)).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended'),findsOneWidget);
+    expect(find.textContaining('7 days free, then $4.99/month.'),findsOneWidget);
   });
 }
