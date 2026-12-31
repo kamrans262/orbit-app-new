@@ -10,17 +10,17 @@ import '../data/orbit_billing_repository.dart';
 
 /// Uses the approved SubscriptionScreen rather than a second paywall.
 class OrbitLiveSubscriptionScreen extends StatefulWidget{
-  const OrbitLiveSubscriptionScreen({super.key,this.controller,this.initialTier=OrbitSubscriptionTier.plus});
+  const OrbitLiveSubscriptionScreen({super.key,this.controller,this.initialTier=OrbitSubscriptionTier.free});
   final OrbitBillingController? controller;
   final OrbitSubscriptionTier initialTier;
   @override State<OrbitLiveSubscriptionScreen> createState()=>_OrbitLiveSubscriptionScreenState();
 }
-class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScreen> with WidgetsBindingObserver{
+class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScreen>{
   OrbitBillingController? _controller;
-  Timer? _timer,_ownerTimer;
+
   bool _initializing=true;
   @override void initState(){
-    super.initState();WidgetsBinding.instance.addObserver(this);unawaited(_init());
+    super.initState();unawaited(_init());
   }
   Future<void> _init()async{
     final identity=OrbitIdentityClient.instance;
@@ -37,16 +37,10 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
         await c.refresh();
       }
     }finally{
-      if(mounted){setState(()=>_initializing=false);
-        _ownerTimer=Timer.periodic(const Duration(seconds:5),(_){final c=_controller;if(c!=null)unawaited(c.revalidateOwner());});
-        _timer=Timer.periodic(const Duration(seconds:60),(_){final c=_controller;if(c!=null&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)unawaited(c.refresh(recover:false));});
-      }
+      if(mounted)setState(()=>_initializing=false);
     }
   }
   void _changed(){if(mounted)setState((){});}
-  @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.resumed){final c=_controller;if(c!=null)unawaited(c.refresh());}
-  }
   OrbitSubscriptionTier? _tier(String? t)=>switch(t){'free'=>OrbitSubscriptionTier.free,'lite'=>OrbitSubscriptionTier.lite,'silver'=>OrbitSubscriptionTier.lite,'plus'=>OrbitSubscriptionTier.plus,'gold'=>OrbitSubscriptionTier.plus,'family'=>OrbitSubscriptionTier.family,_=>null};
   @override Widget build(BuildContext context){
     final c=_controller,tier=_tier(_controller?.tier);
@@ -63,8 +57,8 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
         'plus':c!.prices['gold']??c.prices['plus']!,
       if(c?.prices['family']!=null)'family':c!.prices['family']!,
     };
-    return SubscriptionScreen(liveBilling:true,currentTier:tier,statusText:status,
-      initialTier:widget.initialTier,
+    return SubscriptionScreen(liveBilling:true,currentTier:tier??OrbitSubscriptionTier.free,statusText:status,
+      initialTier:widget.initialTier==OrbitSubscriptionTier.free?(tier??OrbitSubscriptionTier.free):widget.initialTier,
       externalBusy:_initializing||(c?.busy??false),storePrices:shownPrices,
       billingNotice:c?.message??'Billing is unavailable. Live purchases are disabled.',
       allowedPurchaseTiers:{
@@ -85,7 +79,6 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
       onRestoreRequested:()async{await c?.restore();},onManageRequested:()async{await c?.manage();});
   }
   @override void dispose(){
-    _timer?.cancel();_ownerTimer?.cancel();WidgetsBinding.instance.removeObserver(this);
     _controller?.removeListener(_changed);if(widget.controller==null){if(_controller?.checkoutEnabled==true)OrbitNativeBillingStore.channel.setMethodCallHandler(null);_controller?.dispose();}super.dispose();
   }
 }
