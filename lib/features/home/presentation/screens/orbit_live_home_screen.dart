@@ -345,13 +345,17 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.paused || state==AppLifecycleState.inactive ||
        state==AppLifecycleState.hidden) {
+      ++_sponsorEpoch;_sponsorLoading=false;
       _sponsorExpiry?.cancel();_sponsorExpiry=null;
       final ad=_sponsored;
       if(ad!=null)unawaited(MemoryImage(ad.imageBytes).evict());
       if(mounted)setState(()=>_sponsored=null);
     } else if(state==AppLifecycleState.resumed && mounted){
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if(mounted)unawaited(_checkins.flushPending().catchError((Object _){}));
+        if(mounted){
+          unawaited(_refreshSponsored());
+          unawaited(_checkins.flushPending().catchError((Object _){}));
+        }
       });
     }
   }
@@ -918,21 +922,20 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   /// Reuse only the existing Home promo slot. The M20 decision is checked
   /// again every foreground refresh, never cached across accounts or pauses.
-  void _expireSponsored(OrbitSponsoredDecision? value){
+  void _scheduleSponsoredRefresh(OrbitSponsoredDecision? value,
+      {bool retryAtExpiry=false}){
     _sponsorExpiry?.cancel();
     if(value==null)return;
     final remaining=value.expiresAt.difference(DateTime.now().toUtc());
-    _sponsorExpiry=Timer(remaining.isNegative?Duration.zero:remaining,(){
+    final lead=retryAtExpiry?Duration.zero:const Duration(seconds:30);
+    final delay=remaining-lead;
+    _sponsorExpiry=Timer(delay.isNegative?Duration.zero:delay,(){
       if(!mounted||!value.sameAuthorization(_sponsored))return;
-      setState((){
-        _sponsored=null;_sponsorImpressionAccepted=false;
-        _sponsorMeasuring=false;
-      });
-      unawaited(MemoryImage(value.imageBytes).evict());
+      unawaited(_refreshSponsored(forceNewDecision:true));
     });
   }
 
-  Future<void> _refreshSponsored() async {
+  Future<void> _refreshSponsored({bool forceNewDecision=false}) async {
     if(_sponsorLoading||!mounted||_owner.isEmpty ||
        WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
        ModalRoute.of(context)?.isCurrent!=true)return;
@@ -944,7 +947,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     OrbitSponsoredDecision? next;
     try{
       next=await _advertising.load(OrbitAdvertisingRepository.homePlacement,
-        previous:previous);
+        previous:forceNewDecision?null:previous);
       final current=await _identity.currentLocalSocialOwner();
       if(!mounted||serial!=_sponsorEpoch||_owner!=owner || current!=owner ||
          WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed ||
@@ -955,23 +958,35 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         return;
       }
       setState((){
+        if(next==null&&forceNewDecision&&previous!=null&&!previous.expired){
+          _sponsored=previous;
+          return;
+        }
         if(next==null||!next.sameAuthorization(previous)){
           _sponsorImpressionAccepted=false;_sponsorMeasuring=false;
         }
         _sponsored=next;
       });
-      _expireSponsored(next);
+      if(next!=null){
+        _scheduleSponsoredRefresh(next);
+      }else if(forceNewDecision&&previous!=null&&!previous.expired){
+        _scheduleSponsoredRefresh(previous,retryAtExpiry:true);
+      }else{
+        _sponsorExpiry?.cancel();_sponsorExpiry=null;
+      }
     }catch(_){
       if(mounted&&serial==_sponsorEpoch&&_owner==owner){
-        setState((){
-          _sponsorExpiry?.cancel();_sponsorExpiry=null;
-          _sponsored=null;
+        if(forceNewDecision&&previous!=null&&!previous.expired){
+          _scheduleSponsoredRefresh(previous,retryAtExpiry:true);
+        }else{
+          setState(()=>_sponsored=null);
           _sponsorMeasuring=false;
           _sponsorImpressionAccepted=false;
-        });
+        }
       }
     }finally{
-      if(previous!=null&&!identical(previous.imageBytes,next?.imageBytes)){
+      if(previous!=null&&!identical(previous.imageBytes,next?.imageBytes)&&
+         !identical(_sponsored,previous)){
         unawaited(MemoryImage(previous.imageBytes).evict());
       }
       if(serial==_sponsorEpoch)_sponsorLoading=false;
