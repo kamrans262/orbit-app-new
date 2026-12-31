@@ -33,7 +33,6 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
           api:OrbitBillingRepository(owner),store:OrbitNativeBillingStore(Platform.isIOS?'apple':'google'),
           journal:OrbitSecureBillingJournal(),checkoutEnabled:kDebugMode&&OrbitNativeBillingStore.sandboxBuild);
         _controller=c;c.addListener(_changed);
-        if(injected==null&&c.checkoutEnabled){OrbitNativeBillingStore.channel.setMethodCallHandler((call)async{if(call.method=='changed'&&mounted)await c.refresh();});}
         await c.refresh();
       }
     }finally{
@@ -79,6 +78,6 @@ class _OrbitLiveSubscriptionScreenState extends State<OrbitLiveSubscriptionScree
       onRestoreRequested:()async{await c?.restore();},onManageRequested:()async{await c?.manage();});
   }
   @override void dispose(){
-    _controller?.removeListener(_changed);if(widget.controller==null){if(_controller?.checkoutEnabled==true)OrbitNativeBillingStore.channel.setMethodCallHandler(null);_controller?.dispose();}super.dispose();
+    _controller?.removeListener(_changed);if(widget.controller==null){_controller?.dispose();}super.dispose();
   }
 }
