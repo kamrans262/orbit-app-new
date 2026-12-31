@@ -121,7 +121,7 @@ abstract final class OrbitCheckInNavigation {
       final p=await repo.privacy();
       final visibility=p['activity_visibility'] as String? ?? 'Nobody';
       if(visibility=='Friends'||visibility=='Everyone'){
-        choices.add(('All Friends',const [OrbitCheckInScope.friends]));
+        choices.add(('Send to all friends',const [OrbitCheckInScope.friends]));
         final social=OrbitSocialRepository();
         for(var page=1;page<=10;page++){
           final batch=await social.friends(page:page);
