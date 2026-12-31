@@ -631,10 +631,6 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
 
   void _toggleFilterTray() {
     if(_recording || _isCapturing || _publishSheetOpen) return;
-    if(_mode!=_OrbitCaptureMode.photo){
-      _showToolHint('Photo filters are available in Photo mode.');
-      return;
-    }
     setState(() {
       _filterTrayOpen = !_filterTrayOpen;
       _toolHint = null;
@@ -648,7 +644,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
   }
   void _selectFilter(MomentFilter filter) {
     if(!OrbitCameraToolCatalog.current.allowsFilter(filter.name))return;
-    if(_mode!=_OrbitCaptureMode.photo || _recording || _isCapturing)return;
+    if(_recording || _isCapturing)return;
     setState(() => _selectedFilter = filter);
     _recoveredEdits['sheet_filter']=filter.name;
     final draftId=_captureClientId;
@@ -657,8 +653,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
   }
 
   Widget _filteredPreview(Widget preview) {
-    if(_selectedFilter==MomentFilter.natural ||
-       _mode!=_OrbitCaptureMode.photo)return preview;
+    if(_selectedFilter==MomentFilter.natural)return preview;
     // Live GPU preview approximates the selected local photo processor look.
     // The actual encrypted Moment applies the canonical processor in the
     // publish sheet (not by saving a screen capture of this preview).
@@ -1066,6 +1061,8 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
     setState(()=>_isCapturing=true);
     File? imported;
     try {
+      // Pause the camera surface before handing control to the OS media picker.
+      try{await _controller?.pausePreview();}catch(_){}
       if(_mode==_OrbitCaptureMode.video && widget.galleryPicker==null){
         final clip=await ImagePicker().pickVideo(
           source:ImageSource.gallery,
@@ -1123,7 +1120,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
         // The app-wide ScaffoldMessenger already renders Orbit's approved
         // gradient snackbar: no additional color or popup design is used.
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content:Text('Unable to open this gallery photo.')));
+          const SnackBar(content:Text('Unable to open this gallery media.')));
       }
     }finally{
       if(imported!=null&&!identical(imported,_capturedClip))await _deleteClip(imported);
@@ -1131,10 +1128,15 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
         setState(()=>_isCapturing=false);
         // The picker can pause/dispose CameraController. Restart only when
         // selection was cancelled or failed; never while processing a photo.
-        if(widget.enableCamera && _capturedBytes==null &&
-           _capturedClip==null && _controller==null &&
-           !_cameraInitializationInProgress){
-          unawaited(_initializeCamera(preferredCamera:_activeCamera));
+        if(widget.enableCamera && _capturedBytes==null && _capturedClip==null){
+          final controller=_controller;
+          if(controller!=null&&controller.value.isInitialized){
+            try{await controller.resumePreview();}catch(_){
+              unawaited(_initializeCamera(preferredCamera:_activeCamera));
+            }
+          }else if(!_cameraInitializationInProgress){
+            unawaited(_initializeCamera(preferredCamera:_activeCamera));
+          }
         }
       }
     }
@@ -1638,6 +1640,7 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
                           key: MomentCameraKeys.filterButton,
                           semanticLabel: 'Camera filters and settings',
                           assetPath: 'assets/icons/filter.svg',
+                          brandAccent:true,
                           onTap: widget.onFilterPressed ?? _toggleFilterTray,
                         ),
                       ),
@@ -1811,11 +1814,12 @@ class _MomentCameraScreenState extends State<MomentCameraScreen>
     final captured = _capturedBytes;
     if(_capturedClip!=null&&!_recording&&!_recordStarting){
       if(_reviewVisible)return const ColoredBox(color:Colors.black);
+      final player=OrbitMomentDraftPlayer(
+        key:ValueKey(_capturedClip!.path),
+        file:_capturedClip!,kind:_mode==_OrbitCaptureMode.video?'video':'audio',
+        muted:false,active:!_publishSheetOpen);
       return ColoredBox(color:Colors.black,
-        child:OrbitMomentDraftPlayer(
-          key:ValueKey(_capturedClip!.path),
-          file:_capturedClip!,kind:_mode==_OrbitCaptureMode.video?'video':'audio',
-          muted:false,active:!_publishSheetOpen));
+        child:_mode==_OrbitCaptureMode.video?_filteredPreview(player):player);
     }
     if (captured != null) {
       return RepaintBoundary(
@@ -2240,12 +2244,14 @@ class _CameraTopButton extends StatelessWidget {
     required this.semanticLabel,
     required this.assetPath,
     required this.onTap,
+    this.brandAccent=false,
     super.key,
   });
 
   final String semanticLabel;
   final String assetPath;
   final VoidCallback? onTap;
+  final bool brandAccent;
 
   @override
   Widget build(BuildContext context) {
@@ -2266,21 +2272,23 @@ class _CameraTopButton extends StatelessWidget {
           ],
         ),
         child: Material(
-          color: Colors.white,
+          color: brandAccent?Colors.transparent:Colors.white,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             customBorder: const CircleBorder(),
-            child: SizedBox.square(
-              dimension: 40,
+            child: Container(
+              width:40,height:40,
+              decoration:brandAccent?const BoxDecoration(
+                shape:BoxShape.circle,gradient:AppColors.primaryGradient):null,
               child: Center(
                 child: SvgPicture.asset(
                   assetPath,
                   width: 26,
                   height: 26,
-                  colorFilter: const ColorFilter.mode(
-                    Colors.black,
+                  colorFilter: ColorFilter.mode(
+                    brandAccent?Colors.white:Colors.black,
                     BlendMode.srcIn,
                   ),
                 ),
