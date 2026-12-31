@@ -99,6 +99,6 @@ void main() {
         matching:find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
     expect(find.text('Recommended'),findsOneWidget);
-    expect(find.textContaining('7 days free, then $4.99/month.'),findsOneWidget);
+    expect(find.textContaining('7 days free, then \$4.99/month.'),findsOneWidget);
   });
 }
