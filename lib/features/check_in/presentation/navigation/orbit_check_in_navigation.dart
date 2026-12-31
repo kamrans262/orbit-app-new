@@ -13,6 +13,7 @@ import '../../../circles/data/orbit_circle_repository.dart';
 import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../../friends/data/orbit_social_repository.dart';
 import '../../../auth/data/orbit_identity_client.dart';
+import '../../../profile/presentation/widgets/orbit_dropdown_field.dart';
 import '../../data/orbit_check_in_repository.dart';
 import '../../domain/models/check_in_models.dart';
 import '../screens/check_in_screen.dart';
@@ -113,20 +114,20 @@ abstract final class OrbitCheckInNavigation {
   /// Returns label and verified choice, never an implicit broad audience.
   static Future<(String,List<OrbitCheckInScope>)?> chooseAudience(
       BuildContext context,OrbitCheckInRepository repo) async {
-    final choices=<(String,List<OrbitCheckInScope>)>[
-      ('Only Me',const [OrbitCheckInScope.onlyMe]),
-    ];
+    final friendChoices=<(String,List<OrbitCheckInScope>)>[];
+    final circleChoices=<(String,List<OrbitCheckInScope>)>[];
+    List<OrbitCheckInScope> previousAudience=const [];
     String? note;
     try{
       final p=await repo.privacy();
       final visibility=p['activity_visibility'] as String? ?? 'Nobody';
       if(visibility=='Friends'||visibility=='Everyone'){
-        choices.add(('Send to all friends',const [OrbitCheckInScope.friends]));
+        friendChoices.add(('Send to all friends',const [OrbitCheckInScope.friends]));
         final social=OrbitSocialRepository();
         for(var page=1;page<=10;page++){
           final batch=await social.friends(page:page);
           for(final friend in batch.items){
-            choices.add((friend.name,[OrbitCheckInScope('selected_friend',friend.id)]));
+            friendChoices.add((friend.name,[OrbitCheckInScope('selected_friend',friend.id)]));
           }
           if(!batch.hasMore)break;
         }
@@ -137,7 +138,7 @@ abstract final class OrbitCheckInNavigation {
           final batch=await circles.list(page:page);
           for(final circle in batch.items){
             if(circle.lifecycleState=='active'){
-              choices.add((circle.name,[OrbitCheckInScope('circle',circle.id)]));
+              circleChoices.add((circle.name,[OrbitCheckInScope('circle',circle.id)]));
             }
           }
           if(!batch.hasMore)break;
@@ -154,52 +155,111 @@ abstract final class OrbitCheckInNavigation {
       }
       note='Offline: only previously accepted audiences may be retried. '
         'Current permissions will be checked by the server.';
-      final last=await repo.lastAudience();
-      if(last.isNotEmpty){
-        choices.add(('Previous audience (server will recheck)',last));
-      }
+      previousAudience=await repo.lastAudience();
     }catch(_){
       note='Unable to load people and Circle choices. Only Me is available.';
     }
-    final friendChoices=choices.where((choice)=>choice.$2.length==1 &&
+    final individualFriends=friendChoices.where((choice)=>
       choice.$2.first.type=='selected_friend').toList();
-    final circleChoices=choices.where((choice)=>choice.$2.length==1 &&
-      choice.$2.first.type=='circle').toList();
-    if(friendChoices.length>1&&OrbitOperationalHints.current.checkInScopes>1){
-      choices.insert(2,('Choose multiple friends',const []));
-    }
-    if(circleChoices.length>1&&OrbitOperationalHints.current.checkInScopes>1){
-      choices.add(('Choose multiple Circles',const []));
-    }
+    final audienceTypes=<String>[
+      'only_me',
+      if(circleChoices.isNotEmpty)'circle',
+      if(friendChoices.isNotEmpty)'friends',
+      if(previousAudience.isNotEmpty)'previous',
+    ];
+    final circleById=<String,(String,List<OrbitCheckInScope>)>{
+      for(final choice in circleChoices)choice.$2.first.id!:choice,
+    };
+    final friendById=<String,(String,List<OrbitCheckInScope>)>{
+      for(final choice in individualFriends)choice.$2.first.id!:choice,
+    };
     if(!context.mounted)return null;
-    final selected=await showOrbitCircleSheet<int>(
+    var kind='only_me';
+    var recipient='';
+    final selection=await showOrbitCircleSheet<(String,String)>(
       context:context,title:'Choose Check-In audience',
-      builder:(sheet)=>Column(mainAxisSize:MainAxisSize.min,
+      builder:(sheet)=>StatefulBuilder(builder:(sheet,update)=>Column(
+        mainAxisSize:MainAxisSize.min,
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(note!=null) ...[
             Text(note,style:const TextStyle(color:AppColors.textMuted)),
             const SizedBox(height:12),
           ],
-          for(var i=0;i<choices.length;i++)
-            OrbitCircleSheetAction(title:choices[i].$1,
-              icon:choices[i].$2.isNotEmpty && choices[i].$2.first.type=='only_me'
-                ? Icons.lock_outline:Icons.people_outline,
-              onTap:()=>Navigator.of(sheet).pop(i)),
-        ]),
+          OrbitDropdownField(
+            label:'Share with',value:kind,items:audienceTypes,
+            itemLabel:(value)=>switch(value){
+              'only_me'=>'Only Me','circle'=>'A Circle','friends'=>'Friends',
+              'previous'=>'Previous audience (server will recheck)',_=>value,
+            },
+            onChanged:(value)=>update((){kind=value;recipient='';}),
+          ),
+          if(kind=='circle') ...[
+            const SizedBox(height:14),
+            OrbitDropdownField(
+              label:'Choose Circle',value:recipient,
+              items:['',
+                if(circleChoices.length>1 &&
+                  OrbitOperationalHints.current.checkInScopes>1)'multiple_circles',
+                ...circleById.keys],
+              itemLabel:(id)=>id.isEmpty?'Select a Circle':
+                id=='multiple_circles'?'Choose multiple Circles':circleById[id]!.$1,
+              onChanged:(value)=>update(()=>recipient=value),
+            ),
+          ],
+          if(kind=='friends') ...[
+            const SizedBox(height:14),
+            OrbitDropdownField(
+              label:'Choose friends',value:recipient,
+              items:['','all_friends',
+                if(individualFriends.length>1 &&
+                  OrbitOperationalHints.current.checkInScopes>1)'multiple_friends',
+                ...friendById.keys],
+              itemLabel:(id)=>switch(id){
+                ''=>'Select friends','all_friends'=>'Send to all friends',
+                'multiple_friends'=>'Choose multiple friends',
+                _=>friendById[id]!.$1,
+              },
+              onChanged:(value)=>update(()=>recipient=value),
+            ),
+          ],
+          const SizedBox(height:18),
+          AppPrimaryButton(label:'Continue',
+            enabled:kind=='only_me'||kind=='previous'||recipient.isNotEmpty,
+            onPressed:()=>Navigator.of(sheet).pop((kind,recipient))),
+        ],
+      )),
     );
-    if(selected==null || !context.mounted)return null;
-    var scope=choices[selected];
-    if(scope.$2.isEmpty){
-      final isCircle=scope.$1.contains('Circles');
-      final available=isCircle?circleChoices:friendChoices;
-      final multi=await _chooseMultiple(context,available);
-      if(multi==null||multi.isEmpty)return null;
-      scope=(isCircle?'Selected Circles ('+multi.length.toString()+')'
-        :'Selected friends ('+multi.length.toString()+')',multi);
+    if(selection==null || !context.mounted)return null;
+    (String,List<OrbitCheckInScope>)? scope;
+    if(selection.$1=='only_me'){
+      scope=('Only Me',const [OrbitCheckInScope.onlyMe]);
+    }else if(selection.$1=='previous'){
+      scope=('Previous audience (server will recheck)',previousAudience);
+    }else if(selection.$1=='circle'){
+      if(selection.$2=='multiple_circles'){
+        final multi=await _chooseMultiple(context,circleChoices);
+        if(multi==null||multi.isEmpty)return null;
+        scope=('Selected Circles ('+multi.length.toString()+')',multi);
+      }else{
+        scope=circleById[selection.$2];
+      }
+    }else if(selection.$1=='friends'){
+      if(selection.$2=='all_friends'){
+        scope=friendChoices.first;
+      }else if(selection.$2=='multiple_friends'){
+        final multi=await _chooseMultiple(context,individualFriends);
+        if(multi==null||multi.isEmpty)return null;
+        scope=('Selected friends ('+multi.length.toString()+')',multi);
+      }else{
+        scope=friendById[selection.$2];
+      }
     }
-    if(scope.$2.length>OrbitOperationalHints.current.checkInScopes){message(context,'Choose fewer recipients under the current Check-In policy.');return null;}
+    if(scope==null)return null;
+    if(scope.$2.length>OrbitOperationalHints.current.checkInScopes){
+      message(context,'Choose fewer recipients under the current Check-In policy.');
+      return null;
+    }
     for(final entry in scope.$2.where((value)=>value.type=='circle')){
-
       try{
         if(!await repo.circleConsent(entry.id!)){
           if(!context.mounted)return null;
