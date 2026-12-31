@@ -116,7 +116,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedTier=widget.initialTier??OrbitSubscriptionTier.plus;
+    _selectedTier=widget.initialTier??widget.currentTier??OrbitSubscriptionTier.free;
   }
   bool _isBusy = false;
 
@@ -173,7 +173,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      _PlanStatusCard(currentTier: widget.currentTier,statusText:widget.statusText),
+                      _PlanStatusCard(currentTier: widget.currentTier??OrbitSubscriptionTier.free,statusText:widget.statusText),
                       const SizedBox(height: 16),
                       for (final tier
                           in OrbitSubscriptionTier.values) ...<Widget>[
@@ -181,7 +181,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                           key: SubscriptionKeys.plan(tier.name),
                           tier: tier,
                           isSelected: selected == tier,
-                          isCurrent: widget.currentTier == tier,
+                          isCurrent: (widget.currentTier??OrbitSubscriptionTier.free) == tier,
                           liveBilling:widget.liveBilling,
                           price:widget.storePrices[tier.name],
                           onPressed: busy
@@ -363,7 +363,7 @@ class _PlanStatusCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   statusText??(tier == null
-                      ? 'Not connected to your account yet'
+                      ? 'Free'
                       : tier.label),
                   style: AppTypography.body.copyWith(
                     color: AppColors.textMuted,
