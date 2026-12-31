@@ -121,6 +121,16 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   bool _isBusy = false;
 
   @override
+  void didUpdateWidget(covariant SubscriptionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previousCurrent = oldWidget.currentTier ?? OrbitSubscriptionTier.free;
+    final current = widget.currentTier ?? OrbitSubscriptionTier.free;
+    if (previousCurrent != current && _selectedTier == previousCurrent) {
+      _selectedTier = current;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final selected = _selectedTier;
     final busy=_isBusy||widget.externalBusy;
