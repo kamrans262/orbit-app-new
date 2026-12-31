@@ -1380,8 +1380,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onSeeAllCirclesPressed:()=>unawaited(_seeCircles()),
     peopleSectionTitle:_people.isEmpty&&_suggestedById.isNotEmpty?'Suggested Friends':'Friends',planUnavailable:_planUnavailable,
     quickActions:const <QuickActionData>[
-      QuickActionData(id:'ping',title:'Ping',icon:Icons.bolt_rounded,
-        iconColor:Color(0xFF7C3AED),iconBackground:Color(0xFFF2EAFE)),
       QuickActionData(id:'sos',title:'SOS',icon:Icons.sos_rounded,
         iconColor:Color(0xFFF43F8E),iconBackground:Color(0xFFFFE1EE)),
       QuickActionData(id:'explore',title:'Explore',icon:Icons.explore_outlined,
@@ -1392,8 +1390,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         iconColor:Color(0xFFD40D7B),iconBackground:Color(0xFFFFE9F5)),
       QuickActionData(id:'messages',title:'Messages',icon:Icons.chat_bubble_outline_rounded,
         iconColor:Color(0xFF7C3AED),iconBackground:Color(0xFFF2EAFE)),
-      // Additive scroll item: approved first six actions retain their order,
-      // dimensions, icon treatment and layout.
+      // Plans remain an additional scroll item after the primary actions.
       QuickActionData(id:'plans',title:'Plans',icon:Icons.event_note_outlined,
         iconColor:Color(0xFF7C3AED),iconBackground:Color(0xFFF2EAFE)),
     ],
@@ -1420,10 +1417,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
       else if(action.id=='checkin'){
         unawaited(OrbitCheckInNavigation.openComposer(context));
       }
-      else if(action.id=='ping'){
-        unawaited(OrbitPingNavigation.chooseFriend(context,
-          social:_social,repository:_pings));
-      }else {_unavailable(action.title);}
+      else {_unavailable(action.title);}
     },
     onPlanPressed:(plan)=>unawaited(_openPlan(plan.id)),
     onSeeAllPlansPressed:()=>unawaited(_seePlans()),
