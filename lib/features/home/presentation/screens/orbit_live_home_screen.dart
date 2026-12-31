@@ -48,7 +48,6 @@ import '../widgets/upcoming_plan_card.dart';
 import '../../../circles/presentation/widgets/orbit_circle_confirmation.dart';
 import '../../../circles/presentation/widgets/orbit_circle_sheet.dart';
 import '../../../realtime/data/orbit_realtime_runtime.dart';
-import '../../../realtime/presentation/orbit_realtime_refresh.dart';
 
 /// M8 uses the approved Home presentation. No duplicate app shell, demo
 /// people, fabricated location/presence, or unauthorized stored thumbnails.
@@ -136,74 +135,31 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   String? _notice;
   bool _showCircles=false,_loading=false,_reloadQueued=false;
   bool _showPeople=true,_showMoments=true;
-  Timer? _revalidation;
   bool _refreshingPing=false;
   final Set<String> _shownPings=<String>{};
-  StreamSubscription<void>? _pushEvents;
-  StreamSubscription<void>? _notificationUpdates;
   StreamSubscription<void>? _notificationOpened;
-  StreamSubscription<void>? _sosPushUpdates;
   StreamSubscription<void>? _sosPushOpened;
   int? _notificationUnread;
   bool _refreshingUnread=false;
   int _epoch=0;
-  OrbitRealtimeRefresh? _realtimeRefresh,_inboxRefresh;
-  String? _lastDashboardRevision;
-  bool _homeChangePending=false;
-  DateTime? _lastAccessCheck;
   bool _momentFriendSyncBusy=false,_checkingVisibleAccess=false;
   String? _momentSyncOwner;
   DateTime? _momentSyncAt;
-  bool? _tabActive;
-  @override
-  void didChangeDependencies(){
-    super.didChangeDependencies();
-    final active=TickerMode.of(context),was=_tabActive;_tabActive=active;
-    if(active&&was==false)WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted){_realtimeRefresh?.becameVisible();_drainHomeChange();}
-    });
-  }
-
   @override
   void initState(){
     super.initState();
-    if(OrbitRealtimeRollout.selected){
-      OrbitRealtimeRuntime.instance.start();
-      // M25 intentionally emits a generic revision, not a domain payload.
-      // Share one lane; compare the authorized dashboard revision before
-      // fetching cards again. Plans have their own independent read.
-      _realtimeRefresh=OrbitRealtimeRefresh(modules:const {'circles','social','moments','plans','check_in','activity'},
-        visible:()=>OrbitRealtimeRefresh.current(this),
-        refresh:_handleHomeChange,minimumInterval:const Duration(seconds:25))..start();
-      _inboxRefresh=OrbitRealtimeRefresh(modules:const {'notifications','sos','ping'},
-        // Safety and unread badges remain session-wide even on other tabs.
-        visible:()=>OrbitRealtimeRefresh.routeCurrent(this),refresh:() async {
-          await Future.wait([_refreshPings(),_refreshSos(),_refreshNotificationUnread()]);
-        })..start();
-    }
+    if(OrbitRealtimeRollout.selected)OrbitRealtimeRuntime.instance.start();
     WidgetsBinding.instance.addObserver(this);
     if (OrbitPresenceRollout.enabled) {
       OrbitPresenceRuntime.instance.addListener(_presenceChanged);
     }
-    _pushEvents=OrbitMomentPushRuntime.instance.updates.listen((_){
-      if(OrbitRealtimeRefresh.current(this)){
-        final binding=_realtimeRefresh;
-        if(binding!=null){binding.request();}else{unawaited(_handleHomeChange());}
-      }
-    });
     if(OrbitM7Rollout.enabled) {
       unawaited(OrbitMomentPushRuntime.instance.configure());
     }
-    _notificationUpdates=OrbitNotificationPushRuntime.instance.updates.listen((_){
-      if(mounted)unawaited(_refreshNotificationUnread());
-    });
     _notificationOpened=OrbitNotificationPushRuntime.instance.opened.listen((_){
       WidgetsBinding.instance.addPostFrameCallback((_){
         if(mounted)unawaited(_openNotifications());
       });
-    });
-    _sosPushUpdates=OrbitNotificationPushRuntime.instance.sosUpdates.listen((_){
-      if(mounted)unawaited(_refreshSos());
     });
     _sosPushOpened=OrbitNotificationPushRuntime.instance.sosOpened.listen((_){
       WidgetsBinding.instance.addPostFrameCallback((_){
@@ -212,31 +168,21 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     });
     unawaited(OrbitNotificationPushRuntime.instance.configure());
     unawaited(_refreshNotificationUnread());
-    _revalidation=Timer.periodic(const Duration(seconds:25),(_){
-      if(mounted && WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
-        if(OrbitRealtimeRefresh.current(this)){
-          // No feed reload or thumbnail retry on a timer.
-          final last=_lastAccessCheck;
-          if(last==null||DateTime.now().difference(last)>=const Duration(seconds:3)){
-            unawaited(_revalidateVisibleAccess());
-          }
-        }
-      }
-      if(mounted && !_loading &&
-          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed &&
-          ModalRoute.of(context)?.isCurrent==true) {
-        // Safety inbox recovery is independent of the dashboard.
-        unawaited(_refreshPings());
-        unawaited(_refreshSos());
-        unawaited(_refreshNotificationUnread());
-      }
-    });
     unawaited(_reload());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if(mounted)unawaited(_refreshPings());
       if(mounted)unawaited(_refreshSos());
       if(mounted)unawaited(_checkins.flushPending().catchError((Object _){}));
     });
+  }
+
+  Future<void> _pullRefresh() async {
+    await Future.wait<void>([
+      _reload(),
+      _refreshPings(),
+      _refreshSos(),
+      _refreshNotificationUnread(),
+    ]);
   }
 
   Future<void> _refreshPings() async {
@@ -399,31 +345,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.paused || state==AppLifecycleState.inactive ||
        state==AppLifecycleState.hidden) {
-      ++_epoch;
-      // Preserve the mounted account's list and scroll state. Remove the
-      // expiring sponsored card, not the dashboard.
       _sponsorExpiry?.cancel();_sponsorExpiry=null;
       final ad=_sponsored;
       if(ad!=null)unawaited(MemoryImage(ad.imageBytes).evict());
       if(mounted)setState(()=>_sponsored=null);
     } else if(state==AppLifecycleState.resumed && mounted){
-      if(OrbitM7Rollout.enabled) {
-        unawaited(OrbitMomentPushRuntime.instance.configure());
-        unawaited(_syncOwnMomentFriends());
-      }
-      unawaited(OrbitNotificationPushRuntime.instance.configure());
-      unawaited(_refreshNotificationUnread());
-      if(OrbitRealtimeRefresh.current(this)){
-        // An initial load invalidated by pause must not leave skeletons forever.
-        if([_circlesStatus,_friendsStatus,_momentsStatus].contains(HomeSectionStatus.loading)){
-          unawaited(_reload());
-        }else{
-          unawaited(_revalidateVisibleAccess(reloadOnOwnerChange:true));
-        }
-      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if(mounted)unawaited(_refreshPings());
-        if(mounted)unawaited(_refreshSos());
         if(mounted)unawaited(_checkins.flushPending().catchError((Object _){}));
       });
     }
@@ -431,17 +358,12 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
 
   @override
   void dispose(){
-    _realtimeRefresh?.dispose();_inboxRefresh?.dispose();
     ++_epoch;
-    _revalidation?.cancel();
     if (OrbitPresenceRollout.enabled) {
       OrbitPresenceRuntime.instance.removeListener(_presenceChanged);
       _dropHomePresence();
     }
-    unawaited(_pushEvents?.cancel());
-    unawaited(_notificationUpdates?.cancel());
     unawaited(_notificationOpened?.cancel());
-    unawaited(_sosPushUpdates?.cancel());
     unawaited(_sosPushOpened?.cancel());
     // The shared notification runtime is session-scoped, not Home-scoped.
     // Disposing a route must not unregister an otherwise trusted device.
@@ -471,29 +393,9 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     finally{_momentFriendSyncBusy=false;}
   }
 
-  // Backend events may trigger a reload only after the authorized revision
-  // changes. Timer-only access checks remove invalid content, never hydrate.
-  Future<void> _handleHomeChange() async {
-    if(!mounted||!OrbitRealtimeRefresh.current(this))return;
-    if(_loading||_checkingVisibleAccess){_homeChangePending=true;return;}
-    await _revalidateVisibleAccess(refreshChanged:true,reloadOnOwnerChange:true);
-    // Plans are not included in the M8 dashboard revision. Preserve their
-    // existing event-driven refresh, without a second dashboard request.
-    if(mounted&&!_loading)await _refreshPlans();
-  }
-
-  void _drainHomeChange(){
-    if(!_homeChangePending||!mounted||_loading||_checkingVisibleAccess||
-        !OrbitRealtimeRefresh.current(this))return;
-    _homeChangePending=false;
-    final binding=_realtimeRefresh;
-    if(binding!=null){binding.request();}else{unawaited(_handleHomeChange());}
-  }
-
-  Future<void> _revalidateVisibleAccess({bool reloadOnOwnerChange=false,bool refreshChanged=false}) async {
+  Future<void> _revalidateVisibleAccess({bool reloadOnOwnerChange=false}) async {
     if(_checkingVisibleAccess||!_momentSyncActive||_loading)return;
     _checkingVisibleAccess=true;
-    _lastAccessCheck=DateTime.now();
     final serial=_epoch,owner=_owner;
     bool current()=>_momentSyncActive&&!_loading&&serial==_epoch&&owner==_owner;
     try{
@@ -518,8 +420,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         }
       }
       if(!current())return;
-      final revisionChanged=refreshChanged&&snapshot!=null&&snapshot.revision.isNotEmpty&&
-          snapshot.revision!=_lastDashboardRevision;
       final hints=OrbitOperationalHints.current;
       bool hidden(DashboardState? state)=>state==DashboardState.disabled||
           state==DashboardState.permissionDenied;
@@ -600,12 +500,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           }
         });
       }
-      // A new backend revision is a real authorized change, not a timer.
-      // Legacy deployments without M8 retain the previous Circle event read.
-      if(current()&&refreshChanged){
-        if(revisionChanged){await _reload();}
-        else if(snapshot==null){await _reload(section:'circles');}
-      }
     }catch(e){
       if(current()&&_denied(e)){
         setState((){
@@ -616,7 +510,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         _dropHomePresence();
         try{await _identity.clearDashboardSafeShell();}catch(_){}
       }
-    }finally{_checkingVisibleAccess=false;_drainHomeChange();}
+    }finally{_checkingVisibleAccess=false;}
   }
 
   bool _denied(Object e)=>e is OrbitIdentityException &&
@@ -652,7 +546,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
           _clearProtected();
           _name='';
           _owner=owner;
-          _lastDashboardRevision=null;
         });
         final safe=await _identity.readDashboardSafeName();
         if(mounted && serial==_epoch && _owner==owner && safe!=null){
@@ -979,7 +872,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         lane('circles',loadCircles),lane('friends',loadFriends),lane('moments',loadMoments),
         if(full)lane('favorites',loadFavorites),if(full)lane('greeting',loadName),
       ]);
-      if(current()&&full&&snapshot!=null)_lastDashboardRevision=snapshot.revision;
       if(current())setState((){
         if(full||partialUnavailable)_notice=partialUnavailable?'Some Home sections could not be verified.':null;
         else if(_notice=='Some Home sections could not be verified.'&&
@@ -1013,7 +905,6 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
         if(_reloadQueued){_reloadQueued=false;_queuedSections.clear();unawaited(_reload());}
         else if(_queuedSections.isNotEmpty){final next=_queuedSections.first;_queuedSections.remove(next);unawaited(_reload(section:next));}
       }
-      _drainHomeChange();
       debugPrint('[OrbitHomeTiming] ${section??'full'} total: ${loadTimer.elapsedMilliseconds} ms');
       if(full&&mounted&&serial==_epoch&&_owner.isNotEmpty&&!_loading){
         // Do not let optional encrypted work contend with the first Home read.
@@ -1380,14 +1271,14 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onSeeAllCirclesPressed:()=>unawaited(_seeCircles()),
     peopleSectionTitle:_people.isEmpty&&_suggestedById.isNotEmpty?'Suggested Friends':'Friends',planUnavailable:_planUnavailable,
     quickActions:const <QuickActionData>[
+      QuickActionData(id:'checkin',title:'Check-In',icon:Icons.favorite_border_rounded,
+        iconColor:Color(0xFFD40D7B),iconBackground:Color(0xFFFFE9F5)),
       QuickActionData(id:'sos',title:'SOS',icon:Icons.sos_rounded,
         iconColor:Color(0xFFF43F8E),iconBackground:Color(0xFFFFE1EE)),
       QuickActionData(id:'explore',title:'Explore',icon:Icons.explore_outlined,
         iconColor:Color(0xFF4978F2),iconBackground:Color(0xFFE7EDFF)),
       QuickActionData(id:'moment',title:'Moment',icon:Icons.photo_camera_outlined,
         iconColor:Color(0xFF16B88B),iconBackground:Color(0xFFE2F8F2)),
-      QuickActionData(id:'checkin',title:'Check-In',icon:Icons.favorite_border_rounded,
-        iconColor:Color(0xFFD40D7B),iconBackground:Color(0xFFFFE9F5)),
       QuickActionData(id:'messages',title:'Messages',icon:Icons.chat_bubble_outline_rounded,
         iconColor:Color(0xFF7C3AED),iconBackground:Color(0xFFF2EAFE)),
       // Plans remain an additional scroll item after the primary actions.
@@ -1432,7 +1323,7 @@ class _OrbitLiveHomeScreenState extends State<OrbitLiveHomeScreen>
     onFavoriteToggle:(p)=>unawaited(_saveFavorite('person',p.id,!p.isFavorite)),
     onMomentPressed:(m)=>unawaited(_view(m)),
     onTabSelected:widget.onTabSelected??(_){},onAddPressed:(){},
-     managedTabs:widget.onTabSelected!=null,onRefresh:_reload,
+     managedTabs:widget.onTabSelected!=null,onRefresh:_pullRefresh,
     enableDemoCircleNavigation:false,
   );
 }
