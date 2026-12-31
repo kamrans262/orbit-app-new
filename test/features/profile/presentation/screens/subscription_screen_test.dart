@@ -4,7 +4,7 @@ import 'package:orbit_ui/features/profile/presentation/screens/subscription_scre
 
 void main() {
   testWidgets(
-    'Subscription uses Orbit tiers without claiming a live account plan',
+    'new accounts start on Free until a paid plan is verified',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -12,7 +12,8 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SubscriptionScreen()));
 
       expect(find.byKey(SubscriptionKeys.title), findsOneWidget);
-      expect(find.text('Not connected to your account yet'), findsOneWidget);
+      expect(find.text('Free'), findsOneWidget);
+      expect(find.text('Your current plan'), findsOneWidget);
       expect(find.byKey(SubscriptionKeys.plan('free')), findsOneWidget);
       expect(find.byKey(SubscriptionKeys.plan('lite')), findsOneWidget);
       // The plan list is lazy: Plus is only built after scrolling into view.
@@ -30,7 +31,7 @@ void main() {
       );
       await tester.scrollUntilVisible(find.byKey(SubscriptionKeys.currentPlan),-170,scrollable:find.descendant(of:find.byKey(SubscriptionKeys.scrollView),matching:find.byType(Scrollable)).first);
       await tester.ensureVisible(find.byKey(SubscriptionKeys.currentPlan));await tester.pumpAndSettle();
-      expect(find.text('Not connected to your account yet'), findsOneWidget);
+      expect(find.text('Free'), findsOneWidget);
     },
   );
 
@@ -72,7 +73,7 @@ void main() {
     expect(requested, OrbitSubscriptionTier.plus);
     await tester.scrollUntilVisible(find.byKey(SubscriptionKeys.currentPlan),-170,scrollable:find.descendant(of:find.byKey(SubscriptionKeys.scrollView),matching:find.byType(Scrollable)).first);
     await tester.ensureVisible(find.byKey(SubscriptionKeys.currentPlan));await tester.pumpAndSettle();
-    expect(find.text('Not connected to your account yet'), findsOneWidget);
+    expect(find.text('Free'), findsOneWidget);
   });
 
   testWidgets('live screen uses native prices and keeps unconfigured purchases disabled',(tester)async{
