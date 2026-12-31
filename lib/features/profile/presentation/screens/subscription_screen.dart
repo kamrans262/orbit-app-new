@@ -40,15 +40,15 @@ extension OrbitSubscriptionTierDetails on OrbitSubscriptionTier {
 
   String get details => switch (this) {
     OrbitSubscriptionTier.free => 'Everyday Orbit essentials · Has ads',
-    OrbitSubscriptionTier.lite => 'More Moments and driving history · Has ads',
-    OrbitSubscriptionTier.plus => 'Advanced insight and no advertisements',
-    OrbitSubscriptionTier.family => 'Share eligible benefits with up to six people',
+    OrbitSubscriptionTier.lite => 'Unlimited Moments and 30-day history · Has ads',
+    OrbitSubscriptionTier.plus => 'No ads · 7-day trial for eligible new subscribers',
+    OrbitSubscriptionTier.family => 'Gold benefits for up to six people · No ads',
   };
 
   List<String> get benefits => switch (this) {
     OrbitSubscriptionTier.free => const <String>[
       'Live map, check-ins, chat, SOS and crash alerts',
-      'Two Moments each day; optional rewarded videos when enabled',
+      'Two Moments each day; up to three extra Moments by short video',
       'Last 24 hours of trips',
       'Sponsored ads in approved areas',
     ],
@@ -56,17 +56,17 @@ extension OrbitSubscriptionTierDetails on OrbitSubscriptionTier {
       'Everything in Free; ads still appear',
       'Unlimited Moments',
       'Up to 30 days of trip history',
-      'Driving insights: hard braking, fast starts and top speed',
+      'Hard brakes, fast starts, top speed and phone use',
     ],
     OrbitSubscriptionTier.plus => const <String>[
       'Everything in Silver, without advertisements',
       'Weekly drive report, places and time spent',
-      'Additional crash details where available',
-      'Eligible seven-day Gold trial, subject to store verification',
+      'Crash details where available',
+      '7-day free trial for eligible new subscribers',
     ],
     OrbitSubscriptionTier.family => const <String>[
       'Gold-level benefits for up to six people, without ads',
-      'Family entitlement requires verified store and account access',
+      'Up to six people on one Family plan',
       'All privacy and safety controls remain unchanged',
     ],
   };
@@ -143,7 +143,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     0,
                   ),
                   child: AppScreenHeader(
-                    title: 'Subscription',
+                    title: 'Plans',
                     titleKey: SubscriptionKeys.title,
                     backButtonKey: SubscriptionKeys.back,
                     onBack: widget.onBack,
@@ -217,12 +217,22 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                             ? 'Please wait…'
                             : manage ? 'Manage subscription' : selected == OrbitSubscriptionTier.free
                             ? 'Back to Settings'
-                            : 'Choose ${selected.label}',
+                            : 'Get ${selected.label}',
                         enabled: enabled,
                         onPressed: manage ? () => unawaited(_manage()) : selected == OrbitSubscriptionTier.free
                             ? _goBack
                             : () => unawaited(_requestPlan(selected)),
                       ),
+                      if(!manage&&selected==OrbitSubscriptionTier.plus) ...[
+                        const SizedBox(height:6),
+                        Text(
+                          'Eligible new subscribers: 7 days free, then '
+                          '${widget.storePrices[selected.name]??selected.price}/month.',
+                          textAlign:TextAlign.center,
+                          style:AppTypography.body.copyWith(
+                            fontSize:11,color:AppColors.textMuted),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       TextButton(
                         key: SubscriptionKeys.restoreButton,
@@ -388,8 +398,9 @@ class _SubscriptionPlanCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayPrice=liveBilling?(tier==OrbitSubscriptionTier.free?r'$0':price??'Unavailable'):tier.price;
-    final benefits=liveBilling?(tier==OrbitSubscriptionTier.free?const ['Core Orbit essentials','Existing privacy and safety controls']:const ['Sandbox subscription testing only','Paid benefits are not available yet']):tier.benefits;
+    final displayPrice=liveBilling&&tier!=OrbitSubscriptionTier.free
+      ?price??tier.price:tier.price;
+    final benefits=tier.benefits;
     final borderColor = isSelected
         ? AppColors.primaryEnd
         : const Color(0xFFEDEAF2);
@@ -449,6 +460,18 @@ class _SubscriptionPlanCard extends StatelessWidget {
                               fontSize: 15,
                             ),
                           ),
+                          if(tier==OrbitSubscriptionTier.plus)
+                            Container(
+                              margin:const EdgeInsets.only(top:3),
+                              padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
+                              decoration:BoxDecoration(
+                                color:const Color(0x1FD40D7B),
+                                borderRadius:BorderRadius.circular(20),
+                              ),
+                              child:Text('Recommended',style:AppTypography.body.copyWith(
+                                color:const Color(0xFFD40D7B),fontSize:9,
+                                fontWeight:FontWeight.w700)),
+                            ),
                           Text(
                             liveBilling&&tier!=OrbitSubscriptionTier.free?'Sandbox only':tier.details,
                             style: AppTypography.body.copyWith(
