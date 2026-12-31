@@ -14,6 +14,34 @@ enum MomentFilter {
   final String label;
 }
 
+extension MomentFilterPreview on MomentFilter {
+  List<double> get previewColorMatrix => switch (this) {
+    MomentFilter.natural => <double>[
+      1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0],
+    MomentFilter.warm => <double>[
+      1,0,0,0,15, 0,1,0,0,4, 0,0,1,0,-13, 0,0,0,1,0],
+    MomentFilter.cool => <double>[
+      1,0,0,0,-10, 0,1,0,0,1, 0,0,1,0,16, 0,0,0,1,0],
+    MomentFilter.portrait => <double>[
+      1.03,0,0,0,7, 0,1.01,0,0,5, 0,0,1,0,5, 0,0,0,1,0],
+    MomentFilter.film => <double>[
+      .85,.1,.05,0,13, .07,.86,.07,0,7, .05,.13,.82,0,2,
+      0,0,0,1,0],
+    MomentFilter.night => <double>[
+      .68,0,0,0,0, 0,.76,0,0,0, 0,0,.95,0,9, 0,0,0,1,0],
+    MomentFilter.soft => <double>[
+      .84,.12,.04,0,6, .07,.86,.07,0,6, .06,.15,.79,0,6,
+      0,0,0,1,0],
+    MomentFilter.vibrant => <double>[
+      1.21,-.15,-.06,0,0, -.09,1.18,-.09,0,0,
+      -.08,-.13,1.21,0,0, 0,0,0,1,0],
+    MomentFilter.blackAndWhite => <double>[
+      .299,.587,.114,0,0, .299,.587,.114,0,0,
+      .299,.587,.114,0,0, 0,0,0,1,0],
+  };
+}
+
+
 class MomentDrawStroke {
   const MomentDrawStroke(this.points);
   /// Normalized points so preview and exported pixels use identical strokes.
