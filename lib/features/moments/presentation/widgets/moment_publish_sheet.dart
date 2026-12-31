@@ -608,7 +608,8 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
   }
 
   void _onToolPolicyChanged(){if(mounted)setState((){});}
-  bool get _toolsAllowed=>widget.mediaKind!='image'||(OrbitCameraToolCatalog.current.allowsFilter(_filter.name)&&(widget.captureToolsAllowed?.call()??true));
+  bool get _toolsAllowed=>!['image','video'].contains(widget.mediaKind)||
+    (OrbitCameraToolCatalog.current.allowsFilter(_filter.name)&&(widget.captureToolsAllowed?.call()??true));
   Future<void> _submit({bool previewOnly = false, bool privateOnly = false}) async {
     if (_busy || _openingDrawing || _waitingToRetry || !mounted) return;
     if (privateOnly && !_canSavePrivate) return;
@@ -816,9 +817,15 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             height: widget.mediaKind=='video'?(compact?240:360):(compact?160:255),
             child: widget.mediaKind!='image'
               ? (widget.enableNativePreview
-                  ? OrbitMomentDraftPlayer(
-                      file:widget.mediaFile!,kind:widget.mediaKind,
-                      muted:_muteVideo)
+                  ? (widget.mediaKind=='video'
+                      ? ColorFiltered(
+                          colorFilter:ColorFilter.matrix(_filter.previewColorMatrix),
+                          child:OrbitMomentDraftPlayer(
+                            file:widget.mediaFile!,kind:widget.mediaKind,
+                            muted:_muteVideo))
+                      : OrbitMomentDraftPlayer(
+                          file:widget.mediaFile!,kind:widget.mediaKind,
+                          muted:_muteVideo))
                   : Center(child:Text(
                       widget.mediaKind=='video'
                         ? 'Video preview':'Voice preview',
@@ -867,6 +874,29 @@ class _MomentPublishSheetState extends State<MomentPublishSheet> {
             style:AppTypography.bodyMuted),
           onChanged:(value){setState(()=>_muteVideo=value);_checkpoint();},
         ),selected:_muteVideo)),
+        if(widget.mediaKind=='video')Padding(
+          padding:const EdgeInsets.only(top:10),
+          child:SizedBox(height:43,child:ListView(
+            key:MomentPublishKeys.photoFilter,
+            scrollDirection:Axis.horizontal,
+            children:MomentFilter.values.where((f)=>OrbitCameraToolCatalog.current.allowsFilter(f.name)).map((filter)=>Padding(
+              padding:const EdgeInsets.only(right:8),
+              child:ChoiceChip(
+                label:Text(filter.label,style:AppTypography.body),
+                selected:_filter==filter,
+                backgroundColor:AppColors.white,
+                selectedColor:AppColors.primaryEnd.withValues(alpha:0.09),
+                checkmarkColor:AppColors.primaryEnd,
+                side:_selectionBorder(_filter==filter),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(AppTextField.radius)),
+                onSelected:(_){
+                  if(!OrbitCameraToolCatalog.current.allowsFilter(filter.name))return;
+                  setState(()=>_filter=filter);
+                  _checkpoint();
+                }),
+            )).toList(),
+          )),
+        ),
         if(widget.mediaKind=='image') ...[
           const SizedBox(height:10),
           SizedBox(height:43,child:ListView(
